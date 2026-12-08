@@ -5,6 +5,8 @@ services:
     restart: unless-stopped
     ports:
       - "9000:9000"
+    extra_hosts:
+      - "ssl.ca.elalto.gob.bo:127.0.0.1"
     environment:
       DOCKER_STEPCA_INIT_NAME: ${STEPCA_INIT_NAME:-GAMEA Autoridad Certificadora Institucional}
       DOCKER_STEPCA_INIT_DNS_NAMES: ${STEPCA_INIT_DNS_NAMES:-ssl.ca.elalto.gob.bo,172.16.100.120}
@@ -14,7 +16,7 @@ services:
     volumes:
       - step_ca_data:/home/step
     healthcheck:
-      test: ["CMD-SHELL", "step ca health --ca-url https://127.0.0.1:9000 --root /home/step/certs/root_ca.crt || exit 1"]
+      test: ["CMD-SHELL", "step ca health --ca-url https://ssl.ca.elalto.gob.bo:9000 --root /home/step/certs/root_ca.crt || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 5
