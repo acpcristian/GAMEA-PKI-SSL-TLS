@@ -1,0 +1,38 @@
+services:
+  gamea-step-ca:
+    image: smallstep/step-ca:0.30.2
+    container_name: gamea-step-ca
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+    environment:
+      DOCKER_STEPCA_INIT_NAME: ${STEPCA_INIT_NAME:-GAMEA Autoridad Certificadora Institucional}
+      DOCKER_STEPCA_INIT_DNS_NAMES: ${STEPCA_INIT_DNS_NAMES:-ssl.ca.elalto.gob.bo,172.16.100.120}
+      DOCKER_STEPCA_INIT_PROVISIONER_NAME: ${STEPCA_INIT_PROVISIONER_NAME:-admin@elalto.gob.bo}
+      DOCKER_STEPCA_INIT_REMOTE_MANAGEMENT: ${STEPCA_INIT_REMOTE_MANAGEMENT:-true}
+      DOCKER_STEPCA_INIT_PASSWORD: ${STEPCA_INIT_PASSWORD}
+    volumes:
+      - step_ca_data:/home/step
+    healthcheck:
+      test: ["CMD-SHELL", "step ca health --ca-url https://127.0.0.1:9000 --root /home/step/certs/root_ca.crt || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+        reservations:
+          cpus: "0.25"
+          memory: 128M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  step_ca_data:
+    driver: local

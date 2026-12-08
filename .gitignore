@@ -1,0 +1,20 @@
+# Secretos y variables locales
+.env
+.env.local
+.env.*.local
+
+# Claves privadas, certificados sensibles y respaldos
+secrets/
+*.key
+*.pem
+*.pfx
+*.p12
+*.password
+backups/*.tar.gz
+backups/*.tar.gz.gpg
+backups/*.enc
+!backups/README.md
+
+# Archivos temporales
+*.tmp
+*.log

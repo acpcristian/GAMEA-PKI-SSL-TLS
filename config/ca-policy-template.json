@@ -1,0 +1,29 @@
+{
+  "_comentario": "Plantilla de politica institucional GAMEA para ca.json (seccion authority.claims y x509)",
+  "authority": {
+    "claims": {
+      "minTLSCertDuration": "5m",
+      "maxTLSCertDuration": "720h",
+      "defaultTLSCertDuration": "720h",
+      "disableRenewal": false,
+      "allowRenewalAfterExpiry": false
+    },
+    "policy": {
+      "x509": {
+        "allow": {
+          "dns": [
+            "*.elalto.gob.bo",
+            "elalto.gob.bo",
+            "*.gamea.gob.bo",
+            "gamea.gob.bo"
+          ]
+        },
+        "deny": {
+          "ip": [
+            "0.0.0.0/0"
+          ]
+        }
+      }
+    }
+  }
+}
