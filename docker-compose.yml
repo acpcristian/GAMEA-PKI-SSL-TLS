@@ -37,6 +37,7 @@ services:
       gamea-step-db:
         condition: service_healthy
     entrypoint: ["/bin/sh", "/usr/local/bin/ca-entrypoint.sh"]
+    command: ["step-ca", "--password-file", "/home/step/secrets/password", "/home/step/config/ca.json"]
     ports:
       - "9000:9000"
     extra_hosts:
@@ -77,7 +78,7 @@ services:
     restart: unless-stopped
     depends_on:
       gamea-step-ca:
-        condition: service_healthy
+        condition: service_started
     expose:
       - "80"
     volumes:
