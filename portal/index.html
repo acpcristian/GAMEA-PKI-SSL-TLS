@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GAMEA-PKI-SSL-TLS | Autoridad Certificadora Institucional</title>
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --ok: #22c55e; --err: #ef4444; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
+    .wrap { max-width: 860px; margin: 40px auto; padding: 0 20px; }
+    .card { background: var(--card); border-radius: 12px; padding: 24px; margin-bottom: 20px; border: 1px solid #334155; }
+    h1 { margin-top: 0; font-size: 1.6rem; color: var(--accent); }
+    h2 { font-size: 1.15rem; margin-top: 0; }
+    .badge { display: inline-block; padding: 4px 12px; border-radius: 999px; font-weight: 600; font-size: 0.85rem; background: #334155; }
+    .badge.ok { background: rgba(34, 197, 94, 0.2); color: var(--ok); }
+    .badge.err { background: rgba(239, 68, 68, 0.2); color: var(--err); }
+    pre { background: #020617; padding: 14px; border-radius: 8px; overflow-x: auto; font-size: 0.88rem; }
+    a.btn { display: inline-block; background: var(--accent); color: #0f172a; padding: 10px 18px; border-radius: 8px; text-decoration: none; font-weight: 600; margin-top: 8px; }
+    .muted { color: var(--muted); font-size: 0.92rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>GAMEA — Autoridad Certificadora Institucional (PKI SSL/TLS)</h1>
+      <p class="muted">Gobierno Autónomo Municipal de El Alto · Smallstep CA (<code>step-ca:0.30.2</code>) + PostgreSQL</p>
+      <p>Estado de la CA: <span id="ca-status" class="badge">Verificando...</span></p>
+      <a class="btn" href="/roots.pem">Descargar Certificado Raíz (GAMEA-Root-CA.crt)</a>
+    </div>
+
+    <div class="card">
+      <h2>Parámetros Institucionales</h2>
+      <ul>
+        <li><strong>URL de la CA (ACME / Step CLI):</strong> <code>https://ssl.ca.elalto.gob.bo:9000</code></li>
+        <li><strong>IP del Servidor:</strong> <code>172.16.100.120</code></li>
+        <li><strong>DNS Interno:</strong> <code>172.16.100.2</code></li>
+        <li><strong>Dominios autorizados:</strong> <code>elalto.gob.bo</code>, <code>gamea.gob.bo</code></li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2>Instalación rápida de confianza (Raíz Pública)</h2>
+      <p><strong>Ubuntu / Debian:</strong></p>
+      <pre>curl -fsSL http://panelssl.172.16.100.120.sslip.io/roots.pem | sudo tee /usr/local/share/ca-certificates/gamea-root-ca.crt >/dev/null && sudo update-ca-certificates</pre>
+      <p><strong>Windows (PowerShell Administrador):</strong></p>
+      <pre>Invoke-WebRequest -Uri "http://panelssl.172.16.100.120.sslip.io/roots.pem" -OutFile "C:\PKI\GAMEA-Root-CA.crt"
+Import-Certificate -FilePath "C:\PKI\GAMEA-Root-CA.crt" -CertStoreLocation "Cert:\LocalMachine\Root"</pre>
+    </div>
+  </div>
+  <script>
+    fetch('/health').then(r => r.json()).then(d => {
+      const el = document.getElementById('ca-status');
+      if (d && d.status === 'ok') { el.textContent = 'OPERATIVA (ok)'; el.classList.add('ok'); }
+      else { el.textContent = 'RESPUESTA INESPERADA'; el.classList.add('err'); }
+    }).catch(() => {
+      const el = document.getElementById('ca-status');
+      el.textContent = 'NO DISPONIBLE'; el.classList.add('err');
+    });
+  </script>
+</body>
+</html>
