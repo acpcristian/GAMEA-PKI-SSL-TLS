@@ -21,7 +21,8 @@ configure_postgres() {
     /"db"[[:space:]]*:[[:space:]]*\{/ {
       print "\t\"db\": {"
       print "\t\t\"type\": \"postgresql\","
-      print "\t\t\"dataSource\": \"" dsn "\""
+      print "\t\t\"dataSource\": \"" dsn "\","
+      print "\t\t\"database\": \"stepca\""
       print "\t},"
       in_db = 1
       next

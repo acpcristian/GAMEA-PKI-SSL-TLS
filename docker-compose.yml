@@ -50,6 +50,7 @@ services:
       DOCKER_STEPCA_INIT_REMOTE_MANAGEMENT: ${STEPCA_INIT_REMOTE_MANAGEMENT:-true}
       DOCKER_STEPCA_INIT_PASSWORD: ${STEPCA_INIT_PASSWORD}
       STEPCA_DB_PASSWORD: ${STEPCA_DB_PASSWORD}
+      PGSSLMODE: disable
     volumes:
       - step_ca_data:/home/step
     healthcheck:
