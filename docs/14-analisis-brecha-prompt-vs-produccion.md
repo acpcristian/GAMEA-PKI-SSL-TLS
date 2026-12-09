@@ -375,8 +375,9 @@ Leyenda: ✅ cumple · 🟡 parcial · 🔴 no cumple · ⚪ no verificable.
 
 - **Problema confirmado:** el certificado del servidor `:9000` vence en 24 h (`2026-12-09 03:07:05 → 2026-12-10 03:08:05 UTC`). `ca.json` no tiene `claims`; la política `720h` de `config/ca-policy-template.json` no está aplicada.
 - **Impacto:** si la renovación automática falla, la CA queda inaccesible en menos de 24 h. No hay certificados de clientes emitidos (`x509_certs=0`), así que el impacto actual se limita a la disponibilidad de la CA.
-- **Acción:** revisar `tls.duration` (vigencia del certificado TLS propio de la CA) y agregar `authority.claims` (`min 5m`, `max/default 720h`) para los certificados emitidos; son ajustes distintos. Reiniciar en ventana, verificar ambas vigencias y monitorear la renovación.
-- **Riesgo:** medio; requiere edición de `ca.json` y reinicio controlado.
+- **Acción:** revisar `tls.duration` y el bloque `tls` (el certificado TLS propio de la CA suele ser `type: file`), y agregar `authority.claims` (`min 5m`, `max/default 720h`) para los certificados emitidos; son ajustes distintos. `tls.duration` por sí solo **no regenera** un certificado file-based ya existente: tras activar los claims hay que reemitir `ssl.ca.elalto.gob.bo` con `step ca certificate --not-after 720h`, reemplazar `tls.certFile`/`keyFile` y reiniciar. Son **dos reinicios breves**, no uno.
+- **SAN IP de la CA:** el compose inicializa la CA con `DOCKER_STEPCA_INIT_DNS_NAMES=ssl.ca.elalto.gob.bo,172.16.100.120`; el certificado actual incluye el SAN IP. Con política DNS-only, el certificado reemitido puede conservar solo el nombre. El endpoint canónico es `https://ssl.ca.elalto.gob.bo:9000`; si se necesitan clientes por IP, agregar únicamente `172.16.100.120/32` a `allow.ip`.
+- **Riesgo:** medio; requiere edición de `ca.json`, reemisión del certificado TLS de la CA y dos reinicios controlados.
 
 #### P0-7. `root_ca_key` presente, sin cifrar y con política ausente
 

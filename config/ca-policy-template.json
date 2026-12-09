@@ -1,7 +1,7 @@
 {
   "_comentario": "Plantilla de politica institucional GAMEA para ca.json (seccion authority.claims y x509)",
   "_comentario_dns": "*.elalto.gob.bo solo cubre un nivel; se agrega *.ca.elalto.gob.bo para ssl.ca.elalto.gob.bo y nombres bajo ca.",
-  "_comentario_ip": "Si se necesitan SANs IP, agregar las subredes permitidas en allow.ip; con solo allow.dns, los IP quedan denegados.",
+  "_comentario_ip": "Con solo allow.dns, los SAN IP quedan denegados. Si se necesitan, agregar solo las subredes/IP autorizados en allow.ip; no agregar deny.ip 0.0.0.0/0 porque anularia el allow.",
   "authority": {
     "claims": {
       "minTLSCertDuration": "5m",
@@ -19,11 +19,6 @@
             "*.ca.elalto.gob.bo",
             "*.gamea.gob.bo",
             "gamea.gob.bo"
-          ]
-        },
-        "deny": {
-          "ip": [
-            "0.0.0.0/0"
           ]
         },
         "allowWildcardNames": false
