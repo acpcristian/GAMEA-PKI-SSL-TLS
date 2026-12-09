@@ -2,8 +2,12 @@
 set -euo pipefail
 umask 077
 
-# Prepara (y opcionalmente aplica) authority.claims + authority.policy + tls.duration
+# Prepara (y opcionalmente aplica) authority.claims + authority.policy
 # en el ca.json de la CA, preservando db, tls y el resto de la configuracion.
+#
+# Nota: el certificado TLS propio de step-ca NO se configura desde ca.json.
+# En step-ca 0.30.2 su vigencia es fija (24 h) y se renueva sola a 2/3 de la
+# vida; tls.duration/type/certFile/keyFile solo aplican a apps embebidas.
 #
 # Uso:
 #   ./scripts/aplicar-politica.sh          # solo prepara y muestra; no toca la CA
@@ -12,14 +16,12 @@ umask 077
 # Variables:
 #   CONTAINER_NAME  Nombre del contenedor de la CA (autodetectado).
 #   TEMPLATE        Ruta de config/ca-policy-template.json.
-#   TLS_DURATION    Duracion del certificado TLS propio de la CA (default 720h).
 #   CA_URL          URL de salud (default nombre canonico).
 #   ROOT_CERT       Certificado raiz dentro del contenedor.
 
 CONTAINER_NAME="${CONTAINER_NAME:-$(docker ps --filter 'name=gamea-step-ca' --format '{{.Names}}' | head -n1)}"
 REPO_ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TEMPLATE="${TEMPLATE:-${REPO_ROOT}/config/ca-policy-template.json}"
-TLS_DURATION="${TLS_DURATION:-720h}"
 CA_URL="${CA_URL:-https://ssl.ca.elalto.gob.bo:9000}"
 ROOT_CERT="${ROOT_CERT:-/home/step/certs/root_ca.crt}"
 APPLY=0
@@ -43,17 +45,14 @@ docker cp "${CONTAINER_NAME}:/home/step/config/ca.json" "${BACKUP}"
 chmod 600 "${BACKUP}"
 
 echo "==> Preparando ${NEW} (preserva db/tls; reemplaza claims/policy)"
-python3 - "${TEMPLATE}" "${BACKUP}" "${NEW}" "${TLS_DURATION}" <<'PY'
+python3 - "${TEMPLATE}" "${BACKUP}" "${NEW}" <<'PY'
 import json
 import os
 import sys
 
-tpl_path, src, dst, tls_duration = sys.argv[1:5]
+tpl_path, src, dst = sys.argv[1:4]
 tpl = json.load(open(tpl_path))
 d = json.load(open(src))
-
-tls = d.setdefault("tls", {})
-tls["duration"] = tls_duration
 
 authority = d.setdefault("authority", {})
 authority["claims"] = tpl["authority"]["claims"]
@@ -115,5 +114,6 @@ if [[ "${HEALTH_OK}" -ne 1 ]]; then
   exit 1
 fi
 
-echo "OK: claims/politica activos. El certificado TLS propio de la CA sigue siendo el anterior;"
-echo "el siguiente paso es reemitirlo con --not-after ${TLS_DURATION} y reemplazar tls.certFile/tls.keyFile."
+echo "OK: claims/politica activos."
+echo "El certificado TLS propio de la CA es autogestionado por step-ca (24 h,"
+echo "renovacion automatica a 2/3 de la vida); no se reemplaza por archivo."

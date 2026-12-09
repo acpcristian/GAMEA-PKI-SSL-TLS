@@ -153,10 +153,10 @@ Ejecutada con `scripts/auditoria-readonly.sh` en `srv-sslpanel`.
 **CA**
 
 - `https://127.0.0.1:9000/health` → `{"status":"ok"}`.
-- Certificado TLS del servidor CA: `CN=Step Online CA`, emitido por la CA intermedia, vigencia **2026-12-09 03:07:05 → 2026-12-10 03:08:05 UTC (24 h)**.
+- Certificado TLS del servidor CA: `CN=Step Online CA`, emitido por la CA intermedia, vigencia **24 h** y renovación automática a 2/3 de la vida. El SAN incluye `DNS:ssl.ca.elalto.gob.bo` e `IP:172.16.100.120` (a corregir a DNS-only).
 - **`root_ca_key`: PRESENTE**, clave EC de 314 bytes, modo `600`, **cifrada con passphrase** (PEM `-----BEGIN EC PRIVATE KEY-----`; `openssl pkey` solicita passphrase). La passphrase no se verificó todavía; probablemente es la de `/home/step/secrets/password`. La custodia offline **no se cumple**.
 - `intermediate_ca_key`: PRESENTE (correcto).
-- **`claims`, `policy` y `crl`: vacíos en `ca.json`** (`{}`). No hay `provisioners` embebidos (`0`). El certificado TLS de la CA a 24 h confirma que `authority.claims` no está aplicado.
+- **`claims`, `policy` y `crl`: vacíos en `ca.json`** (`{}`) al momento de la auditoría. No hay `provisioners` embebidos (`0`). La vigencia de 24 h del certificado TLS propio de la CA **no** depende de `authority.claims`: es fija en el código de `step-ca` (ver P0-6).
 - `crl` vacío → CRL deshabilitado; el retiro de la clave raíz no debería afectar la generación de CRL. Confirmar el valor por defecto antes de ejecutar.
 - PostgreSQL responde `accepting connections`; 27 tablas, incluyendo `provisioners`, `authority_policies`, `x509_certs`, `revoked_x509_certs` y tablas ACME. La tabla `certificates` no existe; el conteo correcto es `x509_certs`.
 - **`x509_certs`: 0 certificados emitidos.** No hay certificados de clientes que puedan romperse al aplicar política/claims.
@@ -203,7 +203,7 @@ Ejecutada con `scripts/auditoria-readonly.sh` en `srv-sslpanel`.
 | 12 | Herramientas MCP para terminal/SSH/Docker | Solo MCP de Coolify (sin shell) | Ejecutar auditoría con script de solo lectura o habilitar un MCP SSH restringido. |
 | 13 | Documentación en `/opt/ssl-manager/documentation/` | Documentación en `docs/` del repo | Mantener el repo como fuente de verdad y publicar copia en el host si se requiere. |
 | 14 | Active Directory “si existe” | No verificado | Descubrir dominio/DC antes de diseñar GPO o LDAP/OIDC. |
-| 15 | Certificados de 30 días y renovación | Confirmado: el certificado TLS de la CA tiene **24 h**; la plantilla `720h` no está aplicada | Verificar `ca.json`; aplicar política con respaldo y prueba de emisión. |
+| 15 | Certificados de 30 días y renovación | `authority.claims` aplicado (min 5m / default y max 720h); el certificado TLS propio de la CA sigue a 24 h por diseño, con renovación automática | Verificar emisión sin `--not-after` y monitorear la renovación del TLS propio. |
 
 ---
 
@@ -371,14 +371,15 @@ Leyenda: ✅ cumple · 🟡 parcial · 🔴 no cumple · ⚪ no verificable.
 - **Acción:** implementar monitor + deduplicación + historial; habilitar canales tras probar credenciales.
 - **Riesgo:** bajo (aditivo).
 
-#### P0-6. Vigencia de 24 h en el certificado TLS de la CA
+#### P0-6. Certificado TLS propio de la CA: 24 h fijas con renovación automática
 
-- **Problema confirmado:** el certificado del servidor `:9000` vence en 24 h (`2026-12-09 03:07:05 → 2026-12-10 03:08:05 UTC`). `ca.json` no tiene `claims`; la política `720h` de `config/ca-policy-template.json` no está aplicada.
-- **Impacto:** si la renovación automática falla, la CA queda inaccesible en menos de 24 h. No hay certificados de clientes emitidos (`x509_certs=0`), así que el impacto actual se limita a la disponibilidad de la CA.
-- **Acción:** revisar `tls.duration` y el bloque `tls`, y agregar `authority.claims` (`min 5m`, `max/default 720h`) para los certificados emitidos; son ajustes distintos. **Verificado:** el bloque `tls` no tiene `certFile`/`keyFile`; `step-ca` gestiona el certificado TLS. Tras agregar `tls.duration: 720h` y reiniciar, el certificado siguió a 24 h (`Dec 9 04:02 → Dec 10 04:03`). Por eso hay que reemitir `ssl.ca.elalto.gob.bo` con `step ca certificate --not-after 720h` y configurar `tls.type=file` + `tls.certFile`/`keyFile`; `tls.duration` por sí solo no basta. Son **dos reinicios breves**, no uno.
-- **SAN IP de la CA:** el compose inicializa la CA con `DOCKER_STEPCA_INIT_DNS_NAMES=ssl.ca.elalto.gob.bo,172.16.100.120`; el certificado actual incluye el SAN IP. Con política DNS-only, el certificado reemitido puede conservar solo el nombre. El endpoint canónico es `https://ssl.ca.elalto.gob.bo:9000`; si se necesitan clientes por IP, agregar únicamente `172.16.100.120/32` a `allow.ip`.
+- **Problema confirmado:** el certificado del servidor `:9000` tiene 24 h (`Dec 9 04:26:48 → Dec 10 04:27:48 UTC`) y se regenera en cada arranque. En `step-ca` 0.30.2 la vigencia es **fija por código**: `authority.GetTLSCertificate()` usa `NotAfter = now + 24h` y `ca.getTLSConfig()` arranca un renovador que la renueva a 2/3 de la vida (≈16 h). No es configurable desde `ca.json`.
+- **Corrección de diagnóstico:** `tls.duration`, `tls.type`, `tls.certFile` y `tls.keyFile` **no aplican** al servidor de `step-ca`. El bloque `tls` solo configura cifrados y versiones; la ruta de certificado por archivo existe únicamente para aplicaciones que embeben la librería (`WithTLSConfig`, p. ej. `acme-proxy`). Verificado: con `tls.type=file` y la cadena en disco, el arranque siguió registrando `Building new tls configuration using step-ca x509 Signer Interface`.
+- **Impacto:** bajo. La renovación es interna y usa el mismo intermedio; no hay dependencia externa. El riesgo afectaría solo a clientes con *pinning* del certificado del servidor, no a quienes confían en la raíz.
+- **Acción:** aceptar el comportamiento nativo y monitorearlo. Para DNS-only, editar `dnsNames` en `ca.json` (solo `ssl.ca.elalto.gob.bo`) y reiniciar: el certificado se regenera con ese SAN. Si se exigiera un certificado de 720 h en el endpoint, la única vía es terminar TLS en un proxy delante de `:9000` (cambio de arquitectura, clase C).
+- **SAN IP de la CA:** el compose inicializa la CA con `DOCKER_STEPCA_INIT_DNS_NAMES=ssl.ca.elalto.gob.bo,172.16.100.120`; el certificado actual incluye el SAN IP. El endpoint canónico es `https://ssl.ca.elalto.gob.bo:9000`; el SAN IP solo se conserva si se mantiene en `dnsNames`.
 - **Helpers:** `scripts/aplicar-politica.sh` prepara (y con `--apply` aplica) claims/política preservando `db`/`tls`; `scripts/retirar-root-key.sh` verifica la clave pública, cifra la copia, exige confirmación offline y recién entonces retira la raíz.
-- **Riesgo:** medio; requiere edición de `ca.json`, reemisión del certificado TLS de la CA y dos reinicios controlados.
+- **Riesgo:** bajo; solo requiere un reinicio breve si se cambia `dnsNames`.
 
 #### P0-7. `root_ca_key` presente, cifrada y con política/claims aplicados
 
@@ -407,7 +408,7 @@ Leyenda: ✅ cumple · 🟡 parcial · 🔴 no cumple · ⚪ no verificable.
 16. **Kernel antiguo y reinicio pendiente:** `6.8.0-41-generic` (agosto 2024); `/var/run/reboot-required` existe y hay paquetes de `noble-updates`/`noble-security` pendientes. Planificar parches y reinicio en ventana.
 17. **Scripts con nombre de contenedor fijo:** `healthcheck.sh`, `backup.sh` y `retirar-root-key.sh` usan `gamea-step-ca`; Coolify crea `gamea-step-ca-<app>-<timestamp>`. Resolver el nombre con `docker ps --filter name=gamea-step-ca --format '{{.Names}}'`.
 18. **Documentación DNS corregida parcialmente:** `docs/02` y `docs/09` se actualizaron con el NS real `ns1.elalto.gob.bo` → `200.105.141.130`; SOA serial `2022012655`, hostmaster con typo (`hostmaster.elato.gob.bo`). Falta confirmar autoridad real y mecanismo de actualización (RFC2136/TSIG o acme-dns).
-19. **Certificado TLS de la CA a 24 h (confirmado):** riesgo operativo diario; incluir en monitoreo y ampliar vigencia con `claims`.
+19. **Certificado TLS propio de la CA a 24 h:** no es configurable (fijo en `step-ca` 0.30.2) y se renueva automáticamente a 2/3 de la vida; monitorear que la renovación ocurra y no intentar ampliarlo con `claims`.
 20. **Plantilla de política incompleta:** `*.elalto.gob.bo` solo cubre un nivel y **no** autoriza `ssl.ca.elalto.gob.bo`; agregar `*.ca.elalto.gob.bo`. Además, con `allow.dns` los SANs IP quedan denegados: decidir si se permiten `172.16.100.0/24`, `10.0.0.0/8` o ninguno. No aplicar la plantilla sin revisar los nombres reales.
 
 ### P2 — Medio
