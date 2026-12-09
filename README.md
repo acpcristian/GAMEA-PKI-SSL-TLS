@@ -19,6 +19,9 @@ Infraestructura centralizada de gestión de certificados SSL/TLS para el **Gobie
 - `linux/`: Scripts de confianza, emisión y renovación para Ubuntu/Debian (Nginx/Apache).
 - `windows/`: Scripts PowerShell para Windows Server / IIS.
 - `docs/`: Manual técnico institucional completo por módulo.
+- `docs/14-analisis-brecha-prompt-vs-produccion.md`: Análisis de brecha, riesgos P0 y plan de implementación por olas.
+- `AGENTS.md`: Protocolo operativo, reglas de seguridad y formato de respuesta para agentes.
+- `scripts/auditoria-readonly.sh`: Auditoría de solo lectura para la Fase 1 (no modifica el sistema).
 - `backups/`: Política de respaldos externos cifrados.
 
 ## Despliegue en Coolify
