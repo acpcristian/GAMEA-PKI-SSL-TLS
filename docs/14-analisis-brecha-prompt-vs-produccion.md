@@ -154,7 +154,7 @@ Ejecutada con `scripts/auditoria-readonly.sh` en `srv-sslpanel`.
 
 - `https://127.0.0.1:9000/health` → `{"status":"ok"}`.
 - Certificado TLS del servidor CA: `CN=Step Online CA`, emitido por la CA intermedia, vigencia **2026-12-09 03:07:05 → 2026-12-10 03:08:05 UTC (24 h)**.
-- **`root_ca_key`: PRESENTE**, clave EC de 314 bytes, modo `600`, **sin cifrar** (`-----BEGIN EC PRIVATE KEY-----`). La custodia offline **no se cumple**.
+- **`root_ca_key`: PRESENTE**, clave EC de 314 bytes, modo `600`, **cifrada con passphrase** (PEM `-----BEGIN EC PRIVATE KEY-----`; `openssl pkey` solicita passphrase). La passphrase no se verificó todavía; probablemente es la de `/home/step/secrets/password`. La custodia offline **no se cumple**.
 - `intermediate_ca_key`: PRESENTE (correcto).
 - **`claims`, `policy` y `crl`: vacíos en `ca.json`** (`{}`). No hay `provisioners` embebidos (`0`). El certificado TLS de la CA a 24 h confirma que `authority.claims` no está aplicado.
 - `crl` vacío → CRL deshabilitado; el retiro de la clave raíz no debería afectar la generación de CRL. Confirmar el valor por defecto antes de ejecutar.
@@ -375,23 +375,23 @@ Leyenda: ✅ cumple · 🟡 parcial · 🔴 no cumple · ⚪ no verificable.
 
 - **Problema confirmado:** el certificado del servidor `:9000` vence en 24 h (`2026-12-09 03:07:05 → 2026-12-10 03:08:05 UTC`). `ca.json` no tiene `claims`; la política `720h` de `config/ca-policy-template.json` no está aplicada.
 - **Impacto:** si la renovación automática falla, la CA queda inaccesible en menos de 24 h. No hay certificados de clientes emitidos (`x509_certs=0`), así que el impacto actual se limita a la disponibilidad de la CA.
-- **Acción:** revisar `tls.duration` y el bloque `tls` (el certificado TLS propio de la CA suele ser `type: file`), y agregar `authority.claims` (`min 5m`, `max/default 720h`) para los certificados emitidos; son ajustes distintos. `tls.duration` por sí solo **no regenera** un certificado file-based ya existente: tras activar los claims hay que reemitir `ssl.ca.elalto.gob.bo` con `step ca certificate --not-after 720h`, reemplazar `tls.certFile`/`keyFile` y reiniciar. Son **dos reinicios breves**, no uno.
+- **Acción:** revisar `tls.duration` y el bloque `tls`, y agregar `authority.claims` (`min 5m`, `max/default 720h`) para los certificados emitidos; son ajustes distintos. **Verificado:** el bloque `tls` no tiene `certFile`/`keyFile`; `step-ca` gestiona el certificado TLS. Tras agregar `tls.duration: 720h` y reiniciar, el certificado siguió a 24 h (`Dec 9 04:02 → Dec 10 04:03`). Por eso hay que reemitir `ssl.ca.elalto.gob.bo` con `step ca certificate --not-after 720h` y configurar `tls.type=file` + `tls.certFile`/`keyFile`; `tls.duration` por sí solo no basta. Son **dos reinicios breves**, no uno.
 - **SAN IP de la CA:** el compose inicializa la CA con `DOCKER_STEPCA_INIT_DNS_NAMES=ssl.ca.elalto.gob.bo,172.16.100.120`; el certificado actual incluye el SAN IP. Con política DNS-only, el certificado reemitido puede conservar solo el nombre. El endpoint canónico es `https://ssl.ca.elalto.gob.bo:9000`; si se necesitan clientes por IP, agregar únicamente `172.16.100.120/32` a `allow.ip`.
 - **Helpers:** `scripts/aplicar-politica.sh` prepara (y con `--apply` aplica) claims/política preservando `db`/`tls`; `scripts/retirar-root-key.sh` verifica la clave pública, cifra la copia, exige confirmación offline y recién entonces retira la raíz.
 - **Riesgo:** medio; requiere edición de `ca.json`, reemisión del certificado TLS de la CA y dos reinicios controlados.
 
-#### P0-7. `root_ca_key` presente, sin cifrar y con política ausente
+#### P0-7. `root_ca_key` presente, cifrada y con política/claims aplicados
 
-- **Problema confirmado:** `root_ca_key` está **PRESENTE**, es una clave EC de 314 bytes **sin cifrar** y con modo `600`, en el contenedor de producción. `ca.json` no tiene `policy` ni `claims`; `authority_policies` está vacío. `crl` está vacío (deshabilitado) y `x509_certs=0`.
-- **Impacto:** la custodia offline de la raíz **no se cumple**; un compromiso del host permitiría firmar una nueva CA intermedia o certificados de confianza. Sin política, la CA puede emitir para cualquier DNS/IP; sin claims, todo se emite a 24 h.
-- **Acción:** respaldar `/home/step` + PostgreSQL, verificar la copia, retirar `root_ca_key` a custodia offline cifrada, reiniciar y validar. Aplicar `claims` y una política corregida antes de emitir el primer certificado.
-- **Riesgo:** alto; el retiro de la clave raíz es clase **D** y requiere ventana, copia verificada y acceso de consola. `crl` vacío reduce el riesgo funcional.
+- **Problema confirmado:** `root_ca_key` está **PRESENTE**, es una clave EC de 314 bytes **cifrada con passphrase** y con modo `600`, en el contenedor de producción. `openssl pkey` solicita passphrase; sin ella no se puede verificar la clave pública. `claims`/`policy` ya se aplicaron; `crl` está vacío (deshabilitado) y `x509_certs=0`.
+- **Impacto:** la custodia offline de la raíz **no se cumple**; un compromiso del host más la passphrase permitiría firmar una nueva CA intermedia o certificados de confianza. La passphrase debe custodiarse separada de la copia offline.
+- **Acción:** respaldar `/home/step` + PostgreSQL, verificar la copia, verificar `root_ca_key` con su passphrase, retirarla a custodia offline cifrada, reiniciar y validar. El helper `scripts/retirar-root-key.sh` acepta `ROOT_KEY_PASS_FILE` o solicita la passphrase.
+- **Riesgo:** alto; el retiro de la clave raíz es clase **D** y requiere ventana, copia verificada, passphrase y acceso de consola. `crl` vacío reduce el riesgo funcional.
 
 ### P1 — Alto
 
 1. **Política de emisión no aplicada:** `config/ca-policy-template.json` es solo plantilla; sin política, la CA podría emitir para dominios no autorizados y con vigencias no institucionales. Verificar `ca.json` y aplicar con respaldo.
 2. **Repositorio público:** expone IPs, gateway, DNS, FQDN y arquitectura. Hacer privado (con deploy key/GitHub App) o sanitizar.
-3. **Custodia de raíz incumplida:** `root_ca_key` está **PRESENTE** en el contenedor. Retirarla a custodia offline cifrada, verificar la copia y documentar ubicación, responsables y recuperación.
+3. **Custodia de raíz incumplida:** `root_ca_key` está **PRESENTE** y cifrada con passphrase en el contenedor. Retirarla a custodia offline cifrada, verificar la copia, custodiar la passphrase por separado y documentar ubicación, responsables y recuperación.
 4. **Bug PowerShell 5.1:** `windows/solicitar-certificado.ps1` usa `<(...)`, que es error de parseo en Windows PowerShell 5.1 (habitual en Windows Server 2012/2016). Reemplazar por archivo temporal siempre.
 5. **Duplicación de entrypoint:** `scripts/ca-entrypoint.sh` y `ca/ca-entrypoint.sh` divergen; consolidar en `ca/` y eliminar la copia obsoleta tras revisar.
 6. **Provisioners sin inventariar:** la base tiene tablas ACME, pero no se confirmó qué provisioners están activos (`provisioners` está en PostgreSQL, no en `ca.json`). La tabla es clave-valor (`nkey`/`nvalue` bytea) con 1 fila y no se puede listar por SQL; usar `step ca provisioner list` filtrando solo `name`, `type` y `claims`. Documentar y agregar ACME con política restringida si falta.

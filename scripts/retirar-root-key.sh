@@ -43,15 +43,38 @@ chmod 600 "${OFFLINE_DIR}/root_ca_key" "${OFFLINE_DIR}/root_ca.crt"
 
 echo "==> Verificando que la clave publica coincida con el certificado raiz"
 TMP_PUB=$(mktemp)
-openssl pkey -in "${OFFLINE_DIR}/root_ca_key" -pubout -out "${TMP_PUB}.key"
+KEY_PASS_TMP=""
+KEY_PASS_FILE="${ROOT_KEY_PASS_FILE:-}"
+if [[ -z "${KEY_PASS_FILE}" ]]; then
+  KEY_PASS_FILE=$(mktemp)
+  KEY_PASS_TMP="${KEY_PASS_FILE}"
+  read -rsp 'Passphrase de root_ca_key: ' KEY_PASS < /dev/tty
+  echo
+  printf '%s' "${KEY_PASS}" > "${KEY_PASS_FILE}"
+  unset KEY_PASS
+  chmod 600 "${KEY_PASS_FILE}"
+fi
+
+cleanup_verify() {
+  rm -f "${TMP_PUB}.key" "${TMP_PUB}.crt" "${TMP_PUB}"
+  if [[ -n "${KEY_PASS_TMP}" ]]; then
+    shred -u "${KEY_PASS_TMP}" 2>/dev/null || rm -f "${KEY_PASS_TMP}"
+  fi
+}
+trap cleanup_verify EXIT
+
+if ! openssl pkey -in "${OFFLINE_DIR}/root_ca_key" -passin "file:${KEY_PASS_FILE}" -pubout -out "${TMP_PUB}.key"; then
+  echo "ERROR: no se pudo descifrar root_ca_key con la passphrase indicada." >&2
+  exit 1
+fi
 openssl x509 -in "${OFFLINE_DIR}/root_ca.crt" -pubkey -noout > "${TMP_PUB}.crt"
 if ! cmp -s "${TMP_PUB}.key" "${TMP_PUB}.crt"; then
   echo "ERROR: la clave publica no coincide con el certificado raiz. No se retira nada." >&2
-  rm -f "${TMP_PUB}.key" "${TMP_PUB}.crt" "${TMP_PUB}"
   exit 1
 fi
-rm -f "${TMP_PUB}.key" "${TMP_PUB}.crt" "${TMP_PUB}"
 echo "OK: la clave corresponde al certificado raiz."
+trap - EXIT
+cleanup_verify
 
 PASS_FILE=$(mktemp)
 tar -C "${OFFLINE_DIR}" -czf "${OFFLINE_DIR}/root-ca-offline.tar.gz" root_ca_key root_ca.crt
