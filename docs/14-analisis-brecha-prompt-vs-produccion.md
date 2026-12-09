@@ -115,6 +115,74 @@ Interpretación: la CA responde en `:9000`; el portal responde por HTTP en ambos
 - `scripts/ca-entrypoint.sh` y `ca/ca-entrypoint.sh` están **duplicados y divergentes** (la copia de `scripts/` no agrega `"database": "stepca"`).
 - El repositorio de GitHub es **público** (API pública responde 200 sin autenticación), exponiendo topología interna, IPs y nombres institucionales.
 
+### 14.2.1 Resultados verificados en la auditoría del 2026-12-09
+
+Ejecutada con `scripts/auditoria-readonly.sh` en `srv-sslpanel`.
+
+**Servidor**
+
+- Ubuntu 24.04.1 LTS, kernel `6.8.0-41-generic` (build de agosto 2024), VMware, 4 vCPU, 5,8 GiB RAM, 60 GB de disco (20 % usado), swap 3,8 GiB.
+- Hostname `srv-sslpanel`; IP `172.16.100.120/26`; gateway `172.16.100.65`; DNS `172.16.100.2`.
+- NTP sincronizado; zona horaria `Etc/UTC`.
+- `unattended-upgrades` habilitado, pero el kernel es antiguo: verificar paquetes pendientes y reinicio.
+
+**Red y firewall**
+
+- `ufw status` → **inactive**.
+- Puertos en `0.0.0.0`: `22`, `80`, `443`, `8000`, `8080`, `9000`, `6001`, `6002`.
+- La cadena `DOCKER-USER` está vacía: **UFW no filtra los puertos publicados por Docker**.
+- `9000` (CA) está publicado en todas las interfaces.
+- `sshd`: `permitrootlogin without-password`, `passwordauthentication yes`, sin `AllowUsers`.
+- `fail2ban` y `auditd` → **inactivos**.
+
+**DNS**
+
+- Interno: `ssl.ca.elalto.gob.bo` → `172.16.100.120`; NS `srv-dc-01`; SOA serial 351.
+- Público: `ssl.ca.elalto.gob.bo` **sin registro A** (no resoluble desde Internet).
+- Público: `elalto.gob.bo` NS = **`ns1.elalto.gob.bo`**, que resuelve a **`200.105.141.130`** (no Cloudflare, contrario a `docs/02`). SOA serial `2022012655`, hostmaster `hostmaster.elato.gob.bo` (typo).
+- El host no resuelve `ns1.elalto.gob.bo` con el DNS interno; además, `dig @200.105.141.130` devuelve **connection refused** desde el servidor. El resolver público 1.1.1.1 sí obtiene el SOA, por lo que la zona existe pero el servidor no puede consultar/actualizar directamente el NS. Verificar desde otra red antes de diseñar DNS-01.
+- Público: `gamea.gob.bo` NS = `ns.gamea.gob.bo`.
+
+**Docker**
+
+- Docker 29.10.1, Compose 5.8.1.
+- Contenedores: portal, CA, PostgreSQL, `coolify`, `coolify-db`, `coolify-redis`, `coolify-proxy`, `coolify-sentinel` y `coolify-proxy-error-pages`.
+- Los contenedores de la app llevan sufijo de despliegue (`...-j68uqracufs0utok9sompah0-20261209T030724`): **los scripts con nombre fijo `gamea-step-ca` fallan** tras un redeploy.
+- Volúmenes: `step-ca-data`, `step-db-data`; sin respaldo.
+
+**CA**
+
+- `https://127.0.0.1:9000/health` → `{"status":"ok"}`.
+- Certificado TLS del servidor CA: `CN=Step Online CA`, emitido por la CA intermedia, vigencia **2026-12-09 03:07:05 → 2026-12-10 03:08:05 UTC (24 h)**.
+- **`root_ca_key`: PRESENTE**, clave EC de 314 bytes, modo `600`, **sin cifrar** (`-----BEGIN EC PRIVATE KEY-----`). La custodia offline **no se cumple**.
+- `intermediate_ca_key`: PRESENTE (correcto).
+- **`claims`, `policy` y `crl`: vacíos en `ca.json`** (`{}`). No hay `provisioners` embebidos (`0`). El certificado TLS de la CA a 24 h confirma que `authority.claims` no está aplicado.
+- `crl` vacío → CRL deshabilitado; el retiro de la clave raíz no debería afectar la generación de CRL. Confirmar el valor por defecto antes de ejecutar.
+- PostgreSQL responde `accepting connections`; 27 tablas, incluyendo `provisioners`, `authority_policies`, `x509_certs`, `revoked_x509_certs` y tablas ACME. La tabla `certificates` no existe; el conteo correcto es `x509_certs`.
+- **`x509_certs`: 0 certificados emitidos.** No hay certificados de clientes que puedan romperse al aplicar política/claims.
+- `authority_policies` es una tabla clave-valor (`nkey`, `nvalue`) con 0 filas; no contiene una política JSON.
+- `provisioners` también es una tabla clave-valor (`nkey`/`nvalue` bytea) con **1 fila**; no tiene columnas `name`, `type`, `claims` ni `data`. El contenido está cifrado/binario y no se puede listar por SQL sin la clave de la CA. Usar `step ca provisioner list` (puede pedir la contraseña del provisioner admin) y filtrar solo `name`, `type`, `claims`.
+- Los logs de la CA no muestran eventos de renovación todavía; el certificado vence el **2026-12-10 03:08:05 UTC**.
+
+**Portal**
+
+- HTTP `200`; HTTPS `503`; `/1.0/` `404`; `/roots.pem` `200`.
+
+**Respaldos y tareas**
+
+- `/var/backups/gamea-pki` **no existe**.
+- `crontab -l` vacío; sin tareas programadas en Coolify.
+- No hay respaldo de PostgreSQL ni de `/home/step`.
+
+**Actualizaciones**
+
+- **Reinicio requerido** (`/var/run/reboot-required`).
+- Hay paquetes actualizables de `noble-updates` y `noble-security` (apparmor, dbus, cloud-init, cryptsetup, grub, etc.). El kernel en ejecución sigue siendo `6.8.0-41-generic`.
+
+**Despliegue**
+
+- Último despliegue `916ccf3` (“nuevo prompts”) a las 03:07 UTC; recreó CA, DB y portal. No figura como webhook/API/MCP, pero **cualquier despliegue reinicia la CA**; coordinar ventana.
+
 ---
 
 ## 14.3 Contradicciones entre el prompt y la realidad
@@ -123,7 +191,7 @@ Interpretación: la CA responde en `:9000`; el portal responde por HTTP en ambos
 |---|---|---|---|
 | 1 | CA en `ca.elalto.gob.bo` | CA en `ssl.ca.elalto.gob.bo:9000` | **Mantener** `ssl.ca...` como canónico. Si se desea alias, agregar `ca.elalto.gob.bo` como SAN/A record **sin retirar** el actual. |
 | 2 | Panel en `ssl-manager.elalto.gob.bo` | Portal en `ssl.ca.elalto.gob.bo` y `panelssl...sslip.io` | Agregar `ssl-manager.elalto.gob.bo` como dominio adicional del nuevo panel; no renombrar el actual hasta migrar clientes. |
-| 3 | DNS autoritativo `ns1.elalto.gob.bo` | `elalto.gob.bo` público en **Cloudflare**; `gamea.gob.bo` en `ns.gamea.gob.bo` (`186.121.212.157`) | DNS-01 con **API de Cloudflare** para `elalto.gob.bo` y **acme-dns** para `gamea.gob.bo`. No asumir `ns1`. |
+| 3 | DNS autoritativo `ns1.elalto.gob.bo` | Auditoría: `elalto.gob.bo` NS = **`ns1.elalto.gob.bo`** (no Cloudflare); `gamea.gob.bo` NS = `ns.gamea.gob.bo` | Verificar IP/SOA/autoridad de `ns1`; el DNS-01 debe diseñarse según el servidor real (RFC2136/TSIG o acme-dns), no asumir Cloudflare. |
 | 4 | Estructura `/opt/ssl-manager/` con compose propio | Despliegue gestionado por **Coolify** | Usar `/opt/ssl-manager/` solo para scripts, documentación y respaldos del host; **no** mover los contenedores gestionados por Coolify. |
 | 5 | Nginx como proxy inverso principal | **Traefik** de Coolify ya ocupa 80/443 | No agregar un Nginx en 80/443. Usar Traefik/Coolify o un Nginx en puertos alternos para componentes nuevos. |
 | 6 | Cert Warden + step-ca | Solo step-ca | Cert Warden **solo** para certificados públicos; step-ca **solo** para internos. No fusionar jerarquías. |
@@ -135,7 +203,7 @@ Interpretación: la CA responde en `:9000`; el portal responde por HTTP en ambos
 | 12 | Herramientas MCP para terminal/SSH/Docker | Solo MCP de Coolify (sin shell) | Ejecutar auditoría con script de solo lectura o habilitar un MCP SSH restringido. |
 | 13 | Documentación en `/opt/ssl-manager/documentation/` | Documentación en `docs/` del repo | Mantener el repo como fuente de verdad y publicar copia en el host si se requiere. |
 | 14 | Active Directory “si existe” | No verificado | Descubrir dominio/DC antes de diseñar GPO o LDAP/OIDC. |
-| 15 | Certificados de 30 días y renovación | Plantilla `720h` existe, pero no hay evidencia de aplicación | Verificar `ca.json`; aplicar política con respaldo y prueba de emisión. |
+| 15 | Certificados de 30 días y renovación | Confirmado: el certificado TLS de la CA tiene **24 h**; la plantilla `720h` no está aplicada | Verificar `ca.json`; aplicar política con respaldo y prueba de emisión. |
 
 ---
 
@@ -158,10 +226,10 @@ Leyenda: ✅ cumple · 🟡 parcial · 🔴 no cumple · ⚪ no verificable.
 
 | Requisito | Estado | Evidencia / brecha |
 |---|---|---|
-| Resolución interna `ssl.ca...` | 🟡 | Declarada en `docs/02`; falta evidencia actual. |
-| Delegación pública | 🟡 | Cloudflare / `ns.gamea.gob.bo` documentado; falta `dig` actual. |
-| IP pública / NAT | 🔴 | Coolify reporta `public_ipv4: null`; sin verificación. |
-| DNS-01 automatizable | 🔴 | No hay token Cloudflare, ni acme-dns, ni automatización. |
+| Resolución interna `ssl.ca...` | 🟢 | Verificado: `ssl.ca.elalto.gob.bo → 172.16.100.120` en DNS interno `172.16.100.2`. |
+| Delegación pública | 🟡 | Verificado: `elalto.gob.bo` NS = `ns1.elalto.gob.bo` → `200.105.141.130`; no Cloudflare. `gamea.gob.bo` NS = `ns.gamea.gob.bo`. |
+| IP pública / NAT | 🔴 | Coolify reporta `public_ipv4: null`; sin verificación externa. |
+| DNS-01 automatizable | 🔴 | No hay token Cloudflare ni API confirmada; el NS real es `ns1`. Requiere RFC2136/TSIG o acme-dns CNAME. |
 | HTTP-01 | 🔴 | 80/443 los controla Traefik; NAT no verificado. |
 
 ### Fase 3 — Preparación y hardening
@@ -270,15 +338,15 @@ Leyenda: ✅ cumple · 🟡 parcial · 🔴 no cumple · ⚪ no verificable.
 
 #### P0-1. El respaldo no respalda el estado real de la CA
 
-- **Problema:** el compose migró la base de datos de la CA a **PostgreSQL** (`gamea-step-db`), pero `scripts/backup.sh` solo ejecuta `docker cp gamea-step-ca:/home/step`. El volumen `step-db-data` **no se copia**.
+- **Problema confirmado:** el compose migró la base de datos de la CA a **PostgreSQL** (`gamea-step-db`), pero `scripts/backup.sh` solo ejecuta `docker cp gamea-step-ca:/home/step`. El volumen `step-db-data` **no se copia**. Además, `/var/backups/gamea-pki` **no existe**: nunca se ejecutó un respaldo.
 - **Impacto:** una restauración desde el respaldo actual puede dejar la CA sin base de datos (provisioners, revocaciones, historial, posiblemente estado ACME), es decir, **DR no confiable**.
-- **Acción:** agregar `pg_dump` (o snapshot consistente del volumen) al respaldo, incluir `ca.json`, certificados y `intermediate_ca_key`, y **probar la restauración en un entorno aislado**.
+- **Acción:** ejecutar un respaldo inicial inmediato, agregar `pg_dump` (o snapshot consistente del volumen) al respaldo, incluir `ca.json`, certificados y `intermediate_ca_key`, y **probar la restauración en un entorno aislado**.
 - **Riesgo de la corrección:** bajo si se hace como script nuevo y se valida antes de reemplazar el cron.
 
-#### P0-2. Panel y API de la CA sobre HTTP sin autenticación
+#### P0-2. Panel y rutas de la CA sobre HTTP sin autenticación
 
-- **Problema:** el portal responde HTTP 200 en `ssl.ca.elalto.gob.bo` y en `panelssl...sslip.io`; además proxyfica `/1.0/` hacia la CA con `proxy_ssl_verify off`. No hay login ni restricción por red.
-- **Impacto:** cualquier equipo que alcance el puerto 80 puede consultar el portal y potencialmente la API de la CA a través de `/1.0/`; no hay trazabilidad de acceso.
+- **Problema confirmado:** el portal responde HTTP 200 en `ssl.ca.elalto.gob.bo` y en `panelssl...sslip.io`; `nginx.conf` proxyfica `/1.0/` hacia la CA con `proxy_ssl_verify off`. No hay login ni restricción por red. La auditoría devolvió `404` en `/1.0/`, pero la ruta sigue configurada y puede exponer subrutas.
+- **Impacto:** cualquier equipo que alcance el puerto 80 puede consultar el portal y potencialmente rutas de la CA; no hay trazabilidad de acceso.
 - **Acción:** separar endpoints públicos (`/health`, `/roots.pem`) del panel administrativo; eliminar o restringir `/1.0/`; exigir HTTPS y autenticación antes de publicar.
 - **Riesgo de la corrección:** medio; requiere ventana de mantenimiento y validar que ningún cliente use el portal para ACME.
 
@@ -289,12 +357,12 @@ Leyenda: ✅ cumple · 🟡 parcial · 🔴 no cumple · ⚪ no verificable.
 - **Acción:** definir estrategia TLS: Let's Encrypt (si hay DNS público + NAT 80/443) o certificado de la CA interna (si el panel es solo interno) + distribución de la raíz. No habilitar acceso público sin esto.
 - **Riesgo:** medio; coordinar DNS/NAT.
 
-#### P0-4. Exposición de `:9000` sin evidencia de firewall
+#### P0-4. Exposición de puertos sin firewall
 
-- **Problema:** `ports: 9000:9000` publica la CA en todas las interfaces; `docs/10` recomienda UFW pero no hay evidencia.
-- **Impacto:** si el host tiene IP pública o NAT hacia 9000, la CA quedaría expuesta a Internet.
-- **Acción:** verificar `ufw status`, NAT y alcance desde fuera de la LAN; restringir a subredes administrativas e `172.16.0.41`; evaluar bind a IP interna.
-- **Riesgo:** bajo si solo se agregan reglas; alto si se corta una fuente legítima.
+- **Problema confirmado:** `ufw status` → **inactive**. `ss` muestra `22`, `80`, `443`, `8000`, `8080`, `9000`, `6001` y `6002` en `0.0.0.0`. La cadena `DOCKER-USER` está vacía, por lo que UFW no filtraría los puertos publicados por Docker.
+- **Impacto:** cualquier equipo con ruta al servidor puede acceder a Coolify (`8000`), Traefik (`8080`), la CA (`9000`) y los servicios de terminal/realtime (`6001/6002`). Si existe NAT público, quedarían expuestos a Internet.
+- **Acción:** verificar NAT y alcance desde fuera de la LAN; implementar reglas en `DOCKER-USER` (no solo UFW) para restringir `9000`, `8000`, `8080`, `6001/6002` a subredes administrativas; restringir SSH.
+- **Riesgo:** medio; un error puede cortar el acceso administrativo. Requiere ventana y acceso de consola.
 
 #### P0-5. Sin monitoreo de vencimientos ni alertas
 
@@ -303,14 +371,28 @@ Leyenda: ✅ cumple · 🟡 parcial · 🔴 no cumple · ⚪ no verificable.
 - **Acción:** implementar monitor + deduplicación + historial; habilitar canales tras probar credenciales.
 - **Riesgo:** bajo (aditivo).
 
+#### P0-6. Vigencia de 24 h en el certificado TLS de la CA
+
+- **Problema confirmado:** el certificado del servidor `:9000` vence en 24 h (`2026-12-09 03:07:05 → 2026-12-10 03:08:05 UTC`). `ca.json` no tiene `claims`; la política `720h` de `config/ca-policy-template.json` no está aplicada.
+- **Impacto:** si la renovación automática falla, la CA queda inaccesible en menos de 24 h. No hay certificados de clientes emitidos (`x509_certs=0`), así que el impacto actual se limita a la disponibilidad de la CA.
+- **Acción:** revisar `tls.duration` (vigencia del certificado TLS propio de la CA) y agregar `authority.claims` (`min 5m`, `max/default 720h`) para los certificados emitidos; son ajustes distintos. Reiniciar en ventana, verificar ambas vigencias y monitorear la renovación.
+- **Riesgo:** medio; requiere edición de `ca.json` y reinicio controlado.
+
+#### P0-7. `root_ca_key` presente, sin cifrar y con política ausente
+
+- **Problema confirmado:** `root_ca_key` está **PRESENTE**, es una clave EC de 314 bytes **sin cifrar** y con modo `600`, en el contenedor de producción. `ca.json` no tiene `policy` ni `claims`; `authority_policies` está vacío. `crl` está vacío (deshabilitado) y `x509_certs=0`.
+- **Impacto:** la custodia offline de la raíz **no se cumple**; un compromiso del host permitiría firmar una nueva CA intermedia o certificados de confianza. Sin política, la CA puede emitir para cualquier DNS/IP; sin claims, todo se emite a 24 h.
+- **Acción:** respaldar `/home/step` + PostgreSQL, verificar la copia, retirar `root_ca_key` a custodia offline cifrada, reiniciar y validar. Aplicar `claims` y una política corregida antes de emitir el primer certificado.
+- **Riesgo:** alto; el retiro de la clave raíz es clase **D** y requiere ventana, copia verificada y acceso de consola. `crl` vacío reduce el riesgo funcional.
+
 ### P1 — Alto
 
 1. **Política de emisión no aplicada:** `config/ca-policy-template.json` es solo plantilla; sin política, la CA podría emitir para dominios no autorizados y con vigencias no institucionales. Verificar `ca.json` y aplicar con respaldo.
 2. **Repositorio público:** expone IPs, gateway, DNS, FQDN y arquitectura. Hacer privado (con deploy key/GitHub App) o sanitizar.
-3. **Custodia de raíz sin evidencia:** verificar que `root_ca_key` no esté en el contenedor ni en respaldos posteriores; documentar ubicación offline, responsables y procedimiento de recuperación.
+3. **Custodia de raíz incumplida:** `root_ca_key` está **PRESENTE** en el contenedor. Retirarla a custodia offline cifrada, verificar la copia y documentar ubicación, responsables y recuperación.
 4. **Bug PowerShell 5.1:** `windows/solicitar-certificado.ps1` usa `<(...)`, que es error de parseo en Windows PowerShell 5.1 (habitual en Windows Server 2012/2016). Reemplazar por archivo temporal siempre.
 5. **Duplicación de entrypoint:** `scripts/ca-entrypoint.sh` y `ca/ca-entrypoint.sh` divergen; consolidar en `ca/` y eliminar la copia obsoleta tras revisar.
-6. **Sin provisioner ACME:** el prompt pide ACME; hoy solo hay JWK. Agregar provisioner ACME con política restringida y probar.
+6. **Provisioners sin inventariar:** la base tiene tablas ACME, pero no se confirmó qué provisioners están activos (`provisioners` está en PostgreSQL, no en `ca.json`). La tabla es clave-valor (`nkey`/`nvalue` bytea) con 1 fila y no se puede listar por SQL; usar `step ca provisioner list` filtrando solo `name`, `type` y `claims`. Documentar y agregar ACME con política restringida si falta.
 7. **Sin inventario ni auditoría de aplicación:** la DB de la CA no es un inventario institucional. Crear app complementaria.
 8. **Sin MFA ni RBAC:** el panel nuevo debe nacer con autenticación fuerte y roles.
 9. **Imágenes sin pin por digest:** `postgres:16-alpine` y `nginx:1.27-alpine` flotan; fijar digest tras probar.
@@ -319,6 +401,12 @@ Leyenda: ✅ cumple · 🟡 parcial · 🔴 no cumple · ⚪ no verificable.
 12. **Variables duplicadas y montajes residuales:** limpiar en una ventana controlada; los montajes de archivo marcados como directorio pueden ser residuos de iteraciones anteriores.
 13. **Logs del portal sin rotación:** agregar `logging` como en CA/DB.
 14. **Passphrase de respaldo en argumentos:** `gpg --passphrase` es visible en la lista de procesos; usar `--passphrase-file` con permisos 600 o `age`.
+15. **SSH con autenticación por contraseña:** `passwordauthentication yes` y `permitrootlogin without-password`; `fail2ban` y `auditd` inactivos. Deshabilitar contraseñas tras validar claves, restringir `AllowUsers` y habilitar protección de fuerza bruta/auditoría.
+16. **Kernel antiguo y reinicio pendiente:** `6.8.0-41-generic` (agosto 2024); `/var/run/reboot-required` existe y hay paquetes de `noble-updates`/`noble-security` pendientes. Planificar parches y reinicio en ventana.
+17. **Scripts con nombre de contenedor fijo:** `healthcheck.sh`, `backup.sh` y `retirar-root-key.sh` usan `gamea-step-ca`; Coolify crea `gamea-step-ca-<app>-<timestamp>`. Resolver el nombre con `docker ps --filter name=gamea-step-ca --format '{{.Names}}'`.
+18. **Documentación DNS corregida parcialmente:** `docs/02` y `docs/09` se actualizaron con el NS real `ns1.elalto.gob.bo` → `200.105.141.130`; SOA serial `2022012655`, hostmaster con typo (`hostmaster.elato.gob.bo`). Falta confirmar autoridad real y mecanismo de actualización (RFC2136/TSIG o acme-dns).
+19. **Certificado TLS de la CA a 24 h (confirmado):** riesgo operativo diario; incluir en monitoreo y ampliar vigencia con `claims`.
+20. **Plantilla de política incompleta:** `*.elalto.gob.bo` solo cubre un nivel y **no** autoriza `ssl.ca.elalto.gob.bo`; agregar `*.ca.elalto.gob.bo`. Además, con `allow.dns` los SANs IP quedan denegados: decidir si se permiten `172.16.100.0/24`, `10.0.0.0/8` o ninguno. No aplicar la plantilla sin revisar los nombres reales.
 
 ### P2 — Medio
 
@@ -356,7 +444,7 @@ Leyenda: ✅ cumple · 🟡 parcial · 🔴 no cumple · ⚪ no verificable.
                   │ API metadata         │ API metadata
           ┌───────▼─────────────┐  ┌─────▼──────────┐
           │ PostgreSQL panel     │  │ DNS/acme-dns    │
-          │ (inventario/auditoría)│ │ Cloudflare API  │
+          │ (inventario/auditoría)│ │ ns1 / RFC2136   │
           └──────────────────────┘  └────────────────┘
                   │
           ┌───────▼──────────────────────────────┐
@@ -403,7 +491,7 @@ Estos ajustes **mejoran la seguridad y reducen el riesgo de romper producción**
 2. **No crear un Nginx en 80/443.** Traefik ya los ocupa. Usar Traefik o Nginx en puertos alternos.
 3. **No usar `/opt/ssl-manager` para orquestar.** Coolify gestiona los contenedores; `/opt/ssl-manager` queda para scripts, docs y backups.
 4. **Cert Warden solo para públicos.** No emitir certificados internos con Cert Warden ni públicos con step-ca.
-5. **DNS-01 con Cloudflare para `elalto.gob.bo`.** El prompt asumía `ns1`; la realidad documentada es Cloudflare.
+5. **DNS-01 según el DNS real de `elalto.gob.bo`.** Verificado: NS público `ns1.elalto.gob.bo` → `200.105.141.130`; no Cloudflare. Diseñar RFC2136/TSIG o acme-dns CNAME según el servidor real.
 6. **acme-dns para `gamea.gob.bo`.** Delegar `_acme-challenge.gamea.gob.bo` por CNAME; no exponer el DNS interno.
 7. **No habilitar acceso público al panel** hasta tener TLS + auth + MFA + restricciones + pruebas.
 8. **Separar portal público y panel administrativo** en rutas/dominios distintos.
@@ -481,7 +569,7 @@ Cada ola exige: respaldo previo, ventana, aprobación, validación y rollback. N
 | Tarea | Riesgo | Aprobación |
 |---|---|---|
 | Desplegar Cert Warden como app nueva | Medio | C |
-| Configurar DNS-01 Cloudflare para `elalto.gob.bo` | Medio | C |
+| Configurar DNS-01 en `ns1.elalto.gob.bo` (RFC2136/TSIG o acme-dns) | Medio | C |
 | Desplegar acme-dns y delegar `gamea.gob.bo` | Medio | C |
 | Integrar inventario/alertas con Cert Warden | Bajo | B |
 
@@ -572,7 +660,7 @@ Cada ola exige: respaldo previo, ventana, aprobación, validación y rollback. N
 1. ¿Existe IP pública y NAT hacia `172.16.100.120`? ¿Qué puertos?
 2. ¿El panel será solo interno o público? ¿Con qué FQDN definitivo?
 3. ¿Hay Active Directory? Versión, dominio, DC y posibilidad de LDAP/OIDC/GPO.
-4. ¿Quién administra Cloudflare y puede crear un API Token restringido a `elalto.gob.bo`?
+4. ¿Quién administra `ns1.elalto.gob.bo` (`200.105.141.130`) y puede habilitar RFC2136/TSIG o delegar `_acme-challenge` a acme-dns?
 5. ¿Se autoriza delegar `_acme-challenge.gamea.gob.bo` a acme-dns?
 6. ¿Credenciales SMTP de `mail.gamea.gob.bo` (puerto, usuario, TLS, remitente)?
 7. ¿Bot de Telegram y chat ID institucional?

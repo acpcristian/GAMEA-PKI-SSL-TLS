@@ -22,8 +22,8 @@ mkdir -p "$(dirname "$OUT")" 2>/dev/null || true
 # Duplica la salida en pantalla y en archivo.
 exec > >(tee "$OUT") 2>&1
 
-CA_CONTAINER="${CA_CONTAINER:-gamea-step-ca}"
-DB_CONTAINER="${DB_CONTAINER:-gamea-step-db}"
+CA_CONTAINER="${CA_CONTAINER:-}"
+DB_CONTAINER="${DB_CONTAINER:-}"
 CA_URL="${CA_URL:-https://127.0.0.1:9000}"
 CA_HOST="${CA_HOST:-ssl.ca.elalto.gob.bo}"
 DNS_INTERNO="${DNS_INTERNO:-172.16.100.2}"
@@ -67,7 +67,7 @@ run_sudo() {
     echo "\$ $SUDO $*"
     $SUDO "$@" 2>&1 || echo "[aviso] salida no cero ($?)"
   else
-    echo "\$ $* (sin privilegios)"
+    echo "\$ $* (directo)"
     "$@" 2>&1 || echo "[aviso] salida no cero ($?)"
   fi
 }
@@ -86,6 +86,10 @@ run_ca_sh() {
   local snippet="$2"
   echo
   echo "--- $desc"
+  if [[ -z "$CA_CONTAINER" ]]; then
+    echo "[omitido] contenedor de la CA no encontrado"
+    return 0
+  fi
   echo "\$ docker exec $CA_CONTAINER sh -c <snippet>"
   docker exec "$CA_CONTAINER" sh -c "$snippet" 2>&1 || echo "[aviso] salida no cero ($?)"
 }
@@ -95,9 +99,22 @@ run_db_sh() {
   local snippet="$2"
   echo
   echo "--- $desc"
+  if [[ -z "$DB_CONTAINER" ]]; then
+    echo "[omitido] contenedor de PostgreSQL no encontrado"
+    return 0
+  fi
   echo "\$ docker exec $DB_CONTAINER sh -c <snippet>"
   docker exec "$DB_CONTAINER" sh -c "$snippet" 2>&1 || echo "[aviso] salida no cero ($?)"
 }
+
+resolve_container() {
+  local pattern="$1"
+  docker ps --filter "name=${pattern}" --format '{{.Names}}' 2>/dev/null | head -n1
+}
+
+# Coolify recrea los contenedores con sufijos de despliegue; resolver nombres reales.
+[[ -z "$CA_CONTAINER" ]] && CA_CONTAINER="$(resolve_container gamea-step-ca)"
+[[ -z "$DB_CONTAINER" ]] && DB_CONTAINER="$(resolve_container gamea-step-db)"
 
 echo "Auditoría GAMEA-PKI-SSL-TLS — $(date -Is)"
 echo "Host: $(hostname 2>/dev/null || echo desconocido)"
@@ -113,6 +130,9 @@ run "Memoria" free -h
 run "Disco" df -hT
 run "Inodos" df -i
 run "Bloques" lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINT
+run_sh "Kernel en ejecución" 'uname -r'
+run_sh "Reinicio requerido" 'test -f /var/run/reboot-required && cat /var/run/reboot-required || echo "no"'
+run_sh "Paquetes actualizables (resumen)" 'apt list --upgradable 2>/dev/null | head -n 30 || true'
 
 section "2. Hora y sincronización"
 run "Fecha/hora" date -Is
@@ -126,6 +146,7 @@ run "DNS resolv.conf" bash -c 'cat /etc/resolv.conf 2>/dev/null'
 run "resolvectl" bash -c 'resolvectl status 2>/dev/null || echo "resolvectl no disponible"'
 run "Ping gateway" ping -c 2 -W 2 "$GATEWAY"
 run "Ping DNS interno" ping -c 2 -W 2 "$DNS_INTERNO"
+run_sh "IP pública de salida" 'curl -s --max-time 5 https://ifconfig.me 2>/dev/null || echo "no verificable"'
 
 section "4. DNS interno y público"
 run "DNS interno A" dig +short @"$DNS_INTERNO" "$CA_HOST" A
@@ -133,6 +154,9 @@ run "DNS interno NS" dig +short @"$DNS_INTERNO" elalto.gob.bo NS
 run "DNS interno SOA" dig +short @"$DNS_INTERNO" elalto.gob.bo SOA
 run "DNS público A (1.1.1.1)" dig +short @1.1.1.1 "$CA_HOST" A
 run "DNS público NS elalto.gob.bo" dig +short @1.1.1.1 elalto.gob.bo NS
+run "DNS público ns1 A" dig +short @1.1.1.1 ns1.elalto.gob.bo A
+run "DNS público SOA elalto.gob.bo" dig +short @1.1.1.1 elalto.gob.bo SOA
+run "DNS autoritativo ns1 SOA" dig +short @ns1.elalto.gob.bo elalto.gob.bo SOA +norecurse
 run "DNS público NS gamea.gob.bo" dig +short @1.1.1.1 gamea.gob.bo NS
 run "Resolución local" getent hosts "$CA_HOST"
 
@@ -160,19 +184,27 @@ run "Sentinel/Coolify" bash -c 'systemctl is-active coolify 2>/dev/null || true'
 run_sh "Cantidad de líneas en crontab root (sin contenido)" 'crontab -l 2>/dev/null | wc -l || echo 0'
 
 section "8. Smallstep CA (solo metadatos)"
+echo "Contenedor CA: ${CA_CONTAINER:-no encontrado}"
+echo "Contenedor DB: ${DB_CONTAINER:-no encontrado}"
 run "Health CA" curl -sk --max-time 8 "$CA_URL/health"
 run_sh "Certificado TLS de la CA" "echo | openssl s_client -connect 127.0.0.1:9000 -servername $CA_HOST 2>/dev/null | openssl x509 -noout -subject -issuer -dates 2>/dev/null || true"
-run "Estado contenedor CA" bash -c "docker ps --filter name=$CA_CONTAINER --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'"
-run "Presencia root_ca_key" bash -c "docker exec $CA_CONTAINER sh -c 'test -f /home/step/secrets/root_ca_key && echo PRESENTE || echo AUSENTE' 2>/dev/null || echo 'no verificable'"
-run "Presencia intermediate_ca_key" bash -c "docker exec $CA_CONTAINER sh -c 'test -f /home/step/secrets/intermediate_ca_key && echo PRESENTE || echo AUSENTE' 2>/dev/null || echo 'no verificable'"
+run "Estado contenedor CA" bash -c "docker ps --filter name=${CA_CONTAINER:-gamea-step-ca} --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'"
+run_ca_sh "Presencia root_ca_key" 'test -f /home/step/secrets/root_ca_key && echo PRESENTE || echo AUSENTE'
+run_ca_sh "Presencia intermediate_ca_key" 'test -f /home/step/secrets/intermediate_ca_key && echo PRESENTE || echo AUSENTE'
 run_ca_sh "Política en ca.json" 'grep -q "policy" /home/step/config/ca.json && echo PRESENTE || echo AUSENTE'
-run_ca_sh "Tipos de provisioner (sin secretos)" 'grep -oE "\"type\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" /home/step/config/ca.json 2>/dev/null | sort -u'
-run_ca_sh "Campo database en ca.json" 'grep -oE "\"database\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" /home/step/config/ca.json 2>/dev/null | head -n 5'
+run_ca_sh "Duraciones de certificados" 'grep -oE "\"(min|max|default)TLSCertDuration\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" /home/step/config/ca.json 2>/dev/null || echo AUSENTE'
+run_ca_sh "Seccion claims" 'grep -q "\"claims\"" /home/step/config/ca.json 2>/dev/null && echo PRESENTE || echo AUSENTE'
+run_ca_sh "Seccion crl" 'grep -q "\"crl\"" /home/step/config/ca.json 2>/dev/null && echo PRESENTE || echo AUSENTE'
+run_ca_sh "Campo database en ca.json (sin valor)" 'grep -q "\"database\"" /home/step/config/ca.json 2>/dev/null && echo PRESENTE || echo AUSENTE'
+run_sh "Logs recientes de la CA (filtrados)" "docker logs --tail 120 \"$CA_CONTAINER\" 2>&1 | grep -iE 'renew|certificate|error|warn|fail' | tail -n 30 || true"
 
 section "9. PostgreSQL de la CA"
-run "pg_isready" bash -c "docker exec $DB_CONTAINER pg_isready -U stepca -d stepca 2>/dev/null || echo 'no verificable'"
-run_sh "Tamaño de base stepca" "docker exec $DB_CONTAINER psql -U stepca -d stepca -tAc \"select pg_size_pretty(pg_database_size('stepca'));\" 2>/dev/null || echo 'no verificable'"
-run_sh "Tablas (solo nombres)" "docker exec $DB_CONTAINER psql -U stepca -d stepca -tAc \"select tablename from pg_tables where schemaname='public' order by 1;\" 2>/dev/null || echo 'no verificable'"
+run_db_sh "pg_isready" 'pg_isready -U stepca -d stepca'
+run_db_sh "Tamaño de base stepca" "psql -U stepca -d stepca -tAc \"select pg_size_pretty(pg_database_size('stepca'));\""
+run_db_sh "Tablas (solo nombres)" "psql -U stepca -d stepca -tAc \"select tablename from pg_tables where schemaname='public' order by 1;\""
+run_db_sh "Provisioners (nombre/tipo)" "psql -U stepca -d stepca -c \"select name, type from provisioners order by name;\""
+run_db_sh "Politicas de autoridad" "psql -U stepca -d stepca -c \"select * from authority_policies;\""
+run_db_sh "Conteo de certificados X.509" "psql -U stepca -d stepca -tAc \"select count(*) from x509_certs;\""
 
 section "10. Portal y publicación"
 run_sh "Portal HTTP (Host interno)" "curl -sk -o /dev/null -w '%{http_code}\\n' --max-time 8 -H 'Host: $CA_HOST' http://127.0.0.1/"
