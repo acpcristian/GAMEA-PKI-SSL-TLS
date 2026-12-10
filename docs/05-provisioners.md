@@ -24,6 +24,8 @@ Estado actual: `Admin JWK` emite con `defaultTLSCertDuration: 720h`. Objetivo: u
 CONT=$(docker ps --filter 'name=gamea-step-ca' --format '{{.Names}}' | head -n1)
 
 # 0) Estado actual (solo lectura)
+docker exec "$CONT" step ca health \
+  --ca-url https://ssl.ca.elalto.gob.bo:9000 --root /home/step/certs/root_ca.crt
 docker exec "$CONT" step ca provisioner list
 
 # 0.1) Passphrase NUEVA para el provisioner de clientes (no reutilizar la de la CA)
@@ -34,7 +36,8 @@ docker exec -it "$CONT" step ca provisioner add clientes --type JWK --create \
   --x509-min-dur 5m --x509-default-dur 720h --x509-max-dur 720h \
   --admin-subject step --admin-provisioner "Admin JWK" \
   --admin-password-file /home/step/secrets/password \
-  --password-file /home/step/secrets/clientes-password
+  --password-file /home/step/secrets/clientes-password \
+  --ca-url https://ssl.ca.elalto.gob.bo:9000 --root /home/step/certs/root_ca.crt
 
 # 2) Verificar que aparece "clientes"
 docker exec "$CONT" step ca provisioner list
@@ -46,7 +49,8 @@ docker exec "$CONT" step ca provisioner list
 docker exec -it "$CONT" step ca provisioner update "Admin JWK" \
   --x509-min-dur 5m --x509-default-dur 5m --x509-max-dur 720h \
   --admin-subject step --admin-provisioner "Admin JWK" \
-  --password-file /home/step/secrets/password
+  --password-file /home/step/secrets/password \
+  --ca-url https://ssl.ca.elalto.gob.bo:9000 --root /home/step/certs/root_ca.crt
 ```
 
 Notas:
