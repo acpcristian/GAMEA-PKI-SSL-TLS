@@ -718,14 +718,15 @@ Cambios aplicados sobre la CA en producción, con respaldo cifrado previo (`/var
 2. **Provisioner `Admin JWK`**: tenía `defaultTLSCertDuration: 5m0s`, que **pisa** el global (ver P0-6). Actualizado por CLI a `min 5m / default 720h / max 720h`. Verificado con emisión de prueba `test-default.elalto.gob.bo`: `2026-12-10 02:37:20 → 2027-01-09 02:38:20 UTC` (720 h).
 3. **`root_ca_key`**: verificada con passphrase, copiada cifrada a `/root/gamea-root-ca-offline/root-ca-offline.tar.gz.gpg` (+ `SHA256SUMS`), retirada del contenedor y CA reiniciada. Confirmada ausente tras el reinicio. La passphrase debe custodiarse por separado.
 4. **TLS propio de la CA**: se confirmó que la vigencia de 24 h es fija en `step-ca` 0.30.2 y se renueva automáticamente a 2/3 de la vida. Se retiraron de `ca.json` las claves inertes `tls.duration/type/certFile/keyFile` y se dejó `dnsNames: ["ssl.ca.elalto.gob.bo"]`. Verificado tras reinicio: `2026-12-10 02:36:06 → 2026-12-11 02:37:06 UTC`, SAN solo `DNS:ssl.ca.elalto.gob.bo` (sin IP).
-5. **Respaldo**: incluye PostgreSQL y `/home/step`. Copia fuera del servidor en `D:\respaldo`; hashes SHA-256 verificados contra `SHA256SUMS` y `.sha256` (`root-ca-offline.tar.gz.gpg` y `gamea-stepca-20261209-040227.tar.gz.gpg`). La passphrase de la raíz se custodia por separado.
+5. **Respaldo**: incluye PostgreSQL y `/home/step`. Copia fuera del servidor en `D:\respaldo`; hashes SHA-256 verificados contra `SHA256SUMS` y `.sha256` (`root-ca-offline.tar.gz.gpg` y `gamea-stepca-20261209-040227.tar.gz.gpg`). La passphrase de la raíz se custodia por separado. Respaldo post-retiro `gamea-stepca-20261210-042113.tar.gz.gpg` (sin `root_ca_key`, hash verificado en `D:\respaldo`).
+6. **Provisioners separados**: `clientes` (JWK, `default 720h`, passphrase propia en `/home/step/secrets/clientes-password`) y `Admin JWK` (`default 5m`). Pruebas: `clientes` `2026-12-10T04:27:42Z → 2027-01-09T04:28:42Z`; `Admin JWK` `2026-12-10T04:30:01Z → 04:36:01Z` (5 min + 1 min de backdate). Las claves privadas de prueba se eliminaron.
 
 Notas operativas:
 
 - El nombre del contenedor cambia en cada redeploy de Coolify (`gamea-step-ca-<app>-<timestamp>`); los comandos deben autodetectarlo con `docker ps --filter 'name=gamea-step-ca'`.
 - Coolify despliega la app desde `main` (`916ccf3`); los cambios de auditoría viven en la rama `auditoria` y no se despliegan solos.
 - `DOCKER_STEPCA_INIT_DNS_NAMES`: corregido en `auditoria` a solo `ssl.ca.elalto.gob.bo` (`docker-compose.yml` y `.env.example`). En Coolify la variable existe con valor vacío, por lo que aplica el default del compose. Pendiente: merge/despliegue para que rija si se recrea el **volumen**.
-- El provisioner de administración emite con 720 h por defecto. Separar un provisioner de clientes (720 h) y devolver el admin a 5 min es una mejora pendiente (P2); el procedimiento propuesto está en `docs/05-provisioners.md` y **no se ejecutó**.
+- Provisioners separados el 2026-12-10: `clientes` (720 h) y `Admin JWK` (5 min); detalle y pruebas en 14.12.D. El procedimiento queda documentado en `docs/05-provisioners.md`.
 - El respaldo `gamea-stepca-20261209-040227` es **anterior** al retiro de `root_ca_key` y puede contenerla. Hasta verificar una restauración, tratarlo como material de custodia; generar un respaldo post-retiro y reemplazarlo. `scripts/backup.sh` ahora aborta si detecta la raíz en `/home/step`.
 
 ---

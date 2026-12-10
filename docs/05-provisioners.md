@@ -14,11 +14,11 @@
 4. El administrador autoriza la emisión mediante el provisioner JWK (o token OTT de un solo uso generado tras aprobación).
 5. Se registra el número de serie, huella y responsable en el inventario institucional.
 
-## Separación de provisioners (P2, pendiente de autorización)
+## Separación de provisioners (P2, ejecutado el 2026-12-10)
 
-Estado actual: `Admin JWK` emite con `defaultTLSCertDuration: 720h`. Objetivo: un provisioner `clientes` con 720 h para emisión ordinaria y `Admin JWK` con 5 min para operaciones administrativas.
+Estado resultante: `clientes` (JWK, `defaultTLSCertDuration: 720h`, passphrase propia en `/home/step/secrets/clientes-password`) y `Admin JWK` (`defaultTLSCertDuration: 5m`). Pruebas de emisión verificadas (ver `docs/14`, 14.12.D).
 
-> Cambio de clase C sobre producción. Requiere ventana, respaldo reciente verificado y pruebas de emisión antes de endurecer el admin. No ejecutar sin autorización expresa.
+> Cambio de clase C ejecutado en ventana con respaldo previo `gamea-stepca-20261210-042113.tar.gz.gpg`. Se conserva el procedimiento como referencia y para rollback.
 
 ```bash
 CONT=$(docker ps --filter 'name=gamea-step-ca' --format '{{.Names}}' | head -n1)
@@ -55,6 +55,8 @@ docker exec -it "$CONT" step ca provisioner update "Admin JWK" \
 
 Notas:
 
+- En este entorno, `provisioner add` con `--admin-password-file` mostró `No admin credentials found` y usó selección interactiva de `Admin JWK`; ejecutar con `-it`. `provisioner update` funcionó con `--password-file` (password de la clave admin).
+- `step ca revoke` no acepta `--provisioner`: usar `--cert` + `--key` (mTLS) o un token generado con `step ca token --revoke <serial>`.
 - El material del provisioner de clientes (clave/passphrase) se distribuye por canal seguro; no va al repositorio, al chat ni a la documentación.
 - `--password-file` cifra la clave del nuevo provisioner y **debe ser una passphrase distinta de la de la CA**; `--admin-password-file` autentica al admin ante la CA (esa sí es la de la CA).
 - La passphrase de clientes queda en `/home/step/secrets/clientes-password` (volumen respaldado) y debe custodiarse también en el gestor de secretos; rotarla implica recrear el provisioner y redistribuirla.
