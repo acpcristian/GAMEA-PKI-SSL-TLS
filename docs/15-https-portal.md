@@ -14,7 +14,7 @@
 - Provisioner `clientes` (JWK) habilitado.
 - Password del provisioner en `/home/step/secrets/clientes-password` dentro del contenedor de la CA.
 - Traefik de Coolify con acceso a `/data/coolify/proxy/certs` y configuración dinámica.
-- Ventana para redeploy del portal. Verificar que la CA **no** se reinicie.
+- No requiere redeploy del portal: el router HTTPS se define en la configuración dinámica de Traefik. Verificar que la CA **no** se reinicie.
 
 ## 1. Emisión manual (staging)
 
@@ -69,28 +69,51 @@ docker exec "$CA" rm -f /tmp/portal.crt /tmp/portal.key
 
 ## 4. Configuración dinámica de Traefik
 
-En **Servers > localhost > Proxy > Dynamic Configurations > Add**, crear `custom-certificates.yaml`:
+El archivo versionado es `config/traefik-custom-certificates.yaml`. Instalarlo como `/data/coolify/proxy/dynamic/custom-certificates.yaml`:
+
+```bash
+cd /root/gamea-pki
+git pull
+sudo install -m 644 config/traefik-custom-certificates.yaml \
+  /data/coolify/proxy/dynamic/custom-certificates.yaml
+```
+
+Contenido: certificado + router HTTPS manual. El router HTTP de Coolify se mantiene para el bootstrap.
 
 ```yaml
 tls:
   certificates:
     - certFile: /traefik/certs/ssl.ca.elalto.gob.bo.crt
       keyFile: /traefik/certs/ssl.ca.elalto.gob.bo.key
+
+http:
+  routers:
+    portal-https:
+      rule: "Host(`ssl.ca.elalto.gob.bo`)"
+      entryPoints:
+        - websecure
+      priority: 100
+      tls: {}
+      service: portal-https
+
+  services:
+    portal-https:
+      loadBalancer:
+        servers:
+          - url: "http://gamea-pki-portal:80"
 ```
 
-El archivo queda en `/data/coolify/proxy/dynamic/custom-certificates.yaml` y Traefik lo vigila.
+El servicio `gamea-pki-portal` es el nombre de servicio de Docker Compose; Traefik lo resuelve por DNS interno. Si el servicio se renombra, actualizar la URL. Traefik vigila el directorio y recarga sin reiniciar.
 
-## 5. Dominios en Coolify (HTTP + HTTPS)
+## 5. Dominio en Coolify (HTTP para bootstrap)
 
-En **Applications > gamea-step-ca > Domains**, para el servicio `gamea-pki-portal`:
+En esta etapa **no** se cambia el dominio de Coolify a HTTPS: el portal necesita `http://ssl.ca.elalto.gob.bo/roots.pem` para el bootstrap con verificación de huella. El router HTTPS lo define `custom-certificates.yaml` (paso 4), no Coolify.
 
-- Cambiar el protocolo del dominio `ssl.ca.elalto.gob.bo` de HTTP a **HTTPS**.
-- **Redirect HTTP to HTTPS: OFF** en esta etapa. Así se mantiene `http://ssl.ca.elalto.gob.bo/roots.pem` para el bootstrap con verificación de huella; si se activa, los clientes que aún no confían en la raíz fallan.
-- `http://panelssl.172.16.100.120.sslip.io`: mantenerlo HTTP o retirarlo. El certificado solo cubre `ssl.ca.elalto.gob.bo`.
-- **Advanced > Proxy > Certificate resolver: None** (usa el certificado custom, no ACME).
-- Guardar y redeploy. Verificar que el contenedor de la CA conserve su uptime.
+- Mantener `http://ssl.ca.elalto.gob.bo` y `http://panelssl.172.16.100.120.sslip.io` como están.
+- No hace falta tocar el Certificate Resolver: el router manual no usa resolver ACME.
+- El router HTTPS `portal-https` atiende `https://ssl.ca.elalto.gob.bo` y apunta a `gamea-pki-portal:80`.
 
-Cuando todos los clientes tengan la raíz instalada, se puede activar el redirect y agregar una excepción para `/roots.pem` (router HTTP de mayor prioridad o un dominio HTTP de bootstrap).
+Cuando todos los clientes tengan la raíz instalada, se puede migrar el dominio a HTTPS en Coolify (con resolver None y Redirect HTTP to HTTPS OFF) y retirar el router manual.
 
 ## 6. Validación
 
@@ -130,9 +153,9 @@ Pendiente: unidad systemd `gamea-pki-portal-tls.timer` (reemisión + recarga + a
 
 ## 8. Reversión
 
-1. Retirar la entrada de `custom-certificates.yaml` (o el archivo completo).
-2. Volver el dominio a `http://ssl.ca.elalto.gob.bo`.
-3. Redeploy del portal.
+1. Retirar el bloque `http` de `custom-certificates.yaml` (o el archivo completo). El router HTTP de Coolify sigue sirviendo el portal.
+2. No hace falta redeploy: Traefik recarga la configuración dinámica.
+3. Si se migró el dominio a HTTPS en Coolify, volverlo a `http://ssl.ca.elalto.gob.bo`.
 4. Eliminar los archivos de `/data/coolify/proxy/certs/` y `/root/gamea-pki/tls/`.
 
 El portal queda operativo por HTTP como antes.

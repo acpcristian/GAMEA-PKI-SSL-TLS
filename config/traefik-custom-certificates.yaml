@@ -1,0 +1,28 @@
+# Certificado interno del portal y router HTTPS.
+# El router HTTP de Coolify se mantiene para el bootstrap de /roots.pem
+# (sin redirect), y este router atiende HTTPS con el certificado de step-ca.
+#
+# Se instala como /data/coolify/proxy/dynamic/custom-certificates.yaml.
+# Traefik lo recarga solo (file provider); no requiere reiniciar el proxy.
+
+tls:
+  certificates:
+    - certFile: /traefik/certs/ssl.ca.elalto.gob.bo.crt
+      keyFile: /traefik/certs/ssl.ca.elalto.gob.bo.key
+
+http:
+  routers:
+    portal-https:
+      rule: "Host(`ssl.ca.elalto.gob.bo`)"
+      entryPoints:
+        - websecure
+      priority: 100
+      tls: {}
+      service: portal-https
+
+  services:
+    portal-https:
+      loadBalancer:
+        servers:
+          # Nombre de servicio de Docker Compose; estable entre redeploys.
+          - url: "http://gamea-pki-portal:80"
