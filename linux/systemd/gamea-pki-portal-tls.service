@@ -1,0 +1,17 @@
+[Unit]
+Description=Renovación del certificado TLS del portal GAMEA PKI
+Documentation=file:///root/gamea-pki/docs/15-https-portal.md
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/root/gamea-pki
+ExecStart=/usr/bin/env bash ./scripts/renovar-certificado-portal.sh
+TimeoutStartSec=300
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

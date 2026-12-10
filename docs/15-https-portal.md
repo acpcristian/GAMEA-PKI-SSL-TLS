@@ -142,16 +142,60 @@ openssl s_client -connect 172.16.100.120:443 \
 
 Esperado: SAN `DNS:ssl.ca.elalto.gob.bo`, emisor intermedio GAMEA, sin IP.
 
-## 7. Renovación
+## 7. Renovación automática
 
-El certificado del provisioner `clientes` tiene vigencia máxima de 720 h (30 días). Renovar cada **15 días**:
+El certificado del provisioner `clientes` tiene vigencia máxima de 720 h (30 días). El script `scripts/renovar-certificado-portal.sh`:
 
-1. Reemitir con el mismo comando del paso 1.
-2. Reemplazar `.crt` y `.key` en `/data/coolify/proxy/certs/` de forma atómica.
-3. `touch` del YAML dinámico para forzar recarga de Traefik.
-4. Verificar con `openssl s_client`.
+1. Sale sin cambios si al certificado actual le quedan más de **15 días** (chequeo diario).
+2. Reemite con `step ca certificate` usando el provisioner `clientes`.
+3. Verifica SAN solo DNS, cadena contra la raíz, coincidencia clave/certificado y vigencia.
+4. Respalda el par anterior en `/root/gamea-pki/tls/backup/` (5 pares).
+5. Instala `.crt`/`.key` de forma atómica y hace `touch` del YAML dinámico.
+6. Verifica que Traefik sirva el certificado nuevo (huella SHA-256 y cadena) con `openssl s_client`.
+7. Si la verificación falla, restaura el par anterior y sale con error.
 
-Pendiente: unidad systemd `gamea-pki-portal-tls.timer` (reemisión + recarga + alerta).
+No reinicia la CA ni el proxy.
+
+### Instalación del timer
+
+```bash
+cd /root/gamea-pki
+git pull --ff-only
+sudo install -m 644 linux/systemd/gamea-pki-portal-tls.service /etc/systemd/system/
+sudo install -m 644 linux/systemd/gamea-pki-portal-tls.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now gamea-pki-portal-tls.timer
+systemctl list-timers gamea-pki-portal-tls.timer
+```
+
+### Prueba
+
+Sin cambios (el certificado actual tiene >15 días):
+
+```bash
+sudo systemctl start gamea-pki-portal-tls.service
+journalctl -u gamea-pki-portal-tls.service -n 30 --no-pager
+```
+
+Prueba real de emisión/instalación/verificación (reemplaza el certificado; los clientes ya confían en la raíz, no requiere acción):
+
+```bash
+sudo bash ./scripts/renovar-certificado-portal.sh --force
+```
+
+El timer corre a diario a las 04:15 (con hasta 15 min de dispersión). La renovación efectiva ocurre cuando faltan ≤15 días; con vigencia de 30 días hay margen para reintentos.
+
+### Rollback manual
+
+Los respaldos están en `/root/gamea-pki/tls/backup/`:
+
+```bash
+sudo install -m 644 /root/gamea-pki/tls/backup/ssl.ca.elalto.gob.bo.crt.<STAMP> /data/coolify/proxy/certs/ssl.ca.elalto.gob.bo.crt
+sudo install -m 600 /root/gamea-pki/tls/backup/ssl.ca.elalto.gob.bo.key.<STAMP> /data/coolify/proxy/certs/ssl.ca.elalto.gob.bo.key
+sudo touch /data/coolify/proxy/dynamic/custom-certificates.yaml
+```
+
+> El fallo de la unidad queda en `systemctl --failed` y en journald. La alerta SMTP/Telegram se agrega en la fase de monitoreo; hasta entonces, revisar el timer y los logs.
 
 ## 8. Reversión
 
@@ -165,6 +209,7 @@ El portal queda operativo por HTTP como antes.
 ## Riesgos
 
 - La clave privada del portal queda en el host; permisos `600` y directorio `700`.
+- La renovación automática depende de que el contenedor de la CA esté healthy y el provisioner `clientes` siga habilitado. Si falla, el certificado actual sigue vigente y el timer reintenta; revisar `systemctl --failed` y journald.
 - El redeploy del stack puede reiniciar la CA si Coolify recrea todos los servicios. Hacerlo en ventana y verificar con `docker ps`.
 - Los clientes deben instalar la raíz GAMEA para que el navegador confíe en el certificado; el portal HTTP con huella sigue siendo el bootstrap.
 - No agregar SAN de IP ni exponer el portal a Internet.

@@ -1,0 +1,11 @@
+[Unit]
+Description=Renovación diaria del certificado TLS del portal GAMEA PKI
+
+[Timer]
+OnCalendar=*-*-* 04:15:00
+Persistent=true
+RandomizedDelaySec=15m
+Unit=gamea-pki-portal-tls.service
+
+[Install]
+WantedBy=timers.target
