@@ -57,7 +57,8 @@ gpg --batch --yes --pinentry-mode loopback --passphrase-file "${BACKUP_PASSPHRAS
 
 echo "==> Validando contenido"
 tar -tzf "${WORK}/backup.tar.gz" > "${WORK}/list.txt"
-grep -q '^step/ca.json$' "${WORK}/list.txt" || { echo "ERROR: falta step/ca.json" >&2; exit 1; }
+grep -q '^step/config/ca.json$' "${WORK}/list.txt" || { echo "ERROR: falta step/config/ca.json" >&2; exit 1; }
+grep -q '^step/secrets/password$' "${WORK}/list.txt" || { echo "ERROR: falta step/secrets/password" >&2; exit 1; }
 grep -q '^step/secrets/intermediate_ca_key$' "${WORK}/list.txt" || { echo "ERROR: falta step/secrets/intermediate_ca_key" >&2; exit 1; }
 grep -q '^stepca.dump$' "${WORK}/list.txt" || { echo "ERROR: falta stepca.dump" >&2; exit 1; }
 if grep -q 'step/secrets/root_ca_key' "${WORK}/list.txt"; then

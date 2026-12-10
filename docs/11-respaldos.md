@@ -41,7 +41,7 @@ systemctl list-timers gamea-pki-backup.timer
 
 ## Verificación de respaldo
 
-`scripts/verificar-respaldo.sh` descifra el respaldo en `/dev/shm` (RAM), valida que no contenga `root_ca_key`, comprueba `ca.json`, `intermediate_ca_key` y `stepca.dump`, y ejecuta `pg_restore -l`.
+`scripts/verificar-respaldo.sh` descifra el respaldo en `/dev/shm` (RAM), valida que no contenga `root_ca_key`, comprueba `step/config/ca.json`, `step/secrets/password`, `step/secrets/intermediate_ca_key` y `stepca.dump`, y ejecuta `pg_restore -l`.
 
 ```bash
 BACKUP_PASSPHRASE_FILE=/root/.config/gamea-pki/backup.pass \
