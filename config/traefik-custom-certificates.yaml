@@ -15,7 +15,7 @@ http:
     portal-https:
       rule: "Host(`ssl.ca.elalto.gob.bo`)"
       entryPoints:
-        - websecure
+        - https
       priority: 100
       tls: {}
       service: portal-https

@@ -91,7 +91,7 @@ http:
     portal-https:
       rule: "Host(`ssl.ca.elalto.gob.bo`)"
       entryPoints:
-        - websecure
+        - https
       priority: 100
       tls: {}
       service: portal-https
@@ -104,6 +104,8 @@ http:
 ```
 
 El servicio `gamea-pki-portal` es el nombre de servicio de Docker Compose; Traefik lo resuelve por DNS interno. Si el servicio se renombra, actualizar la URL. Traefik vigila el directorio y recarga sin reiniciar.
+
+> Entrypoint correcto en esta instancia: **`https`** (`--entrypoints.https.address=:443`). No usar `websecure`: Traefik lo descarta con `EntryPoint doesn't exist` y el router no se aplica.
 
 ## 5. Dominio en Coolify (HTTP para bootstrap)
 
