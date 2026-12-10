@@ -86,15 +86,18 @@ if [[ "${RESTORE_TEST}" -eq 1 ]]; then
     postgres:16-alpine >/dev/null
 
   READY=0
-  for _ in $(seq 1 30); do
-    if docker exec "${TEST_CONT}" pg_isready -U stepca -d stepca >/dev/null 2>&1; then
-      READY=1
-      break
+  for _ in $(seq 1 45); do
+    if docker exec "${TEST_CONT}" psql -U stepca -d stepca -tAc 'SELECT 1' >/dev/null 2>&1; then
+      sleep 3
+      if docker exec "${TEST_CONT}" psql -U stepca -d stepca -tAc 'SELECT 1' >/dev/null 2>&1; then
+        READY=1
+        break
+      fi
     fi
     sleep 2
   done
   if [[ "${READY}" -ne 1 ]]; then
-    echo "ERROR: PostgreSQL temporal no respondió." >&2
+    echo "ERROR: PostgreSQL temporal no respondió de forma estable." >&2
     exit 1
   fi
 
