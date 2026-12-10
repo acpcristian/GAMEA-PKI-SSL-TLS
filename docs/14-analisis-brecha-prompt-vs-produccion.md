@@ -718,7 +718,7 @@ Cambios aplicados sobre la CA en producción, con respaldo cifrado previo (`/var
 2. **Provisioner `Admin JWK`**: tenía `defaultTLSCertDuration: 5m0s`, que **pisa** el global (ver P0-6). Actualizado por CLI a `min 5m / default 720h / max 720h`. Verificado con emisión de prueba `test-default.elalto.gob.bo`: `2026-12-10 02:37:20 → 2027-01-09 02:38:20 UTC` (720 h).
 3. **`root_ca_key`**: verificada con passphrase, copiada cifrada a `/root/gamea-root-ca-offline/root-ca-offline.tar.gz.gpg` (+ `SHA256SUMS`), retirada del contenedor y CA reiniciada. Confirmada ausente tras el reinicio. La passphrase debe custodiarse por separado.
 4. **TLS propio de la CA**: se confirmó que la vigencia de 24 h es fija en `step-ca` 0.30.2 y se renueva automáticamente a 2/3 de la vida. Se retiraron de `ca.json` las claves inertes `tls.duration/type/certFile/keyFile` y se dejó `dnsNames: ["ssl.ca.elalto.gob.bo"]`. Verificado tras reinicio: `2026-12-10 02:36:06 → 2026-12-11 02:37:06 UTC`, SAN solo `DNS:ssl.ca.elalto.gob.bo` (sin IP).
-5. **Respaldo**: incluye PostgreSQL y `/home/step`; hash verificado. Copia fuera del servidor en `D:\respaldo` (pendiente de confirmar hash local).
+5. **Respaldo**: incluye PostgreSQL y `/home/step`. Copia fuera del servidor en `D:\respaldo`; hashes SHA-256 verificados contra `SHA256SUMS` y `.sha256` (`root-ca-offline.tar.gz.gpg` y `gamea-stepca-20261209-040227.tar.gz.gpg`). La passphrase de la raíz se custodia por separado.
 
 Notas operativas:
 
