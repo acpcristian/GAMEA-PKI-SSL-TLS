@@ -341,7 +341,7 @@ Leyenda: ✅ cumple · 🟡 parcial · 🔴 no cumple · ⚪ no verificable.
 - **Problema confirmado:** el compose migró la base de datos de la CA a **PostgreSQL** (`gamea-step-db`), pero `scripts/backup.sh` solo ejecuta `docker cp gamea-step-ca:/home/step`. El volumen `step-db-data` **no se copia**. Además, `/var/backups/gamea-pki` **no existe**: nunca se ejecutó un respaldo.
 - **Impacto:** una restauración desde el respaldo actual puede dejar la CA sin base de datos (provisioners, revocaciones, historial, posiblemente estado ACME), es decir, **DR no confiable**.
 - **Acción:** ejecutar un respaldo inicial inmediato, agregar `pg_dump` (o snapshot consistente del volumen) al respaldo, incluir `ca.json`, certificados y `intermediate_ca_key`, y **probar la restauración en un entorno aislado**.
-- **Estado 2026-12-10:** `backup.sh` incluye `pg_dump` y `/home/step`, aborta si detecta `root_ca_key` y se verificó el contenido y `pg_restore -l` del respaldo `043420`. Se agregaron unidades systemd en `linux/systemd/`; **pendiente instalarlas en el host y probar la restauración en entorno aislado**.
+- **Estado 2026-12-10:** `backup.sh` incluye `pg_dump` y `/home/step`, aborta si detecta `root_ca_key` y se verificó el contenido y `pg_restore -l` del respaldo `043420`. Unidades systemd instaladas y timer activo (próxima ejecución `2026-12-11 03:37 UTC`); respaldo `20261210-130419` verificado y **prueba de restauración OK** (`provisioners=2`). Queda pendiente el simulacro periódico y la copia externa semanal.
 - **Riesgo de la corrección:** bajo si se hace como script nuevo y se valida antes de reemplazar el cron.
 
 #### P0-2. Panel y rutas de la CA sobre HTTP sin autenticación
