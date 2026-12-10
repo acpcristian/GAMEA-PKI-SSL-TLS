@@ -48,6 +48,7 @@ sudo update-ca-certificates</pre>
       <pre>Invoke-WebRequest -Uri "http://ssl.ca.elalto.gob.bo/roots.pem" -OutFile "C:\PKI\GAMEA-Root-CA.crt"
 Get-FileHash "C:\PKI\GAMEA-Root-CA.crt" -Algorithm SHA256
 Import-Certificate -FilePath "C:\PKI\GAMEA-Root-CA.crt" -CertStoreLocation "Cert:\LocalMachine\Root"</pre>
+      <p class="muted">Una vez instalada la raíz, use <code>https://ssl.ca.elalto.gob.bo</code>. El acceso HTTP se mantiene para el bootstrap y debe verificarse con la huella SHA-256.</p>
     </div>
   </div>
   <script>

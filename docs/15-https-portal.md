@@ -80,23 +80,32 @@ tls:
 
 El archivo queda en `/data/coolify/proxy/dynamic/custom-certificates.yaml` y Traefik lo vigila.
 
-## 5. Dominio HTTPS en Coolify
+## 5. Dominios en Coolify (HTTP + HTTPS)
 
-En **Applications > gamea-step-ca > Configuration > Domains**, para el servicio `gamea-pki-portal`:
+En **Applications > gamea-step-ca > Domains**, para el servicio `gamea-pki-portal`:
 
-- Cambiar `http://ssl.ca.elalto.gob.bo` por `https://ssl.ca.elalto.gob.bo`.
-- Si existe `http://panelssl.172.16.100.120.sslip.io`, mantenerlo HTTP o retirarlo. El certificado solo cubre `ssl.ca.elalto.gob.bo`; si el redirect global fuerza HTTPS en el dominio `sslip.io`, habrá error de certificado.
-- Certificate Resolver: **None** (el certificado custom ya cubre el dominio).
-- Guardar y redeploy **solo del portal**. Verificar que el contenedor de la CA conserve su uptime.
+- Cambiar el protocolo del dominio `ssl.ca.elalto.gob.bo` de HTTP a **HTTPS**.
+- **Redirect HTTP to HTTPS: OFF** en esta etapa. Así se mantiene `http://ssl.ca.elalto.gob.bo/roots.pem` para el bootstrap con verificación de huella; si se activa, los clientes que aún no confían en la raíz fallan.
+- `http://panelssl.172.16.100.120.sslip.io`: mantenerlo HTTP o retirarlo. El certificado solo cubre `ssl.ca.elalto.gob.bo`.
+- **Advanced > Proxy > Certificate resolver: None** (usa el certificado custom, no ACME).
+- Guardar y redeploy. Verificar que el contenedor de la CA conserve su uptime.
+
+Cuando todos los clientes tengan la raíz instalada, se puede activar el redirect y agregar una excepción para `/roots.pem` (router HTTP de mayor prioridad o un dominio HTTP de bootstrap).
 
 ## 6. Validación
 
 Desde un equipo con la raíz GAMEA instalada:
 
 ```bash
+# HTTPS con el certificado interno
 curl -sS -I https://ssl.ca.elalto.gob.bo/
 curl -sS https://ssl.ca.elalto.gob.bo/health
+
+# Bootstrap HTTP sin redirect (debe seguir respondiendo 200)
+curl -sS -I http://ssl.ca.elalto.gob.bo/
 ```
+
+Si el HTTP devuelve 301/308, el redirect quedó activo: desactivarlo para no romper `/roots.pem`.
 
 Inspección TLS:
 
