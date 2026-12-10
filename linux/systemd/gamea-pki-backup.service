@@ -1,0 +1,15 @@
+[Unit]
+Description=Respaldo cifrado GAMEA PKI (step-ca + PostgreSQL)
+Documentation=file:///root/gamea-pki/docs/11-respaldos.md
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/gamea-pki
+Environment=BACKUP_PASSPHRASE_FILE=/root/.config/gamea-pki/backup.pass
+ExecStart=/usr/bin/env bash ./scripts/backup.sh
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

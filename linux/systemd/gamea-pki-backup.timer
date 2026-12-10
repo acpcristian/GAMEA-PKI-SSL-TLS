@@ -1,0 +1,11 @@
+[Unit]
+Description=Respaldo diario GAMEA PKI
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=15m
+Unit=gamea-pki-backup.service
+
+[Install]
+WantedBy=timers.target

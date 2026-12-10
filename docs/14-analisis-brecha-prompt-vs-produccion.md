@@ -341,6 +341,7 @@ Leyenda: ✅ cumple · 🟡 parcial · 🔴 no cumple · ⚪ no verificable.
 - **Problema confirmado:** el compose migró la base de datos de la CA a **PostgreSQL** (`gamea-step-db`), pero `scripts/backup.sh` solo ejecuta `docker cp gamea-step-ca:/home/step`. El volumen `step-db-data` **no se copia**. Además, `/var/backups/gamea-pki` **no existe**: nunca se ejecutó un respaldo.
 - **Impacto:** una restauración desde el respaldo actual puede dejar la CA sin base de datos (provisioners, revocaciones, historial, posiblemente estado ACME), es decir, **DR no confiable**.
 - **Acción:** ejecutar un respaldo inicial inmediato, agregar `pg_dump` (o snapshot consistente del volumen) al respaldo, incluir `ca.json`, certificados y `intermediate_ca_key`, y **probar la restauración en un entorno aislado**.
+- **Estado 2026-12-10:** `backup.sh` incluye `pg_dump` y `/home/step`, aborta si detecta `root_ca_key` y se verificó el contenido y `pg_restore -l` del respaldo `043420`. Se agregaron unidades systemd en `linux/systemd/`; **pendiente instalarlas en el host y probar la restauración en entorno aislado**.
 - **Riesgo de la corrección:** bajo si se hace como script nuevo y se valida antes de reemplazar el cron.
 
 #### P0-2. Panel y rutas de la CA sobre HTTP sin autenticación
@@ -348,7 +349,7 @@ Leyenda: ✅ cumple · 🟡 parcial · 🔴 no cumple · ⚪ no verificable.
 - **Problema confirmado:** el portal responde HTTP 200 en `ssl.ca.elalto.gob.bo` y en `panelssl...sslip.io`; `nginx.conf` proxyfica `/1.0/` hacia la CA con `proxy_ssl_verify off`. No hay login ni restricción por red. La auditoría devolvió `404` en `/1.0/`, pero la ruta sigue configurada y puede exponer subrutas.
 - **Impacto:** cualquier equipo que alcance el puerto 80 puede consultar el portal y potencialmente rutas de la CA; no hay trazabilidad de acceso.
 - **Acción:** separar endpoints públicos (`/health`, `/roots.pem`) del panel administrativo; eliminar o restringir `/1.0/`; exigir HTTPS y autenticación antes de publicar.
-- **Estado 2026-12-10:** `/1.0/` eliminado del portal en el repo (responde `404`), cabeceras de seguridad agregadas y topología interna retirada de la página. **Pendiente:** desplegar el cambio, habilitar HTTPS, auth/MFA y restricción por red.
+- **Estado 2026-12-10:** mitigado y desplegado (`68765fa`); `/1.0/*` responde `404`. **Pendiente:** HTTPS, auth/MFA y restricción por red.
 - **Riesgo de la corrección:** medio; requiere ventana de mantenimiento y validar que ningún cliente use el portal para ACME.
 
 #### P0-3. No hay HTTPS operativo para el panel
@@ -730,6 +731,8 @@ Cambios aplicados sobre la CA en producción, con respaldo cifrado previo (`/var
 - Se retiraron de la página la IP del servidor y el DNS interno; el portal queda como informativo.
 - La descarga de la raíz exige verificar la huella SHA-256 antes de instalar; se eliminó la instrucción de instalar directamente por HTTP.
 - **Pendiente P0:** HTTPS del portal, autenticación/MFA y restricción por red. El portal no debe recibir funciones administrativas.
+- **Evidencia del riesgo (2026-12-10):** antes del cambio, `http://ssl.ca.elalto.gob.bo/1.0/provisioners` devolvía la lista de provisioners con `encryptedKey` y `/1.0/roots` la raíz, sin autenticación y por HTTP. Tras desplegar `68765fa`, `/1.0/` y sus subrutas responden `404`; `/health` y `/roots.pem` siguen en `200`.
+- **Rotación recomendada:** evaluar la rotación de la passphrase de `clientes` y de la clave de `Admin JWK` por la exposición temporal. No es urgente si las passphrases son fuertes, pero la decisión debe registrarse.
 
 Notas operativas:
 

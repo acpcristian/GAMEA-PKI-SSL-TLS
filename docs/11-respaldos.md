@@ -18,3 +18,23 @@
 - **Respaldo viejo destruido:** `gamea-stepca-20261209-040227.tar.gz.gpg` contenía `root_ca_key`; se eliminó del servidor y de `D:\respaldo` después de verificar la copia de la raíz.
 - **Respaldos vigentes sin raíz:** `gamea-stepca-20261210-042113.tar.gz.gpg` y `gamea-stepca-20261210-043420.tar.gz.gpg` (este último con hash externo `ABAD3EB743E9D050E349C7E8669CE9A6111FA61193E0FDF6785478B2DEA489F0`).
 - **Passphrases:** la de la raíz y la del respaldo están custodiadas por separado en gestor de secretos/sobre sellado; no se almacenan junto a los `.gpg`.
+
+## Programación diaria (systemd)
+
+El repositorio incluye `linux/systemd/gamea-pki-backup.service` y `linux/systemd/gamea-pki-backup.timer`. Instalación en el servidor:
+
+```bash
+sudo install -d -m 700 /root/.config/gamea-pki
+sudo install -m 600 /dev/null /root/.config/gamea-pki/backup.pass
+sudo editor /root/.config/gamea-pki/backup.pass   # pegar la passphrase sin dejarla en el historial
+sudo install -m 644 linux/systemd/gamea-pki-backup.service /etc/systemd/system/
+sudo install -m 644 linux/systemd/gamea-pki-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now gamea-pki-backup.timer
+systemctl list-timers gamea-pki-backup.timer
+```
+
+- El servicio corre como root porque necesita `docker` y escribir en `/var/backups/gamea-pki`.
+- La passphrase queda en `/root/.config/gamea-pki/backup.pass` (600). Es un compromiso de automatización: si el host se compromete, la passphrase también. Custodiarla también fuera del servidor.
+- La copia externa semanal sigue siendo manual o con otro timer; el respaldo local no es DR por sí solo.
+- Probar una ejecución con `sudo systemctl start gamea-pki-backup.service` y verificar el `.sha256` generado.
