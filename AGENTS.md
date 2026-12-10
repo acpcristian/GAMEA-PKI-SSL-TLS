@@ -123,7 +123,7 @@ Toda tarea debe reportarse con esta estructura:
 - El portal actual es **estático y sin autenticación**; no publicar nada nuevo hasta cerrar P0.
 - El respaldo actual **no incluye PostgreSQL**; no usarlo como DR definitivo.
 - `windows/solicitar-certificado.ps1` usa process substitution incompatible con PowerShell 5.1; corregir antes de usar en Windows Server.
-- `scripts/ca-entrypoint.sh` y `ca/ca-entrypoint.sh` están duplicados; la copia de `ca/` es la usada por el compose.
+- `ca/ca-entrypoint.sh` es el entrypoint usado por el compose; la copia `scripts/ca-entrypoint.sh` se eliminó el 2026-12-10 por estar desactualizada.
 - El repositorio es público; no agregar secretos ni topología sensible.
 
 ---

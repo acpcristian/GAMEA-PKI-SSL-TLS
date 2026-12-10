@@ -112,7 +112,7 @@ Interpretación: la CA responde en `:9000`; el portal responde por HTTP en ambos
 - El portal publica `/health`, `/roots.pem` y **`/1.0/`** hacia la CA con `proxy_ssl_verify off` y `Host: ssl.ca.elalto.gob.bo`.
 - El portal se sirve **solo por HTTP** en los dominios configurados; HTTPS devuelve 503.
 - La CA se publica en `9000:9000` sin bind a una IP concreta.
-- `scripts/ca-entrypoint.sh` y `ca/ca-entrypoint.sh` están **duplicados y divergentes** (la copia de `scripts/` no agrega `"database": "stepca"`).
+- `ca/ca-entrypoint.sh` es la única copia del entrypoint; `scripts/ca-entrypoint.sh` se eliminó el 2026-12-10 (estaba desactualizado y no agregaba `"database": "stepca"`).
 - El repositorio de GitHub es **público** (API pública responde 200 sin autenticación), exponiendo topología interna, IPs y nombres institucionales.
 
 ### 14.2.1 Resultados verificados en la auditoría del 2026-12-09
@@ -348,6 +348,7 @@ Leyenda: ✅ cumple · 🟡 parcial · 🔴 no cumple · ⚪ no verificable.
 - **Problema confirmado:** el portal responde HTTP 200 en `ssl.ca.elalto.gob.bo` y en `panelssl...sslip.io`; `nginx.conf` proxyfica `/1.0/` hacia la CA con `proxy_ssl_verify off`. No hay login ni restricción por red. La auditoría devolvió `404` en `/1.0/`, pero la ruta sigue configurada y puede exponer subrutas.
 - **Impacto:** cualquier equipo que alcance el puerto 80 puede consultar el portal y potencialmente rutas de la CA; no hay trazabilidad de acceso.
 - **Acción:** separar endpoints públicos (`/health`, `/roots.pem`) del panel administrativo; eliminar o restringir `/1.0/`; exigir HTTPS y autenticación antes de publicar.
+- **Estado 2026-12-10:** `/1.0/` eliminado del portal en el repo (responde `404`), cabeceras de seguridad agregadas y topología interna retirada de la página. **Pendiente:** desplegar el cambio, habilitar HTTPS, auth/MFA y restricción por red.
 - **Riesgo de la corrección:** medio; requiere ventana de mantenimiento y validar que ningún cliente use el portal para ACME.
 
 #### P0-3. No hay HTTPS operativo para el panel
@@ -394,7 +395,7 @@ Leyenda: ✅ cumple · 🟡 parcial · 🔴 no cumple · ⚪ no verificable.
 2. **Repositorio público:** expone IPs, gateway, DNS, FQDN y arquitectura. Hacer privado (con deploy key/GitHub App) o sanitizar.
 3. **Custodia de raíz incumplida:** `root_ca_key` está **PRESENTE** y cifrada con passphrase en el contenedor. Retirarla a custodia offline cifrada, verificar la copia, custodiar la passphrase por separado y documentar ubicación, responsables y recuperación.
 4. **Bug PowerShell 5.1:** `windows/solicitar-certificado.ps1` usa `<(...)`, que es error de parseo en Windows PowerShell 5.1 (habitual en Windows Server 2012/2016). Reemplazar por archivo temporal siempre.
-5. **Duplicación de entrypoint:** `scripts/ca-entrypoint.sh` y `ca/ca-entrypoint.sh` divergen; consolidar en `ca/` y eliminar la copia obsoleta tras revisar.
+5. **Entrypoint consolidado:** se eliminó `scripts/ca-entrypoint.sh`; el compose usa `ca/ca-entrypoint.sh`.
 6. **Provisioners sin inventariar:** la base tiene tablas ACME, pero no se confirmó qué provisioners están activos (`provisioners` está en PostgreSQL, no en `ca.json`). La tabla es clave-valor (`nkey`/`nvalue` bytea) con 1 fila y no se puede listar por SQL; usar `step ca provisioner list` filtrando solo `name`, `type` y `claims`. Documentar y agregar ACME con política restringida si falta.
 7. **Sin inventario ni auditoría de aplicación:** la DB de la CA no es un inventario institucional. Crear app complementaria.
 8. **Sin MFA ni RBAC:** el panel nuevo debe nacer con autenticación fuerte y roles.
@@ -622,7 +623,7 @@ Cada ola exige: respaldo previo, ventana, aprobación, validación y rollback. N
 | `docs/16-inventario.md` | Inventario de servidores, certificados y puertos. | Ninguno |
 | `docs/17-pruebas-evidencias.md` | Plantilla de evidencia para las 17 pruebas. | Ninguno |
 | `windows/solicitar-certificado.ps1` | Eliminar process substitution (PS 5.1). | Bajo |
-| `scripts/ca-entrypoint.sh` | Consolidar con `ca/ca-entrypoint.sh` o eliminar. | Bajo |
+| `scripts/ca-entrypoint.sh` | Eliminado el 2026-12-10; única copia en `ca/`. | — |
 | `docker-compose.yml` | Rotación de logs del portal, pin de digests, hardening. | Medio |
 | `portal/nginx.conf` | Restringir `/1.0/`, separar endpoints públicos. | Medio |
 | Nuevo `panel/` | Aplicación con auth, RBAC, inventario, auditoría, alertas. | Medio |
@@ -721,6 +722,14 @@ Cambios aplicados sobre la CA en producción, con respaldo cifrado previo (`/var
 5. **Respaldo**: incluye PostgreSQL y `/home/step`. Copia fuera del servidor en `D:\respaldo`; hashes SHA-256 verificados contra `SHA256SUMS` y `.sha256` (`root-ca-offline.tar.gz.gpg` y, en su momento, `gamea-stepca-20261209-040227.tar.gz.gpg`, ya destruido). La passphrase de la raíz se custodia por separado. Respaldos post-retiro: `gamea-stepca-20261210-042113.tar.gz.gpg` y, tras la separación de provisioners, `gamea-stepca-20261210-043420.tar.gz.gpg` (sin `root_ca_key`). Este último se copió a `D:\respaldo` y se verificó con SHA-256 `ABAD3EB743E9D050E349C7E8669CE9A6111FA61193E0FDF6785478B2DEA489F0`. Custodia cerrada el 2026-12-10: la copia de la raíz se verificó (`certificado raiz coincide`) y se trasladó a medio offline sellado; se retiró `/root/gamea-root-ca-offline` del servidor y se destruyó el respaldo viejo `20261209-040227` (contenía `root_ca_key`) tanto en el servidor como en `D:\respaldo`.
 6. **Provisioners separados**: `clientes` (JWK, `default 720h`, SSH CA deshabilitado, passphrase propia en `/home/step/secrets/clientes-password`) y `Admin JWK` (`default 5m`). Pruebas: `clientes` `2026-12-10T04:27:42Z → 2027-01-09T04:28:42Z`; `Admin JWK` `2026-12-10T04:30:01Z → 04:36:01Z` (5 min + 1 min de backdate). Las claves privadas de prueba se eliminaron.
 7. **Merge y despliegue**: merge a `main` el 2026-12-10: `a04766e` (fast-forward desde `916ccf3`), tag de rollback `pre-merge-20261210`; evidencia en `1042d60`. Despliegue `dg19dykwh0mkhvqbvycdpg8y` finalizado con ese commit. Validación post-redeploy: contenedor `gamea-step-ca-…-20261210T045931` `Up (healthy)`, `step ca health` = `ok`, `clientes` 720h y `Admin JWK` 5m con `enableSSHCA: false`, `ca.json` `dnsNames` y SAN del TLS solo `ssl.ca.elalto.gob.bo`, sin `root_ca_key`.
+
+### 14.13. Endurecimiento del portal (2026-12-10)
+
+- Se eliminó el proxy `location /1.0/` del portal; ahora responde `404`. El API de la CA se usa solo por `https://ssl.ca.elalto.gob.bo:9000`.
+- Se agregaron cabeceras `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` y `Referrer-Policy: no-referrer`.
+- Se retiraron de la página la IP del servidor y el DNS interno; el portal queda como informativo.
+- La descarga de la raíz exige verificar la huella SHA-256 antes de instalar; se eliminó la instrucción de instalar directamente por HTTP.
+- **Pendiente P0:** HTTPS del portal, autenticación/MFA y restricción por red. El portal no debe recibir funciones administrativas.
 
 Notas operativas:
 

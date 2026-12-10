@@ -32,18 +32,21 @@
       <h2>Parámetros Institucionales</h2>
       <ul>
         <li><strong>URL de la CA (ACME / Step CLI):</strong> <code>https://ssl.ca.elalto.gob.bo:9000</code></li>
-        <li><strong>IP del Servidor:</strong> <code>172.16.100.120</code></li>
-        <li><strong>DNS Interno:</strong> <code>172.16.100.2</code></li>
         <li><strong>Dominios autorizados:</strong> <code>elalto.gob.bo</code>, <code>gamea.gob.bo</code></li>
       </ul>
     </div>
 
     <div class="card">
-      <h2>Instalación rápida de confianza (Raíz Pública)</h2>
+      <h2>Instalación de confianza (Raíz)</h2>
+      <p class="muted">Descargue la raíz y verifique su huella SHA-256 contra la huella publicada por el área de PKI antes de instalarla. No instale el certificado sin esta verificación.</p>
       <p><strong>Ubuntu / Debian:</strong></p>
-      <pre>curl -fsSL http://panelssl.172.16.100.120.sslip.io/roots.pem | sudo tee /usr/local/share/ca-certificates/gamea-root-ca.crt >/dev/null && sudo update-ca-certificates</pre>
+      <pre>curl -fsSL http://ssl.ca.elalto.gob.bo/roots.pem -o /tmp/gamea-root.crt
+sha256sum /tmp/gamea-root.crt
+sudo cp /tmp/gamea-root.crt /usr/local/share/ca-certificates/gamea-root-ca.crt
+sudo update-ca-certificates</pre>
       <p><strong>Windows (PowerShell Administrador):</strong></p>
-      <pre>Invoke-WebRequest -Uri "http://panelssl.172.16.100.120.sslip.io/roots.pem" -OutFile "C:\PKI\GAMEA-Root-CA.crt"
+      <pre>Invoke-WebRequest -Uri "http://ssl.ca.elalto.gob.bo/roots.pem" -OutFile "C:\PKI\GAMEA-Root-CA.crt"
+Get-FileHash "C:\PKI\GAMEA-Root-CA.crt" -Algorithm SHA256
 Import-Certificate -FilePath "C:\PKI\GAMEA-Root-CA.crt" -CertStoreLocation "Cert:\LocalMachine\Root"</pre>
     </div>
   </div>
