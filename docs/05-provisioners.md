@@ -16,7 +16,7 @@
 
 ## Separación de provisioners (P2, ejecutado el 2026-12-10)
 
-Estado resultante: `clientes` (JWK, `defaultTLSCertDuration: 720h`, passphrase propia en `/home/step/secrets/clientes-password`) y `Admin JWK` (`defaultTLSCertDuration: 5m`). Pruebas de emisión verificadas (ver `docs/14`, 14.12.D).
+Estado resultante: `clientes` (JWK, `defaultTLSCertDuration: 720h`, SSH CA deshabilitado, passphrase propia en `/home/step/secrets/clientes-password`) y `Admin JWK` (`defaultTLSCertDuration: 5m`). Pruebas de emisión verificadas (ver `docs/14`, 14.12.D).
 
 > Cambio de clase C ejecutado en ventana con respaldo previo `gamea-stepca-20261210-042113.tar.gz.gpg`. Se conserva el procedimiento como referencia y para rollback.
 
