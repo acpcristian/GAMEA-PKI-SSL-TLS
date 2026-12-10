@@ -726,6 +726,7 @@ Notas operativas:
 - Coolify despliega la app desde `main` (`916ccf3`); los cambios de auditoría viven en la rama `auditoria` y no se despliegan solos.
 - `DOCKER_STEPCA_INIT_DNS_NAMES`: corregido en `auditoria` a solo `ssl.ca.elalto.gob.bo` (`docker-compose.yml` y `.env.example`). En Coolify la variable existe con valor vacío, por lo que aplica el default del compose. Pendiente: merge/despliegue para que rija si se recrea el **volumen**.
 - El provisioner de administración emite con 720 h por defecto. Separar un provisioner de clientes (720 h) y devolver el admin a 5 min es una mejora pendiente (P2); el procedimiento propuesto está en `docs/05-provisioners.md` y **no se ejecutó**.
+- El respaldo `gamea-stepca-20261209-040227` es **anterior** al retiro de `root_ca_key` y puede contenerla. Hasta verificar una restauración, tratarlo como material de custodia; generar un respaldo post-retiro y reemplazarlo. `scripts/backup.sh` ahora aborta si detecta la raíz en `/home/step`.
 
 ---
 
