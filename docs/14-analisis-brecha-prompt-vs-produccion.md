@@ -153,8 +153,8 @@ Ejecutada con `scripts/auditoria-readonly.sh` en `srv-sslpanel`.
 **CA**
 
 - `https://127.0.0.1:9000/health` → `{"status":"ok"}`.
-- Certificado TLS del servidor CA: `CN=Step Online CA`, emitido por la CA intermedia, vigencia **24 h** y renovación automática a 2/3 de la vida. El SAN incluye `DNS:ssl.ca.elalto.gob.bo` e `IP:172.16.100.120` (a corregir a DNS-only).
-- **`root_ca_key`: PRESENTE**, clave EC de 314 bytes, modo `600`, **cifrada con passphrase** (PEM `-----BEGIN EC PRIVATE KEY-----`; `openssl pkey` solicita passphrase). La passphrase no se verificó todavía; probablemente es la de `/home/step/secrets/password`. La custodia offline **no se cumple**.
+- Certificado TLS del servidor CA: `CN=Step Online CA`, emitido por la CA intermedia, vigencia **24 h** y renovación automática a 2/3 de la vida. Al momento de la auditoría el SAN incluía `DNS:ssl.ca.elalto.gob.bo` e `IP:172.16.100.120`; **corregido a DNS-only** el 2026-12-09 (ver 14.12.D).
+- **`root_ca_key`: PRESENTE al momento de la auditoría**, clave EC de 314 bytes, modo `600`, **cifrada con passphrase** (PEM `-----BEGIN EC PRIVATE KEY-----`; `openssl pkey` solicita passphrase). La passphrase no se verificó en ese momento. La custodia offline **no se cumplía**; fue retirada del contenedor y cifrada el 2026-12-09 (ver 14.12.D).
 - `intermediate_ca_key`: PRESENTE (correcto).
 - **`claims`, `policy` y `crl`: vacíos en `ca.json`** (`{}`) al momento de la auditoría. No hay `provisioners` embebidos (`0`). La vigencia de 24 h del certificado TLS propio de la CA **no** depende de `authority.claims`: es fija en el código de `step-ca` (ver P0-6).
 - `crl` vacío → CRL deshabilitado; el retiro de la clave raíz no debería afectar la generación de CRL. Confirmar el valor por defecto antes de ejecutar.
@@ -377,7 +377,7 @@ Leyenda: ✅ cumple · 🟡 parcial · 🔴 no cumple · ⚪ no verificable.
 - **Corrección de diagnóstico:** `tls.duration`, `tls.type`, `tls.certFile` y `tls.keyFile` **no aplican** al servidor de `step-ca`. El bloque `tls` solo configura cifrados y versiones; la ruta de certificado por archivo existe únicamente para aplicaciones que embeben la librería (`WithTLSConfig`, p. ej. `acme-proxy`). Verificado: con `tls.type=file` y la cadena en disco, el arranque siguió registrando `Building new tls configuration using step-ca x509 Signer Interface`.
 - **Impacto:** bajo. La renovación es interna y usa el mismo intermedio; no hay dependencia externa. El riesgo afectaría solo a clientes con *pinning* del certificado del servidor, no a quienes confían en la raíz.
 - **Acción:** aceptar el comportamiento nativo y monitorearlo. Para DNS-only, editar `dnsNames` en `ca.json` (solo `ssl.ca.elalto.gob.bo`) y reiniciar: el certificado se regenera con ese SAN. Si se exigiera un certificado de 720 h en el endpoint, la única vía es terminar TLS en un proxy delante de `:9000` (cambio de arquitectura, clase C).
-- **SAN IP de la CA:** el compose inicializa la CA con `DOCKER_STEPCA_INIT_DNS_NAMES=ssl.ca.elalto.gob.bo,172.16.100.120`; el certificado actual incluye el SAN IP. El endpoint canónico es `https://ssl.ca.elalto.gob.bo:9000`; el SAN IP solo se conserva si se mantiene en `dnsNames`.
+- **SAN IP de la CA:** el `ca.json` en producción quedó con `dnsNames: ["ssl.ca.elalto.gob.bo"]` y el certificado se regeneró sin SAN IP. El default del compose se corrigió en la rama `auditoria` (`DOCKER_STEPCA_INIT_DNS_NAMES=ssl.ca.elalto.gob.bo`), de modo que una recreación del volumen no reintroduzca la IP.
 - **Helpers:** `scripts/aplicar-politica.sh` prepara (y con `--apply` aplica) claims/política preservando `db`/`tls`; `scripts/retirar-root-key.sh` verifica la clave pública, cifra la copia, exige confirmación offline y recién entonces retira la raíz.
 - **Riesgo:** bajo; solo requiere un reinicio breve si se cambia `dnsNames`.
 
@@ -724,8 +724,8 @@ Notas operativas:
 
 - El nombre del contenedor cambia en cada redeploy de Coolify (`gamea-step-ca-<app>-<timestamp>`); los comandos deben autodetectarlo con `docker ps --filter 'name=gamea-step-ca'`.
 - Coolify despliega la app desde `main` (`916ccf3`); los cambios de auditoría viven en la rama `auditoria` y no se despliegan solos.
-- `DOCKER_STEPCA_INIT_DNS_NAMES` del compose aún incluye `172.16.100.120`; si se recrea el **volumen**, el SAN IP volvería. Corregir en el compose (P2).
-- El provisioner de administración también emite con 720 h por defecto; separar un provisioner de clientes es una mejora pendiente (P2).
+- `DOCKER_STEPCA_INIT_DNS_NAMES`: corregido en `auditoria` a solo `ssl.ca.elalto.gob.bo` (`docker-compose.yml` y `.env.example`). En Coolify la variable existe con valor vacío, por lo que aplica el default del compose. Pendiente: merge/despliegue para que rija si se recrea el **volumen**.
+- El provisioner de administración emite con 720 h por defecto. Separar un provisioner de clientes (720 h) y devolver el admin a 5 min es una mejora pendiente (P2); el procedimiento propuesto está en `docs/05-provisioners.md` y **no se ejecutó**.
 
 ---
 

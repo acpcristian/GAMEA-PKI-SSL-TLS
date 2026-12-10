@@ -2,8 +2,9 @@
 
 ## Provisioner Inicial
 
-- Provisioner JWK administrativo: `admin@elalto.gob.bo`.
+- Provisioner JWK administrativo en producción: `Admin JWK` (sujeto admin `step`).
 - **Importante:** Un provisioner JWK autentica al operador, pero **no implementa aprobación humana por sí solo**.
+- **Nombre real:** el compose define `DOCKER_STEPCA_INIT_PROVISIONER_NAME=admin@elalto.gob.bo` para una inicialización limpia, pero la base de datos existente tiene `Admin JWK`. Usar siempre el nombre que devuelve `step ca provisioner list`.
 
 ## Flujo Institucional de Aprobación
 
@@ -12,3 +13,42 @@
 3. El servidor cliente genera su clave privada localmente (`step ca certificate` o CSR).
 4. El administrador autoriza la emisión mediante el provisioner JWK (o token OTT de un solo uso generado tras aprobación).
 5. Se registra el número de serie, huella y responsable en el inventario institucional.
+
+## Separación de provisioners (P2, pendiente de autorización)
+
+Estado actual: `Admin JWK` emite con `defaultTLSCertDuration: 720h`. Objetivo: un provisioner `clientes` con 720 h para emisión ordinaria y `Admin JWK` con 5 min para operaciones administrativas.
+
+> Cambio de clase C sobre producción. Requiere ventana, respaldo reciente verificado y pruebas de emisión antes de endurecer el admin. No ejecutar sin autorización expresa.
+
+```bash
+CONT=$(docker ps --filter 'name=gamea-step-ca' --format '{{.Names}}' | head -n1)
+
+# 0) Estado actual (solo lectura)
+docker exec "$CONT" step ca provisioner list
+
+# 1) Crear provisioner de clientes (JWK, 720 h)
+docker exec -it "$CONT" step ca provisioner add clientes --type JWK --create \
+  --x509-min-dur 5m --x509-default-dur 720h --x509-max-dur 720h \
+  --admin-subject step --admin-provisioner "Admin JWK" \
+  --admin-password-file /home/step/secrets/password \
+  --password-file /home/step/secrets/password
+
+# 2) Verificar que aparece "clientes"
+docker exec "$CONT" step ca provisioner list
+
+# 3) Probar emisión con "clientes" y confirmar 720 h antes de tocar el admin
+#    (usar un FQDN de prueba, no un host real)
+
+# 4) Solo tras validar: devolver "Admin JWK" a 5 min
+docker exec -it "$CONT" step ca provisioner update "Admin JWK" \
+  --x509-min-dur 5m --x509-default-dur 5m --x509-max-dur 720h \
+  --admin-subject step --admin-provisioner "Admin JWK" \
+  --password-file /home/step/secrets/password
+```
+
+Notas:
+
+- El material del provisioner de clientes (clave/passphrase) se distribuye por canal seguro; no va al repositorio, al chat ni a la documentación.
+- `--password-file` cifra la clave del nuevo provisioner; `--admin-password-file` autentica al admin ante la CA.
+- Validar primero en un entorno de prueba si se dispone de uno; en producción, emitir un certificado descartable y revocarlo.
+- Reversión: `step ca provisioner remove clientes` y restaurar el admin a 720 h si fuera necesario.
