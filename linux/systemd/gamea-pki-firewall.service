@@ -1,13 +1,17 @@
 [Unit]
-Description=Restringir puertos publicados por Docker (GAMEA PKI)
+Description=Restringir la entrada a puertos publicados por Docker (GAMEA PKI)
 Documentation=file:///root/gamea-pki/docs/10-seguridad.md
-After=docker.service
+After=network-online.target docker.service
+Wants=network-online.target
 Requires=docker.service
 
 [Service]
 Type=oneshot
-Environment="ALLOW_CIDRS=172.16.100.64/26 172.16.0.41"
-Environment="PORTS=80,443,9000"
+Environment="WAN_IF=ens160"
+Environment="PORTAL_PORTS=80,443"
+Environment="PORTAL_CIDRS=172.16.0.0/16 10.0.0.0/8"
+Environment="CA_PORTS=9000"
+Environment="CA_CIDRS=172.16.0.0/16 10.0.0.0/8"
 ExecStart=/root/gamea-pki/linux/firewall-docker-user.sh --apply
 RemainAfterExit=yes
 

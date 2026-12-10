@@ -1,20 +1,31 @@
 #!/usr/bin/env bash
-# Restringe los puertos publicados por Docker usando la cadena DOCKER-USER.
+# Restringe la ENTRADA a los puertos publicados por Docker usando DOCKER-USER.
 # Docker no respeta UFW; esta cadena sí se evalúa antes de las reglas de Docker.
 #
+# Importante: las reglas usan -i "${WAN_IF}" para afectar solo el tráfico que
+# entra por la interfaz física. Así no se bloquea la salida de los contenedores
+# (pulls, webhooks, ACME) ni el tráfico entre contenedores.
+#
 # Uso:
-#   sudo ALLOW_CIDRS="172.16.100.64/26 172.16.0.41" ./linux/firewall-docker-user.sh          # dry-run
-#   sudo ALLOW_CIDRS="172.16.100.64/26 172.16.0.41" ./linux/firewall-docker-user.sh --apply
-#   sudo ./linux/firewall-docker-user.sh --status
+#   sudo ./linux/firewall-docker-user.sh                     # dry-run
+#   sudo ./linux/firewall-docker-user.sh --apply             # aplicar
+#   sudo ./linux/firewall-docker-user.sh --status            # ver reglas
 #
 # Variables:
-#   PORTS       puertos a restringir (por defecto 80,443,9000)
-#   ALLOW_CIDRS redes/equipos autorizados, separados por espacios
+#   WAN_IF        interfaz de entrada (por defecto, la del default route)
+#   PORTAL_PORTS  puertos del portal (80,443)
+#   PORTAL_CIDRS  redes autorizadas al portal
+#   CA_PORTS      puertos del API de la CA (9000)
+#   CA_CIDRS      redes autorizadas al API de la CA
 set -euo pipefail
 
 CHAIN="GAMEA-PKI"
-PORTS="${PORTS:-80,443,9000}"
-ALLOW_CIDRS="${ALLOW_CIDRS:-172.16.100.64/26 172.16.0.41}"
+PORTAL_PORTS="${PORTAL_PORTS:-80,443}"
+PORTAL_CIDRS="${PORTAL_CIDRS:-172.16.0.0/16 10.0.0.0/8}"
+CA_PORTS="${CA_PORTS:-9000}"
+CA_CIDRS="${CA_CIDRS:-172.16.0.0/16 10.0.0.0/8}"
+WAN_IF="${WAN_IF:-$(ip route show default 2>/dev/null | awk '/default/ {print $5; exit}')}"
+ALL_PORTS="${PORTAL_PORTS},${CA_PORTS}"
 MODE="dry-run"
 
 case "${1:-}" in
@@ -37,7 +48,15 @@ if ! iptables -S DOCKER-USER >/dev/null 2>&1; then
   exit 1
 fi
 
+if [[ -z "${WAN_IF}" ]]; then
+  echo "ERROR: no se pudo determinar WAN_IF; use WAN_IF=ens160." >&2
+  exit 1
+fi
+
 if [[ "${MODE}" == "status" ]]; then
+  echo "WAN_IF=${WAN_IF}"
+  echo "PORTAL_PORTS=${PORTAL_PORTS}  PORTAL_CIDRS=${PORTAL_CIDRS}"
+  echo "CA_PORTS=${CA_PORTS}  CA_CIDRS=${CA_CIDRS}"
   echo "== Cadena ${CHAIN} =="
   iptables -S "${CHAIN}" 2>/dev/null || echo "(no existe)"
   echo "== DOCKER-USER =="
@@ -59,18 +78,25 @@ run iptables -N "${CHAIN}" 2>/dev/null || true
 run iptables -F "${CHAIN}"
 run iptables -A "${CHAIN}" -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
 
-for cidr in ${ALLOW_CIDRS}; do
-  run iptables -A "${CHAIN}" -s "${cidr}" -p tcp -m multiport --dports "${PORTS}" -j RETURN
+for cidr in ${PORTAL_CIDRS}; do
+  run iptables -A "${CHAIN}" -i "${WAN_IF}" -s "${cidr}" -p tcp \
+    -m multiport --dports "${PORTAL_PORTS}" -j RETURN
 done
 
-run iptables -A "${CHAIN}" -p tcp -m multiport --dports "${PORTS}" -j DROP
+for cidr in ${CA_CIDRS}; do
+  run iptables -A "${CHAIN}" -i "${WAN_IF}" -s "${cidr}" -p tcp \
+    -m multiport --dports "${CA_PORTS}" -j RETURN
+done
+
+run iptables -A "${CHAIN}" -i "${WAN_IF}" -p tcp \
+  -m multiport --dports "${ALL_PORTS}" -j DROP
 run iptables -A "${CHAIN}" -j RETURN
 
 if [[ "${MODE}" == "apply" ]]; then
   if ! iptables -C DOCKER-USER -j "${CHAIN}" 2>/dev/null; then
     iptables -I DOCKER-USER 1 -j "${CHAIN}"
   fi
-  echo "Aplicado: puertos ${PORTS} restringidos a: ${ALLOW_CIDRS}"
+  echo "Aplicado en ${WAN_IF}: portal ${PORTAL_PORTS} -> ${PORTAL_CIDRS}; CA ${CA_PORTS} -> ${CA_CIDRS}"
 else
   echo "[dry-run] iptables -I DOCKER-USER 1 -j ${CHAIN}  # solo si no existe"
   echo "Dry-run completado. Use --apply para aplicar."
