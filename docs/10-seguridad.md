@@ -18,6 +18,8 @@ UFW está inactivo y, aunque se activara, Docker publica `80/443/9000` sin pasar
 1. **Cerrar Internet sin romper clientes internos:** permitir `172.16.0.0/16` y `10.0.0.0/8` a `80/443/9000`. El portal y la CA siguen disponibles en la red interna, pero se descarta cualquier origen público.
 2. **Endurecer el API de la CA:** reducir `CA_CIDRS` a `172.16.100.64/26`, `172.16.0.41` y las subredes concretas de clientes que solicitan certificados.
 
+### Etapa 1: cerrar Internet sin romper clientes internos
+
 ```bash
 cd /root/gamea-pki
 
@@ -33,9 +35,57 @@ sudo PORTAL_CIDRS="172.16.0.0/16 10.0.0.0/8" \
 sudo ./linux/firewall-docker-user.sh --status
 ```
 
+### Etapa 2: inventario antes de reducir `CA_CIDRS`
+
+No reducir `9000` a una lista incompleta: los clientes pueden conectar solo al renovar. `scripts/auditoria-9000.sh` es **solo lectura** y muestra reglas/contadores, conexiones establecidas, conntrack, IPs en logs de la CA y, opcionalmente, una captura de SYN sin payload.
+
+```bash
+cd /root/gamea-pki
+
+# Snapshot: reglas, conexiones, conntrack y logs de la CA
+sudo bash ./scripts/auditoria-9000.sh
+
+# Muestra de 30 min en horario representativo (guardar fuera del repo)
+sudo bash ./scripts/auditoria-9000.sh --capture 1800 \
+  | tee /root/auditoria-9000-$(date +%F).txt
+
+# Dry-run con la propuesta (no aplica); agregar las subredes observadas
+sudo PROPOSED_CA_CIDRS="172.16.100.64/26 172.16.230.5/32 172.16.0.41/32 172.16.X.0/24" \
+  bash ./scripts/auditoria-9000.sh
+```
+
+- La propuesta base incluye la subred del servidor (`172.16.100.64/26`), el equipo de administración (`172.16.230.5/32`) y SIREGAR (`172.16.0.41/32`).
+- Agregar solo las subredes de clientes observadas; no incluir `10.0.0.0/8` ni `172.16.0.0/16` completos sin evidencia.
+- La captura es una muestra: complementar con inventario de clientes (CMDB/DHCP/DNS), configuración de los clientes `step` y logs de la CA.
+- No commitear la salida de la auditoría: contiene IPs internas.
+
+Aplicar la etapa 2 después de validar desde cada subred cliente:
+
+```bash
+sudo CA_CIDRS="172.16.100.64/26 172.16.230.5/32 172.16.0.41/32 172.16.X.0/24" \
+  ./linux/firewall-docker-user.sh --apply
+```
+
+> `--apply` recrea la cadena `GAMEA-PKI` (ventana de milisegundos). Aplicar en horario de baja actividad; SSH no se toca.
+
+Persistir el cambio en la unidad systemd (si no, un reinicio vuelve a la etapa 1):
+
+```bash
+sudo sed -i 's|^Environment="CA_CIDRS=.*|Environment="CA_CIDRS=172.16.100.64/26 172.16.230.5/32 172.16.0.41/32 172.16.X.0/24"|' \
+  /etc/systemd/system/gamea-pki-firewall.service
+sudo systemctl daemon-reload
+sudo systemctl restart gamea-pki-firewall.service
+```
+
+Reversión inmediata a la etapa 1 si un cliente válido queda bloqueado:
+
+```bash
+sudo CA_CIDRS="172.16.0.0/16 10.0.0.0/8" ./linux/firewall-docker-user.sh --apply
+```
+
 - `WAN_IF` se autodetecta desde el default route (`ens160`); se puede forzar con `WAN_IF=ens160`.
 - `PORTAL_PORTS=80,443`; `CA_PORTS=9000`.
-- Persistencia: `linux/systemd/gamea-pki-firewall.service` (revisar los `*_CIDRS` antes de habilitarlo).
+- Persistencia: `linux/systemd/gamea-pki-firewall.service`. Al aplicar la etapa 2, actualizar `CA_CIDRS` en la unidad y reiniciar el servicio; si no, un reinicio vuelve a la etapa 1.
 - **SSH (22) no se toca**: si una red autorizada queda mal configurada, se puede entrar por SSH y revertir.
 - **IPv6:** el script es IPv4. Verificar `ip -6 addr show scope global`; si hay IPv6 global, replicar las reglas en `ip6tables`.
 - **Validación:** probar desde **otro equipo** de la red interna; desde el propio servidor el tráfico es local y no pasa por `DOCKER-USER`.

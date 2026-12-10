@@ -11,6 +11,8 @@ Environment="WAN_IF=ens160"
 Environment="PORTAL_PORTS=80,443"
 Environment="PORTAL_CIDRS=172.16.0.0/16 10.0.0.0/8"
 Environment="CA_PORTS=9000"
+# Etapa 1: red interna. Etapa 2: reducir a subredes de clientes tras
+# scripts/auditoria-9000.sh (ver docs/10-seguridad.md).
 Environment="CA_CIDRS=172.16.0.0/16 10.0.0.0/8"
 ExecStart=/root/gamea-pki/linux/firewall-docker-user.sh --apply
 RemainAfterExit=yes
