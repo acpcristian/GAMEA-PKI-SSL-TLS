@@ -11,3 +11,10 @@
 - Custodiar cada passphrase en un gestor de secretos institucional o sobre sellado, con custodio y fecha registrados; nunca en el repositorio, el chat o el mismo medio que el respaldo.
 - Verificar la copia externa con `sha256sum -c` o `Get-FileHash` antes de considerarla válida.
 - Rotar una passphrase solo después de generar y verificar un respaldo nuevo; no re-cifrar el único respaldo existente.
+
+## Estado de custodia (2026-12-10)
+
+- **Raíz offline:** `root-ca-offline.tar.gz.gpg` (SHA-256 `C3B3ED34E25EA4BC25F19E07A39BE0F42113872DAB579486323CF6189DC8120E`) verificado (`certificado raiz coincide`) y trasladado a medio offline sellado. Se retiró `/root/gamea-root-ca-offline` del servidor.
+- **Respaldo viejo destruido:** `gamea-stepca-20261209-040227.tar.gz.gpg` contenía `root_ca_key`; se eliminó del servidor y de `D:\respaldo` después de verificar la copia de la raíz.
+- **Respaldos vigentes sin raíz:** `gamea-stepca-20261210-042113.tar.gz.gpg` y `gamea-stepca-20261210-043420.tar.gz.gpg` (este último con hash externo `ABAD3EB743E9D050E349C7E8669CE9A6111FA61193E0FDF6785478B2DEA489F0`).
+- **Passphrases:** la de la raíz y la del respaldo están custodiadas por separado en gestor de secretos/sobre sellado; no se almacenan junto a los `.gpg`.
