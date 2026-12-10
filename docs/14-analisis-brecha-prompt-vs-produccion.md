@@ -710,6 +710,23 @@ Rollback (si aplica):
 - **MFA:** autenticación multifactor.
 - **RPO/RTO:** pérdida máxima de datos / tiempo máximo de recuperación.
 
+### D. Evidencia de la ventana de remediación (2026-12-09/10)
+
+Cambios aplicados sobre la CA en producción, con respaldo cifrado previo (`/var/backups/gamea-pki/gamea-stepca-20261209-040227.tar.gz.gpg` + `.sha256`):
+
+1. **`authority.claims`**: `minTLSCertDuration: 5m`, `maxTLSCertDuration: 720h`, `defaultTLSCertDuration: 720h`; política `x509.allow.dns` institucional. Aplicado en `ca.json` y verificado en el contenedor.
+2. **Provisioner `Admin JWK`**: tenía `defaultTLSCertDuration: 5m0s`, que **pisa** el global (ver P0-6). Actualizado por CLI a `min 5m / default 720h / max 720h`. Verificado con emisión de prueba `test-default.elalto.gob.bo`: `2026-12-10 02:37:20 → 2027-01-09 02:38:20 UTC` (720 h).
+3. **`root_ca_key`**: verificada con passphrase, copiada cifrada a `/root/gamea-root-ca-offline/root-ca-offline.tar.gz.gpg` (+ `SHA256SUMS`), retirada del contenedor y CA reiniciada. Confirmada ausente tras el reinicio. La passphrase debe custodiarse por separado.
+4. **TLS propio de la CA**: se confirmó que la vigencia de 24 h es fija en `step-ca` 0.30.2 y se renueva automáticamente a 2/3 de la vida. Se retiraron de `ca.json` las claves inertes `tls.duration/type/certFile/keyFile` y se dejó `dnsNames: ["ssl.ca.elalto.gob.bo"]`. Verificado tras reinicio: `2026-12-10 02:36:06 → 2026-12-11 02:37:06 UTC`, SAN solo `DNS:ssl.ca.elalto.gob.bo` (sin IP).
+5. **Respaldo**: incluye PostgreSQL y `/home/step`; hash verificado. Copia fuera del servidor en `D:\respaldo` (pendiente de confirmar hash local).
+
+Notas operativas:
+
+- El nombre del contenedor cambia en cada redeploy de Coolify (`gamea-step-ca-<app>-<timestamp>`); los comandos deben autodetectarlo con `docker ps --filter 'name=gamea-step-ca'`.
+- Coolify despliega la app desde `main` (`916ccf3`); los cambios de auditoría viven en la rama `auditoria` y no se despliegan solos.
+- `DOCKER_STEPCA_INIT_DNS_NAMES` del compose aún incluye `172.16.100.120`; si se recrea el **volumen**, el SAN IP volvería. Corregir en el compose (P2).
+- El provisioner de administración también emite con 720 h por defecto; separar un provisioner de clientes es una mejora pendiente (P2).
+
 ---
 
 ## 14.13 Conclusión
