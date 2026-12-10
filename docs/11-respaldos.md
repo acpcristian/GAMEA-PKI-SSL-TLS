@@ -1,6 +1,7 @@
 # 11. Respaldos y Monitoreo
 
 - **Respaldo diario cifrado:** `BACKUP_PASSPHRASE="..." ./scripts/backup.sh` (AES-256 + SHA-256 en `/var/backups/gamea-pki/`).
+- **Raíz offline:** `backup.sh` aborta si detecta `secrets/root_ca_key` en `/home/step`; la raíz se custodia aparte con `scripts/retirar-root-key.sh` (override de contingencia: `ALLOW_ROOT_KEY_IN_BACKUP=1`).
 - **Copia externa semanal:** Sincronizar archivos `.tar.gz.gpg` y `.sha256` hacia almacenamiento externo institucional.
 - **Monitoreo:** `./scripts/healthcheck.sh`, logs en Coolify (`docker logs gamea-step-ca`) y verificación periódica de expiración con `./scripts/verificar-certificados.sh`.
 

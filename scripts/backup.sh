@@ -3,7 +3,8 @@
 # - Copia /home/step (certificados, configuracion y claves de la CA intermedia).
 # - Genera un pg_dump consistente de la base stepca (provisioners, revocaciones, historial).
 # - Incluye docker inspect (entorno) para reconstruccion; todo el archivo se cifra.
-# - No incluye root_ca_key si ya fue retirada a custodia offline.
+# - Falla si root_ca_key sigue en /home/step; la raiz debe estar en custodia offline.
+#   Para un respaldo de contingencia, definir ALLOW_ROOT_KEY_IN_BACKUP=1.
 set -euo pipefail
 umask 077
 
@@ -39,6 +40,16 @@ trap 'rm -rf "${TMP_DIR}"' EXIT
 
 echo "==> Copiando /home/step desde ${CA_CONTAINER}"
 docker cp "${CA_CONTAINER}:/home/step" "${TMP_DIR}/step"
+
+if [[ -f "${TMP_DIR}/step/secrets/root_ca_key" ]]; then
+  if [[ "${ALLOW_ROOT_KEY_IN_BACKUP:-0}" != "1" ]]; then
+    echo "ERROR: root_ca_key presente en /home/step." >&2
+    echo "       Retírela a custodia offline antes de respaldar (scripts/retirar-root-key.sh)." >&2
+    echo "       Para un respaldo de contingencia, defina ALLOW_ROOT_KEY_IN_BACKUP=1." >&2
+    exit 1
+  fi
+  echo "ADVERTENCIA: incluyendo root_ca_key por ALLOW_ROOT_KEY_IN_BACKUP=1." >&2
+fi
 
 echo "==> Generando pg_dump de stepca desde ${DB_CONTAINER}"
 docker exec "${DB_CONTAINER}" pg_dump -U stepca -d stepca -Fc > "${TMP_DIR}/stepca.dump"
