@@ -26,12 +26,15 @@ CONT=$(docker ps --filter 'name=gamea-step-ca' --format '{{.Names}}' | head -n1)
 # 0) Estado actual (solo lectura)
 docker exec "$CONT" step ca provisioner list
 
+# 0.1) Passphrase NUEVA para el provisioner de clientes (no reutilizar la de la CA)
+docker exec "$CONT" sh -c 'umask 077; head -c 48 /dev/urandom | base64 | tr -d "\n" > /home/step/secrets/clientes-password'
+
 # 1) Crear provisioner de clientes (JWK, 720 h)
 docker exec -it "$CONT" step ca provisioner add clientes --type JWK --create \
   --x509-min-dur 5m --x509-default-dur 720h --x509-max-dur 720h \
   --admin-subject step --admin-provisioner "Admin JWK" \
   --admin-password-file /home/step/secrets/password \
-  --password-file /home/step/secrets/password
+  --password-file /home/step/secrets/clientes-password
 
 # 2) Verificar que aparece "clientes"
 docker exec "$CONT" step ca provisioner list
@@ -49,6 +52,8 @@ docker exec -it "$CONT" step ca provisioner update "Admin JWK" \
 Notas:
 
 - El material del provisioner de clientes (clave/passphrase) se distribuye por canal seguro; no va al repositorio, al chat ni a la documentación.
-- `--password-file` cifra la clave del nuevo provisioner; `--admin-password-file` autentica al admin ante la CA.
+- `--password-file` cifra la clave del nuevo provisioner y **debe ser una passphrase distinta de la de la CA**; `--admin-password-file` autentica al admin ante la CA (esa sí es la de la CA).
+- La passphrase de clientes queda en `/home/step/secrets/clientes-password` (volumen respaldado) y debe custodiarse también en el gestor de secretos; rotarla implica recrear el provisioner y redistribuirla.
+- Un provisioner JWK compartido no implementa aprobación por solicitud: es un *stopgap*. El objetivo institucional es OIDC (AD/IdP) o ACME con DNS-01 cuando estén disponibles.
 - Validar primero en un entorno de prueba si se dispone de uno; en producción, emitir un certificado descartable y revocarlo.
-- Reversión: `step ca provisioner remove clientes` y restaurar el admin a 720 h si fuera necesario.
+- Reversión: `step ca provisioner remove clientes`, `shred -u /home/step/secrets/clientes-password` y restaurar el admin a 720 h si fuera necesario.
