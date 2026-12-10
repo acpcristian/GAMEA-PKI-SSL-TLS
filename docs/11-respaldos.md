@@ -38,3 +38,21 @@ systemctl list-timers gamea-pki-backup.timer
 - La passphrase queda en `/root/.config/gamea-pki/backup.pass` (600). Es un compromiso de automatización: si el host se compromete, la passphrase también. Custodiarla también fuera del servidor.
 - La copia externa semanal sigue siendo manual o con otro timer; el respaldo local no es DR por sí solo.
 - Probar una ejecución con `sudo systemctl start gamea-pki-backup.service` y verificar el `.sha256` generado.
+
+## Verificación de respaldo
+
+`scripts/verificar-respaldo.sh` descifra el respaldo en `/dev/shm` (RAM), valida que no contenga `root_ca_key`, comprueba `ca.json`, `intermediate_ca_key` y `stepca.dump`, y ejecuta `pg_restore -l`.
+
+```bash
+BACKUP_PASSPHRASE_FILE=/root/.config/gamea-pki/backup.pass \
+  ./scripts/verificar-respaldo.sh /var/backups/gamea-pki/gamea-stepca-20261210-043420.tar.gz.gpg
+```
+
+Prueba de restauración real en un PostgreSQL 16 temporal (no toca la CA):
+
+```bash
+BACKUP_PASSPHRASE_FILE=/root/.config/gamea-pki/backup.pass \
+  ./scripts/verificar-respaldo.sh /var/backups/gamea-pki/gamea-stepca-20261210-043420.tar.gz.gpg --restore-test
+```
+
+El modo `--restore-test` crea un contenedor `postgres:16-alpine` efímero, restaura el dump y cuenta los provisioners. No usa el puerto de la CA ni el volumen de producción.
