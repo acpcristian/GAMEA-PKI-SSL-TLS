@@ -5,6 +5,7 @@
 
 # Claves privadas, certificados sensibles y respaldos
 secrets/
+tls/
 *.key
 *.pem
 *.pfx
