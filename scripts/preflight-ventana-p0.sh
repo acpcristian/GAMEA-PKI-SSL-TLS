@@ -70,13 +70,19 @@ if have timedatectl; then
   printf 'zona: %s\n' "$(timedatectl show -p Timezone --value 2>/dev/null || echo '?')"
 fi
 
-for cmd in curl openssl docker git iptables iptables-save systemctl journalctl flock timeout; do
+for cmd in curl openssl docker git ip iptables iptables-save iptables-restore systemctl journalctl flock timeout; do
   if have "${cmd}"; then
     ok "comando ${cmd}"
   else
     fail "falta el comando ${cmd}"
   fi
 done
+ipv6_global="$(ip -6 addr show scope global 2>/dev/null || true)"
+if grep -q 'inet6' <<<"${ipv6_global}"; then
+  fail "hay IPv6 global; el firewall es IPv4. Replicar reglas en ip6tables o deshabilitar IPv6 antes de la ventana."
+else
+  ok "sin IPv6 global (firewall IPv4 suficiente)"
+fi
 
 section "Repositorio"
 if [[ -d "${REPO_DIR}/.git" ]]; then
