@@ -35,9 +35,30 @@ sudo PORTAL_CIDRS="172.16.0.0/16 10.0.0.0/8" \
 sudo ./linux/firewall-docker-user.sh --status
 ```
 
-### Etapa 2: inventario antes de reducir `CA_CIDRS`
+### Etapa 2a: instrumentar `9000` sin bloquear
 
-No reducir `9000` a una lista incompleta: los clientes pueden conectar solo al renovar. `scripts/auditoria-9000.sh` es **solo lectura** y muestra reglas/contadores, conexiones establecidas, conntrack, IPs en logs de la CA y, opcionalmente, una captura de SYN sin payload.
+`linux/firewall-docker-user.sh` agrega una regla `LOG` rate-limited para nuevos intentos a `CA_PORTS`, con prefijo `GAMEA-PKI-9000`. **No cambia el acceso**: solo registra. Sirve para inventariar clientes que conectan poco (por ejemplo, solo al renovar).
+
+```bash
+cd /root/gamea-pki
+git pull --ff-only
+sudo install -m 644 linux/systemd/gamea-pki-firewall.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl restart gamea-pki-firewall.service
+sudo iptables -S GAMEA-PKI | grep GAMEA-PKI-9000
+```
+
+Ver eventos en vivo:
+
+```bash
+sudo journalctl -k -f | grep GAMEA-PKI-9000
+```
+
+Esperar un periodo representativo (idealmente 7 días), luego usar `scripts/auditoria-9000.sh`; su sección de kernel log agrega IPs y subredes. El rate limit es 10/min con burst 20; si hay mucho tráfico, complementar con `ss`, conntrack y logs de la CA.
+
+### Etapa 2b: inventario antes de reducir `CA_CIDRS`
+
+No reducir `9000` a una lista incompleta: los clientes pueden conectar solo al renovar. `scripts/auditoria-9000.sh` es **solo lectura** y muestra reglas/contadores, conexiones establecidas, conntrack, IPs en logs de la CA, eventos `GAMEA-PKI-9000` y, opcionalmente, una captura de SYN sin payload.
 
 ```bash
 cd /root/gamea-pki

@@ -99,6 +99,25 @@ else
 fi
 echo
 
+echo "== Nuevos intentos a ${CA_PORT} en kernel log (7 días; regla GAMEA-PKI-9000) =="
+if command -v journalctl >/dev/null 2>&1; then
+  KLOG_COUNT="$(journalctl -k --since "7 days ago" 2>/dev/null | grep -c 'GAMEA-PKI-9000' || true)"
+  if [[ "${KLOG_COUNT}" -eq 0 ]]; then
+    echo "(sin eventos; ¿LOG_CA=1 aplicado en el firewall?)"
+  else
+    echo "-- Orígenes (IP y conteo) --"
+    journalctl -k --since "7 days ago" 2>/dev/null | grep 'GAMEA-PKI-9000' \
+      | grep -Eo 'SRC=[0-9.]+' | cut -d= -f2 | sort | uniq -c | sort -nr | head -50 || true
+    echo "-- Subredes /24 --"
+    journalctl -k --since "7 days ago" 2>/dev/null | grep 'GAMEA-PKI-9000' \
+      | grep -Eo 'SRC=[0-9.]+' | cut -d= -f2 \
+      | awk -F. 'NF==4 {print $1"."$2"."$3".0/24"}' | sort -u || true
+  fi
+else
+  echo "(journalctl no disponible)"
+fi
+echo
+
 if [[ "${CAPTURE_SECONDS}" -gt 0 ]]; then
   echo "== Captura SYN a ${CA_PORT} durante ${CAPTURE_SECONDS}s (sin payload) =="
   if command -v tcpdump >/dev/null 2>&1; then

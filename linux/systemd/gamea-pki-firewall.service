@@ -14,6 +14,7 @@ Environment="CA_PORTS=9000"
 # Etapa 1: red interna. Etapa 2: reducir a subredes de clientes tras
 # scripts/auditoria-9000.sh (ver docs/10-seguridad.md).
 Environment="CA_CIDRS=172.16.0.0/16 10.0.0.0/8"
+Environment="LOG_CA=1"
 ExecStart=/root/gamea-pki/linux/firewall-docker-user.sh --apply
 RemainAfterExit=yes
 

@@ -17,6 +17,7 @@
 #   PORTAL_CIDRS  redes autorizadas al portal
 #   CA_PORTS      puertos del API de la CA (9000)
 #   CA_CIDRS      redes autorizadas al API de la CA
+#   LOG_CA        1 para registrar nuevos intentos a CA_PORTS (por defecto 1)
 set -euo pipefail
 
 CHAIN="GAMEA-PKI"
@@ -24,6 +25,7 @@ PORTAL_PORTS="${PORTAL_PORTS:-80,443}"
 PORTAL_CIDRS="${PORTAL_CIDRS:-172.16.0.0/16 10.0.0.0/8}"
 CA_PORTS="${CA_PORTS:-9000}"
 CA_CIDRS="${CA_CIDRS:-172.16.0.0/16 10.0.0.0/8}"
+LOG_CA="${LOG_CA:-1}"
 WAN_IF="${WAN_IF:-$(ip route show default 2>/dev/null | awk '/default/ {print $5; exit}')}"
 ALL_PORTS="${PORTAL_PORTS},${CA_PORTS}"
 MODE="dry-run"
@@ -56,7 +58,7 @@ fi
 if [[ "${MODE}" == "status" ]]; then
   echo "WAN_IF=${WAN_IF}"
   echo "PORTAL_PORTS=${PORTAL_PORTS}  PORTAL_CIDRS=${PORTAL_CIDRS}"
-  echo "CA_PORTS=${CA_PORTS}  CA_CIDRS=${CA_CIDRS}"
+  echo "CA_PORTS=${CA_PORTS}  CA_CIDRS=${CA_CIDRS}  LOG_CA=${LOG_CA}"
   echo "== Cadena ${CHAIN} =="
   iptables -S "${CHAIN}" 2>/dev/null || echo "(no existe)"
   echo "== DOCKER-USER =="
@@ -77,6 +79,15 @@ run() {
 run iptables -N "${CHAIN}" 2>/dev/null || true
 run iptables -F "${CHAIN}"
 run iptables -A "${CHAIN}" -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
+
+# Inventario sin bloquear: registra nuevos intentos a la CA, con rate limit.
+# El prefijo GAMEA-PKI-9000 permite filtrar journalctl -k.
+if [[ "${LOG_CA}" == "1" ]]; then
+  run iptables -A "${CHAIN}" -i "${WAN_IF}" -p tcp \
+    -m multiport --dports "${CA_PORTS}" -m conntrack --ctstate NEW \
+    -m limit --limit 10/min --limit-burst 20 \
+    -j LOG --log-prefix "GAMEA-PKI-9000 " --log-level 4
+fi
 
 for cidr in ${PORTAL_CIDRS}; do
   run iptables -A "${CHAIN}" -i "${WAN_IF}" -s "${cidr}" -p tcp \
