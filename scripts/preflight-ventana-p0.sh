@@ -78,8 +78,10 @@ for cmd in curl openssl docker git ip iptables iptables-save iptables-restore sy
   fi
 done
 ipv6_global="$(ip -6 addr show scope global 2>/dev/null || true)"
-if grep -q 'inet6' <<<"${ipv6_global}"; then
-  fail "hay IPv6 global; el firewall es IPv4. Replicar reglas en ip6tables o deshabilitar IPv6 antes de la ventana."
+if grep -Eq 'inet6 [23][0-9a-f]{3}:' <<<"${ipv6_global}"; then
+  fail "hay IPv6 global público; el firewall es IPv4. Replicar reglas en ip6tables o deshabilitar IPv6 antes de la ventana."
+elif grep -q 'inet6' <<<"${ipv6_global}"; then
+  warn "hay IPv6 no público (ULA); el firewall IPv4 no lo cubre. Revisar si Docker publica puertos en IPv6."
 else
   ok "sin IPv6 global (firewall IPv4 suficiente)"
 fi
