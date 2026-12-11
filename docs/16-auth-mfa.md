@@ -1,0 +1,282 @@
+# 16. Autenticación y MFA para funciones administrativas
+
+> Documento de diseño. **No hay funciones administrativas nuevas publicadas** y este documento no despliega nada. Su objetivo es cerrar el gate P0 antes de agregar inventario, emisión, revocación o cualquier panel de gestión.
+
+## 1. Decisión y alcance
+
+La autenticación con MFA aplica a **funciones administrativas y de gestión**, no a todo el portal ni al API máquina-máquina de la CA.
+
+| Superficie | Acceso | Control |
+|---|---|---|
+| `http://ssl.ca.elalto.gob.bo/` | Bootstrap interno | Público en la red interna; sin login; verificación de huella SHA-256 de `/roots.pem`. |
+| `http://ssl.ca.elalto.gob.bo/roots.pem` | Distribución de raíz | Público en la red interna; sin login; integridad por huella publicada fuera de banda. |
+| `https://ssl.ca.elalto.gob.bo/` y `/health` | Portal informativo | HTTPS con certificado interno; sin login; no contiene funciones administrativas. |
+| `https://ssl.ca.elalto.gob.bo/admin/` (futuro) | Inventario, emisión, revocación, auditoría | **MFA obligatorio** + RBAC + auditoría. |
+| `https://ssl.ca.elalto.gob.bo:9000` | API de step-ca (ACME, `step`) | **Sin MFA interactivo**: es máquina-máquina. Firewall por subred + provisioner con privilegio mínimo + TLS. |
+| Consola/SSH del servidor | Operación de la CA | Llave/hardware + MFA del bastión; break-glass documentado. |
+
+**Regla:** mientras no exista una ruta administrativa publicada, el portal estático no requiere login. El gate P0 se cierra cuando cualquier función nueva nazca detrás de MFA, no cuando se ponga login a la página de bootstrap.
+
+## 2. Amenazas y requisitos
+
+| Amenaza | Control esperado |
+|---|---|
+| Robo de contraseña por phishing o reutilización | Segundo factor (TOTP/WebAuthn), no solo contraseña. |
+| Fuerza bruta / credential stuffing | Rate limit, bloqueo temporal, registro de intentos, contraseñas fuertes. |
+| Secuestro de sesión | Cookies `Secure`, `HttpOnly`, `SameSite`, expiración corta, rotación. |
+| Insider o cuenta compartida | Cuentas nominales, RBAC, auditoría de acciones, sin cuentas genéricas. |
+| Pérdida del dispositivo MFA | Códigos de recuperación offline y procedimiento de reset presencial. |
+| Bloqueo total del portal/CA | Break-glass por SSH/consola; Authelia no se interpone en `9000`. |
+| Fuga de secretos | Secretos en Coolify/gestor, nunca en Git; rotación documentada. |
+| Deriva de configuración | Configuración versionada, revisión y pruebas de regresión. |
+
+Requisitos mínimos antes de publicar una función administrativa:
+
+1. MFA para todas las cuentas administrativas.
+2. RBAC: mínimo privilegio; separar lectura, emisión y revocación.
+3. Auditoría: quién, qué, cuándo, resultado; retención definida.
+4. Sesión segura y cierre por inactividad.
+5. Recuperación y break-glass probados.
+6. Respaldo de la configuración y de la base de identidad.
+7. Validación de que `/roots.pem`, `/health` y `9000` siguen funcionando.
+
+## 3. Alternativas evaluadas
+
+| Opción | MFA | Complejidad | Encaje | Veredicto |
+|---|---|---|---|---|
+| **Authelia** | TOTP, WebAuthn, Duo | Media | Forward-auth nativo con Traefik; usuarios locales o LDAP; SQLite/PostgreSQL | **Recomendado** para esta PKI |
+| Authentik | TOTP, WebAuthn, SSO | Alta | IdP completo con outpost proxy; requiere PostgreSQL, Redis, worker | Solo si se adopta SSO institucional |
+| Keycloak | TOTP, WebAuthn, OIDC/SAML | Alta | IdP empresarial; requiere Java, DB, operación | Solo si AD/SSO lo exige |
+| BasicAuth de Traefik | No | Baja | Un solo factor; sin sesión ni auditoría | No cumple MFA; solo emergencia |
+| mTLS / VPN / bastión | Fuerte (algo que se tiene) | Media | Control de red; no es MFA de aplicación | Complementario, no sustituto |
+| Cloudflare Access | Sí | Baja | Requiere exposición pública y Cloudflare | No aplica: portal interno |
+
+**Decisión propuesta:** Authelia como proxy de autenticación delante de las rutas administrativas, con usuarios locales + TOTP/WebAuthn. Si se confirma AD/LDAP institucional, conectar Authelia a LDAP en una segunda etapa. No se implementa Authelia para el portal público ni para `9000`.
+
+## 4. Arquitectura propuesta
+
+```text
+Navegador admin
+   |
+   | HTTPS 443 (cert interno)
+   v
+Traefik (Coolify)
+   |-- Host ssl.ca... && PathPrefix(/admin) --> ForwardAuth Authelia --> app admin --> API CA (proxy server-side)
+   |-- Host ssl.ca... (resto) --------------> portal estático (/, /roots.pem, /health)
+
+Cliente step / ACME
+   |
+   | HTTPS 9000 (TLS de step-ca)
+   v
+step-ca  <-- firewall por subred + provisioner con privilegio mínimo
+```
+
+Componentes:
+
+- **Authelia** como aplicación separada de Coolify (no dentro del compose de la CA), sin puertos publicados; solo Traefik la alcanza por la red interna.
+- **Traefik ForwardAuth** aplicado únicamente al router administrativo (`/admin` o un host administrativo dedicado). El portal público conserva su router sin auth.
+- **App administrativa** (futura): no recibe el token de la CA en el navegador. Un proxy server-side guarda el token en secretos de Coolify y aplica RBAC/auditoría.
+- **CA `9000`**: sigue fuera de Authelia. Se protege con firewall, TLS, provisioners y auditoría de emisión.
+- **Sesiones**: almacenamiento SQLite en volumen dedicado para el piloto; PostgreSQL si se requiere alta disponibilidad. Redis es opcional para sesiones distribuidas.
+- **Notificaciones**: sin SMTP verificado, usar `notifier.filesystem` y revisión manual; no prometer auto-reset por correo.
+
+## 5. Identidad y cuentas
+
+Antes de implementar, confirmar por escrito:
+
+1. ¿Existe AD/LDAP institucional? Si sí: dominio, base DN, filtro, cuenta de servicio y TLS del LDAP.
+2. ¿Existe SMTP para notificaciones/reset? Si no: reset manual y notificaciones a archivo.
+3. Lista nominal de administradores y roles (lectura, emisión, revocación, auditoría).
+4. Política de contraseñas y duración de sesión.
+5. Responsable de aprobar altas/bajas y custodiar códigos de recuperación.
+
+Reglas:
+
+- Una cuenta por persona; prohibido compartir la cuenta `admin`.
+- MFA obligatorio para todas las cuentas con acceso a `/admin`.
+- Los códigos de recuperación se entregan una vez, offline, y se invalidan al usarse.
+- La baja de una persona revoca cuenta, sesiones, tokens y códigos.
+- La cuenta de break-glass es local al servidor, no pasa por Authelia y su uso se registra.
+
+## 6. Despliegue por etapas (cuando se autorice)
+
+### Etapa 0 — Prerrequisitos
+
+- NTP sincronizado (TOTP depende de la hora).
+- Respaldo verificado de la CA y de la configuración de Traefik.
+- Secretos generados y guardados en Coolify: `AUTHELIA_JWT_SECRET`, `AUTHELIA_SESSION_SECRET`, `AUTHELIA_STORAGE_ENCRYPTION_KEY`.
+- Ventana y rollback probado: retirar el middleware del router admin no debe afectar al portal ni a `9000`.
+
+### Etapa 1 — Authelia aislado
+
+- Nueva aplicación en Coolify, imagen fijada por digest, sin `ports:` publicados.
+- Volumen para `/config` (usuarios, SQLite, notificaciones) con permisos restrictivos.
+- `access_control` con `default_policy: deny` y una única regla de prueba para `/admin`.
+- Healthcheck interno y logs a journald/Coolify.
+
+### Etapa 2 — ForwardAuth en Traefik
+
+- Middleware `authelia` con `address: http://<authelia>:9091/api/authz/forward-auth`.
+- Router administrativo de mayor prioridad que el público, solo para `PathPrefix('/admin')`.
+- El router público del portal **no** lleva el middleware.
+- Validar que un `GET /` sigue en 200 y que `GET /admin/` redirige al login.
+
+### Etapa 3 — App administrativa y proxy a la CA
+
+- La app admin se despliega detrás del router administrativo; no se publica directamente.
+- El token del provisioner de administración vive solo en el servidor (variable de Coolify), nunca en JS del navegador.
+- El proxy aplica RBAC, valida parámetros y registra cada emisión/revocación.
+- La app no puede listar ni exportar claves privadas.
+
+### Etapa 4 — Enrolamiento MFA
+
+- Alta nominal de administradores.
+- Registro de TOTP/WebAuthn en presencia del responsable.
+- Entrega de códigos de recuperación offline.
+- Prueba de login, logout, expiración y revocación de sesión.
+
+### Etapa 5 — Validación y apertura del gate
+
+- Pruebas de la sección 9 con evidencia.
+- Revisión de logs y de intentos fallidos.
+- Aprobación expresa para publicar la primera función administrativa.
+
+## 7. Configuración de ejemplo (sin secretos)
+
+> Ejemplo orientativo; validar sintaxis contra la versión fijada de Authelia antes de usarlo. No commitear secretos ni hashes reales.
+
+`configuration.yml` (fragmento):
+
+```yaml
+server:
+  address: 'tcp://:9091'
+
+log:
+  level: info
+
+theme: dark
+
+identity_validation:
+  reset_password:
+    jwt_secret: '${AUTHELIA_JWT_SECRET}'
+
+authentication_backend:
+  file:
+    path: /config/users.yml
+    password:
+      algorithm: argon2id
+
+access_control:
+  default_policy: deny
+  rules:
+    - domain: 'ssl.ca.elalto.gob.bo'
+      resources:
+        - '^/admin/.*$'
+      policy: two_factor
+
+session:
+  name: 'gamea_session'
+  expiration: '1h'
+  inactivity: '15m'
+  cookies:
+    - domain: 'ssl.ca.elalto.gob.bo'
+      authelia_url: 'https://ssl.ca.elalto.gob.bo/auth'
+      default_redirection_url: 'https://ssl.ca.elalto.gob.bo/'
+
+storage:
+  encryption_key: '${AUTHELIA_STORAGE_ENCRYPTION_KEY}'
+  local:
+    path: '/config/db.sqlite3'
+
+notifier:
+  filesystem:
+    filename: '/config/notifications.txt'
+```
+
+`users.yml` (fragmento; los valores reales se generan y custodian fuera de Git):
+
+```yaml
+users:
+  nombre.apellido:
+    displayname: 'Nombre Apellido'
+    password: '<hash-argon2id>'
+    email: 'nombre.apellido@elalto.gob.bo'
+    groups:
+      - 'pki-admins'
+```
+
+Middleware de Traefik (labels de ejemplo):
+
+```yaml
+- "traefik.http.middlewares.authelia.forwardauth.address=http://authelia:9091/api/authz/forward-auth"
+- "traefik.http.middlewares.authelia.forwardauth.trustForwardHeader=true"
+- "traefik.http.middlewares.authelia.forwardauth.authResponseHeaders=Remote-User,Remote-Groups,Remote-Name,Remote-Email"
+```
+
+El router administrativo debe ser **distinto** del router público y tener mayor prioridad; el público no debe incluir `authelia`.
+
+## 8. CA, provisioners y MFA
+
+MFA no aplica al API máquina-máquina. Los controles son otros:
+
+- **`clientes` (JWK):** usado por automatización y emisión; password en archivo `600` dentro del contenedor; rotación periódica; mínimo privilegio; auditar emisiones.
+- **`admin`:** si no se usa, deshabilitarlo. Si se usa, password fuerte, custodia offline y ejecución solo desde la estación de administración con SSH/hardware; no exponerlo a la app web.
+- **ACME:** si se habilita, con política restringida, rate limit y DNS-01 o reto interno; no MFA.
+- **Firewall:** `9000` solo desde subredes de clientes/servidores autorizados; inventario previo (ver `docs/10-seguridad.md`).
+- **Auditoría:** registrar emisiones, renovaciones y revocaciones; no registrar claves privadas ni tokens.
+- **Rotación:** evaluar `clientes` y `admin` después del inventario de exposición; no rotar a ciegas.
+
+## 9. Validación mínima
+
+| Prueba | Esperado |
+|---|---|
+| `curl -k -I https://ssl.ca.elalto.gob.bo/` | `200` sin login |
+| `curl -k -I https://ssl.ca.elalto.gob.bo/roots.pem` | `200` sin login |
+| `curl -k -I https://ssl.ca.elalto.gob.bo/admin/` | `302`/`401` hacia Authelia, nunca `200` directo |
+| Login sin segundo factor | Rechazado |
+| Login con TOTP/WebAuthn correcto | Sesión creada; cookie `Secure`, `HttpOnly`, `SameSite` |
+| Logout / expiración | Sesión invalidada; `/admin` vuelve a pedir login |
+| `curl -k https://ssl.ca.elalto.gob.bo:9000/health` | `200`; Authelia no interviene |
+| `curl -k https://ssl.ca.elalto.gob.bo/health` | `200`; el portal público sigue igual |
+| Fuerza bruta | Rate limit/bloqueo y registro |
+| Baja de usuario | Sesiones y accesos revocados |
+| Break-glass | Procedimiento probado sin depender de Authelia |
+
+## 10. Operación, respaldo y recuperación
+
+- Respaldar `/config` de Authelia (usuarios, SQLite, notificaciones) y los secretos en el gestor; probar restauración.
+- Monitorear el servicio Authelia y el forward-auth; si cae, el portal público debe seguir disponible (el router admin puede fallar cerrado, no abrir).
+- NTP: una deriva de reloj invalida TOTP.
+- Actualizaciones de Authelia y Traefik con ventana y rollback.
+- Reset de contraseña/MFA: presencial o por procedimiento aprobado; no autoservicio sin SMTP verificado.
+- Break-glass: acceso por SSH/consola al servidor; retirar temporalmente el middleware del router admin; el portal y `9000` no se tocan. Registrar el uso.
+
+## 11. Riesgos y decisiones abiertas
+
+- **Identidad:** ¿LDAP/AD o usuarios locales? Sin decisión no se implementa la fuente de identidad.
+- **SMTP:** sin credenciales verificadas no hay auto-reset; el diseño usa notificaciones a archivo.
+- **Ruta administrativa:** `/admin` en el mismo host (sin nuevo certificado) o `admin.ssl...` (requiere SAN y DNS). Se propone `/admin` para evitar cambios de certificado.
+- **Disponibilidad:** Authelia es un punto único; el portal público no debe depender de él.
+- **Bypass:** validar normalización de rutas, mayúsculas y `PathPrefix` para que no se evade el router admin.
+- **Secretos:** nunca en Git; la app admin no recibe el token de la CA en el navegador.
+- **Alcance:** no poner MFA a `/roots.pem` ni a `9000`; rompería el bootstrap y la automatización.
+- **Legal/operativo:** definir retención de auditoría y responsables de cuentas.
+
+## 12. Criterios para abrir el gate P0
+
+- [x] HTTPS del portal validado (`/`, `/roots.pem`, `/health` en 200; `/1.0/` en 404).
+- [ ] Firewall aplicado con puertos administrativos restringidos y `DROP` por defecto.
+- [ ] `CA_CIDRS` reducido con inventario y logging de `9000`.
+- [ ] Authelia desplegado y forward-auth probado en `/admin`.
+- [ ] App administrativa con RBAC, auditoría y token server-side.
+- [ ] Cuentas nominales con MFA y códigos de recuperación.
+- [ ] Respaldo/restauración de Authelia y break-glass probados.
+- [ ] Aprobación expresa para publicar la primera función administrativa.
+
+## 13. Referencias
+
+- Authelia: configuración, `access_control`, `session`, `storage`, `notifier`, forward-auth.
+- Traefik: ForwardAuth middleware y routers por prioridad.
+- Smallstep: provisioners, políticas y claims de `step-ca`.
+- `docs/10-seguridad.md`: firewall, auditoría de `9000`, etapas.
+- `docs/15-https-portal.md`: HTTPS, certificado interno, renovación y rollback.

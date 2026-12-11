@@ -133,6 +133,8 @@ Toda tarea debe reportarse con esta estructura:
 - `README.md` — resumen y despliegue.
 - `docs/01`–`docs/13` — documentación técnica por módulo.
 - `docs/14-analisis-brecha-prompt-vs-produccion.md` — análisis de brecha y plan por olas.
+- `docs/15-https-portal.md` — HTTPS, certificado interno y renovación.
+- `docs/16-auth-mfa.md` — diseño de auth/MFA para funciones administrativas.
 - `config/ca-policy-template.json` — política de emisión propuesta.
 - `scripts/auditoria-readonly.sh` — auditoría de solo lectura.
 

@@ -20,6 +20,8 @@ Infraestructura centralizada de gestión de certificados SSL/TLS para el **Gobie
 - `windows/`: Scripts PowerShell para Windows Server / IIS.
 - `docs/`: Manual técnico institucional completo por módulo.
 - `docs/14-analisis-brecha-prompt-vs-produccion.md`: Análisis de brecha, riesgos P0 y plan de implementación por olas.
+- `docs/15-https-portal.md`: HTTPS del portal, certificado interno, router Traefik y renovación automática.
+- `docs/16-auth-mfa.md`: Diseño de autenticación/MFA para funciones administrativas (Authelia + forward-auth).
 - `AGENTS.md`: Protocolo operativo, reglas de seguridad y formato de respuesta para agentes.
 - `scripts/auditoria-readonly.sh`: Auditoría de solo lectura para la Fase 1 (no modifica el sistema).
 - `backups/`: Política de respaldos externos cifrados.
