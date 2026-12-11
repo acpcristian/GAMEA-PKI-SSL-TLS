@@ -210,6 +210,7 @@ sudo rm -f /data/coolify/proxy/dynamic/authelia.yml
 
 ## 8. Pendientes antes de abrir el gate P0
 
+- [x] Ventana automatizada de `/auth` preparada (`scripts/ventana-authelia.sh`); **no ejecutada**.
 - [ ] Decidir LDAP/AD o mantener identidad local.
 - [ ] Confirmar SMTP o aceptar reset manual.
 - [ ] Implementar la app administrativa con RBAC, auditoría y token de CA server-side.
