@@ -258,6 +258,12 @@ if [[ -d /var/backups/gamea-pki ]]; then
 else
   warn "no existe /var/backups/gamea-pki (se crea en la ventana)"
 fi
+timers="$(systemctl list-timers --all --no-pager 2>/dev/null || true)"
+if grep -q 'gamea-pki-backup.timer' <<<"${timers}"; then
+  ok "timer de respaldo gamea-pki-backup.timer presente"
+else
+  warn "no se encontró gamea-pki-backup.timer; verificar respaldo manual de la CA antes de la ventana"
+fi
 
 section "Puertos publicados"
 if have ss; then
