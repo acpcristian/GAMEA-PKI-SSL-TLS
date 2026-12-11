@@ -349,7 +349,7 @@ Leyenda: ✅ cumple · 🟡 parcial · 🔴 no cumple · ⚪ no verificable.
 - **Problema confirmado:** el portal responde HTTP 200 en `ssl.ca.elalto.gob.bo` y en `panelssl...sslip.io`; `nginx.conf` proxyfica `/1.0/` hacia la CA con `proxy_ssl_verify off`. No hay login ni restricción por red. La auditoría devolvió `404` en `/1.0/`, pero la ruta sigue configurada y puede exponer subrutas.
 - **Impacto:** cualquier equipo que alcance el puerto 80 puede consultar el portal y potencialmente rutas de la CA; no hay trazabilidad de acceso.
 - **Acción:** separar endpoints públicos (`/health`, `/roots.pem`) del panel administrativo; eliminar o restringir `/1.0/`; exigir HTTPS y autenticación antes de publicar.
-- **Estado 2026-12-10:** mitigado y desplegado (`68765fa`); `/1.0/*` responde `404`. **Pendiente:** HTTPS, auth/MFA y restricción por red.
+- **Estado 2026-12-11:** mitigado y desplegado (`68765fa`); `/1.0/*` responde `404`. HTTPS responde `200` con certificado interno. **Pendiente:** auth/MFA para rutas administrativas y reducción de `CA_CIDRS` tras inventario. No hay funciones administrativas nuevas publicadas.
 - **Riesgo de la corrección:** medio; requiere ventana de mantenimiento y validar que ningún cliente use el portal para ACME.
 
 #### P0-3. No hay HTTPS operativo para el panel
@@ -357,13 +357,15 @@ Leyenda: ✅ cumple · 🟡 parcial · 🔴 no cumple · ⚪ no verificable.
 - **Problema:** Traefik devuelve 503 en 443 para los dominios del portal; los dominios están configurados como `http://`.
 - **Impacto:** credenciales y sesiones viajarían en claro; incumple el requisito del prompt.
 - **Acción:** definir estrategia TLS: Let's Encrypt (si hay DNS público + NAT 80/443) o certificado de la CA interna (si el panel es solo interno) + distribución de la raíz. No habilitar acceso público sin esto.
-- **Riesgo:** medio; coordinar DNS/NAT.
+- **Estado 2026-12-11:** resuelto. `https://ssl.ca.elalto.gob.bo/`, `/roots.pem` y `/health` responden `200`; `/1.0/health` responde `404`. Certificado interno SAN `DNS:ssl.ca.elalto.gob.bo`, emisor intermedio GAMEA, vigencia `2026-12-10` → `2027-01-09`. El router manual por nombre devolvía `503` porque el file provider no resolvía el servicio; se reemplazó por labels Docker (`portal-https-docker`, prioridad 200) y el YAML dinámico solo carga el certificado. Renovación automática creada; **pendiente** instalar y probar el timer.
+- **Riesgo residual:** bajo; el certificado es interno y la renovación depende del timer. Mantener el HTTP solo para bootstrap con verificación de huella.
 
 #### P0-4. Exposición de puertos sin firewall
 
 - **Problema confirmado:** `ufw status` → **inactive**. `ss` muestra `22`, `80`, `443`, `8000`, `8080`, `9000`, `6001` y `6002` en `0.0.0.0`. La cadena `DOCKER-USER` está vacía, por lo que UFW no filtraría los puertos publicados por Docker.
 - **Impacto:** cualquier equipo con ruta al servidor puede acceder a Coolify (`8000`), Traefik (`8080`), la CA (`9000`) y los servicios de terminal/realtime (`6001/6002`). Si existe NAT público, quedarían expuestos a Internet.
 - **Acción:** verificar NAT y alcance desde fuera de la LAN; implementar reglas en `DOCKER-USER` (no solo UFW) para restringir `9000`, `8000`, `8080`, `6001/6002` a subredes administrativas; restringir SSH.
+- **Estado 2026-12-11:** etapa 1 aplicada y persistida (`GAMEA-PKI` en `DOCKER-USER`, `-i ens160`, allow interno a `80/443/9000`). En el repo está preparado `ADMIN_PORTS=8000,8080,6001,6002` solo desde `ADMIN_CIDRS`, el `DROP` por defecto de TCP nuevo y el `LOG` rate-limited de `9000` (`GAMEA-PKI-9000`). **Pendiente:** aplicar en ventana, validar desde la estación de administración y ejecutar la auditoría de `9000` antes de reducir `CA_CIDRS`.
 - **Riesgo:** medio; un error puede cortar el acceso administrativo. Requiere ventana y acceso de consola.
 
 #### P0-5. Sin monitoreo de vencimientos ni alertas
