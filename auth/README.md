@@ -106,6 +106,39 @@ El primer comando no crea contenedores. El `run` de validación tampoco publica 
 
 > Esta sección cambia producción. No ejecutarla sin plan, respaldo y aprobación.
 
+### 5.0 Vía automatizada (recomendada)
+
+`scripts/ventana-authelia.sh` reduce la activación de `/auth` a un dry-run y una aplicación con rollback. **No crea usuarios, secretos ni la app `/admin`**; exige que la ventana P0 (firewall) ya esté aplicada.
+
+```bash
+cd /root/gamea-pki/auth
+
+# Solo lectura: valida firewall, NTP, configuración, usuarios, secretos, imagen
+sudo bash scripts/ventana-authelia.sh
+
+# Activar /auth
+sudo bash scripts/ventana-authelia.sh --apply
+```
+
+Qué valida antes de tocar Traefik:
+
+- Repo en `main`, limpio; firewall `GAMEA-PKI` activo con `DROP`; NTP sincronizado.
+- `configuration.yml` con `server.address: tcp://:9091/auth` y `default_policy: deny`.
+- `users.yml` con hash Argon2id real (no el placeholder) y permisos sin lectura para otros.
+- Los tres secretos con permisos `0400/0600`; imagen fijada (no `:latest`).
+- `/auth/` y `/admin/` libres (404); portal/CA sanos; red Docker `coolify`.
+- `docker compose config` y `authelia config validate` en contenedor efímero.
+
+Luego respalda en `/var/backups/gamea-pki/authelia-<fecha>/` (configuración, usuarios, secretos y dinámico), instala `authelia.yml`, levanta el compose base + override y valida `/auth/`, `/auth/api/health`, portal, `/1.0/health`, `:9000/health` y ausencia de puertos publicados. Si algo falla, baja el compose, restaura el dinámico y **conserva** el volumen `authelia_data`.
+
+Rollback generado:
+
+```bash
+sudo bash /var/backups/gamea-pki/authelia-<fecha>/rollback.sh
+```
+
+El script asume la decisión ya documentada: **identidad local + notifier filesystem**. Si se decide LDAP/AD o SMTP, ajustar `configuration.yml` antes de la ventana y repetir la validación.
+
 ### 5.1 Respaldar configuración dinámica
 
 ```bash

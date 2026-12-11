@@ -113,6 +113,7 @@ Reglas:
 - Volumen `/data` para SQLite y notificaciones; `/config` para usuarios y configuración, con permisos restrictivos.
 - `access_control` con `default_policy: deny` y una única regla de prueba para `/admin`.
 - Healthcheck interno y logs a journald/Coolify.
+- Vía automatizada preparada: `auth/scripts/ventana-authelia.sh` (dry-run por defecto) valida firewall P0, configuración, usuarios, secretos e imagen; respalda, activa solo `/auth` y genera rollback. No crea `/admin`.
 
 ### Etapa 2 — ForwardAuth en Traefik
 
