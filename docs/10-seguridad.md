@@ -208,3 +208,18 @@ Límites deliberados:
 - **No despliega Authelia** ni la app administrativa: ventana separada.
 - El timer renueva con umbral de 15 días; si el certificado vence en menos, el preflight lo advierte y conviene usar `--test-renewal`.
 - Validar siempre desde **otro equipo**: el tráfico local al servidor no pasa por `DOCKER-USER`.
+
+### Checklist go/no-go de la ventana
+
+Antes de `--apply`, confirmar:
+
+- [ ] `scripts/preflight-ventana-p0.sh` termina con `FAIL=0`.
+- [ ] La IP de la estación de administración coincide con `ADMIN_CIDRS` (`172.16.230.5/32` por defecto). El preflight imprime `SSH client`.
+- [ ] Hay una sesión SSH de rescate abierta; el cambio no afecta `INPUT`/SSH.
+- [ ] Coolify responde localmente (`http://127.0.0.1:8000/` en `200`/`302`).
+- [ ] El certificado del portal tiene >15 días o se acepta ejecutar `--test-renewal`.
+- [ ] No hay deploys abiertos en Coolify y la CA está `healthy`.
+- [ ] Se acepta que el webhook externo de GitHub hacia `8000` quedará bloqueado; los deploys serán manuales o por runner interno.
+- [ ] Ventana de baja actividad y responsable disponible para rollback.
+
+No ejecutar la ventana desde una VPN inestable ni sin consola/SSH de rescate.
