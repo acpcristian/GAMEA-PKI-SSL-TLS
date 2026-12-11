@@ -161,3 +161,50 @@ sudo iptables -D DOCKER-USER -j GAMEA-PKI
 sudo iptables -F GAMEA-PKI
 sudo iptables -X GAMEA-PKI
 ```
+
+## Ventana P0 automatizada (firewall etapa 1 + timer TLS)
+
+`scripts/ventana-p0.sh` reduce la ventana a dos comandos y genera su propio rollback. Es **clase C**: aplica firewall y timer en producción; no ejecutar fuera de ventana ni sin autorización.
+
+```bash
+cd /root/gamea-pki
+git pull --ff-only
+
+# 1) Preflight de SOLO LECTURA: no modifica nada
+sudo bash ./scripts/preflight-ventana-p0.sh
+
+# 2) Ensayo: muestra el plan sin aplicar
+sudo bash ./scripts/ventana-p0.sh
+
+# 3) Ventana
+sudo bash ./scripts/ventana-p0.sh --apply
+
+# Opcional: probar una emisión forzada en la misma ventana
+sudo bash ./scripts/ventana-p0.sh --apply --test-renewal
+```
+
+Qué hace `--apply`:
+
+1. Valida que el repo esté limpio y en `main`, y ejecuta el preflight; aborta si hay fallos.
+2. Crea `/var/backups/gamea-pki/ventana-p0-<fecha>/` (modo `0700`) con:
+   - `iptables-filter.rules` (snapshot exacto),
+   - copia de `/data/coolify/proxy/dynamic` y `/data/coolify/proxy/certs` (contiene material sensible),
+   - unidades systemd previas,
+   - `state.env` y `rollback.sh`.
+3. Instala y habilita `gamea-pki-firewall.service` (etapa 1: red interna y `DROP` por defecto).
+4. Instala y habilita `gamea-pki-portal-tls.timer`; ejecuta el servicio una vez (sin forzar emisión).
+5. Valida portal `80/443`, `/roots.pem`, `/health`, `/1.0/health` y CA `:9000/health`.
+6. Si algo falla, restaura iptables y unidades automáticamente.
+
+Rollback manual (también se imprime al final):
+
+```bash
+sudo bash /var/backups/gamea-pki/ventana-p0-<fecha>/rollback.sh
+```
+
+Límites deliberados:
+
+- **No reduce `CA_CIDRS`**: eso requiere logging y `scripts/auditoria-9000.sh` (etapa 2b).
+- **No despliega Authelia** ni la app administrativa: ventana separada.
+- El timer renueva con umbral de 15 días; si el certificado vence en menos, el preflight lo advierte y conviene usar `--test-renewal`.
+- Validar siempre desde **otro equipo**: el tráfico local al servidor no pasa por `DOCKER-USER`.

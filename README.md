@@ -25,6 +25,8 @@ Infraestructura centralizada de gestión de certificados SSL/TLS para el **Gobie
 - `auth/`: Scaffold de Authelia para `/admin` (configuración, compose aislado, middleware, rutas de secretos y rollback). **No desplegado.**
 - `AGENTS.md`: Protocolo operativo, reglas de seguridad y formato de respuesta para agentes.
 - `scripts/auditoria-readonly.sh`: Auditoría de solo lectura para la Fase 1 (no modifica el sistema).
+- `scripts/preflight-ventana-p0.sh`: Preflight de solo lectura para firewall + renovación TLS.
+- `scripts/ventana-p0.sh`: Ventana P0 con respaldo, firewall etapa 1, timer TLS y rollback generado (dry-run por defecto).
 - `backups/`: Política de respaldos externos cifrados.
 
 ## Despliegue en Coolify

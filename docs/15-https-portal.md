@@ -180,6 +180,17 @@ No reinicia la CA ni el proxy.
 
 ### Instalación del timer
 
+La vía recomendada es la ventana P0, que instala el timer junto con el firewall y genera rollback:
+
+```bash
+cd /root/gamea-pki
+git pull --ff-only
+sudo bash ./scripts/preflight-ventana-p0.sh
+sudo bash ./scripts/ventana-p0.sh --apply
+```
+
+Instalación manual equivalente (solo si no se usa la ventana P0):
+
 ```bash
 cd /root/gamea-pki
 git pull --ff-only
