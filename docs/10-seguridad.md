@@ -120,6 +120,8 @@ sudo CA_CIDRS="172.16.100.64/26 172.16.230.5/32 172.16.0.41/32 172.16.X.0/24" \
 ```
 
 > `--apply` recrea la cadena `GAMEA-PKI` (ventana de milisegundos). Aplicar en horario de baja actividad; SSH no se toca.
+>
+> Antes de cambiar nada, `--apply` guarda un snapshot en `/var/backups/gamea-pki/iptables-filter-<fecha>.rules` y lo restaura automáticamente si la aplicación falla a mitad. Conservar ese archivo para rollback manual: `sudo iptables-restore < /var/backups/gamea-pki/iptables-filter-<fecha>.rules`.
 
 Persistir el cambio en la unidad systemd (si no, un reinicio vuelve a la etapa 1):
 
@@ -145,6 +147,14 @@ sudo CA_CIDRS="172.16.0.0/16 10.0.0.0/8" ./linux/firewall-docker-user.sh --apply
 - **Validación:** probar desde **otro equipo** de la red interna; desde el propio servidor el tráfico es local y no pasa por `DOCKER-USER`.
 
 ### Reversión
+
+Restauración exacta desde el snapshot creado por `--apply`:
+
+```bash
+sudo iptables-restore < /var/backups/gamea-pki/iptables-filter-<fecha>.rules
+```
+
+O retirar la cadena (el portal/CA quedan con las reglas de Docker por defecto):
 
 ```bash
 sudo iptables -D DOCKER-USER -j GAMEA-PKI
