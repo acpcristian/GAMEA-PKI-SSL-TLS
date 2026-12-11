@@ -83,6 +83,17 @@ services:
         condition: service_started
     expose:
       - "80"
+    labels:
+      # Router HTTPS propio, servido por el proveedor Docker de Traefik.
+      # Usa la IP del contenedor (no DNS de Compose) y el certificado interno
+      # cargado por /traefik/dynamic/custom-certificates.yaml.
+      - "traefik.enable=true"
+      - "traefik.http.routers.portal-https-docker.rule=Host(`ssl.ca.elalto.gob.bo`)"
+      - "traefik.http.routers.portal-https-docker.entrypoints=https"
+      - "traefik.http.routers.portal-https-docker.priority=200"
+      - "traefik.http.routers.portal-https-docker.tls=true"
+      - "traefik.http.routers.portal-https-docker.service=portal-https-docker"
+      - "traefik.http.services.portal-https-docker.loadbalancer.server.port=80"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null || exit 1"]
       interval: 30s

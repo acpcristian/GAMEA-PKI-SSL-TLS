@@ -14,7 +14,7 @@
 - Provisioner `clientes` (JWK) habilitado.
 - Password del provisioner en `/home/step/secrets/clientes-password` dentro del contenedor de la CA.
 - Traefik de Coolify con acceso a `/data/coolify/proxy/certs` y configuración dinámica.
-- No requiere redeploy del portal: el router HTTPS se define en la configuración dinámica de Traefik. Verificar que la CA **no** se reinicie.
+- El router HTTPS se define con labels Docker en el compose: requiere redeploy de la app. El certificado se recarga sin reiniciar el proxy. Verificar que la CA no se reinicie o que vuelva healthy.
 
 ## 1. Emisión manual (staging)
 
@@ -67,53 +67,65 @@ sudo install -m 600 /root/gamea-pki/tls/portal.key \
 docker exec "$CA" rm -f /tmp/portal.crt /tmp/portal.key
 ```
 
-## 4. Configuración dinámica de Traefik
+## 4. Router HTTPS (labels Docker) y certificado
 
-El archivo versionado es `config/traefik-custom-certificates.yaml`. Instalarlo como `/data/coolify/proxy/dynamic/custom-certificates.yaml`:
+El **certificado** se carga desde la configuración dinámica de Traefik; el **router** se define en `docker-compose.yml` con labels del proveedor Docker.
 
-```bash
-cd /root/gamea-pki
-git pull
-sudo install -m 644 config/traefik-custom-certificates.yaml \
-  /data/coolify/proxy/dynamic/custom-certificates.yaml
-```
+Motivo: el router manual por nombre (`service: http://gamea-pki-portal:80`) presentaba el certificado correcto pero devolvía **503 "Site not available"**: el servicio file provider no tenía backend porque Traefik no resolvía el nombre de Compose. El proveedor Docker ya sirve el router HTTP usando la IP del contenedor, por lo que es la vía estable.
 
-Contenido: certificado + router HTTPS manual. El router HTTP de Coolify se mantiene para el bootstrap.
+`config/traefik-custom-certificates.yaml` contiene **solo** el certificado:
 
 ```yaml
 tls:
   certificates:
     - certFile: /traefik/certs/ssl.ca.elalto.gob.bo.crt
       keyFile: /traefik/certs/ssl.ca.elalto.gob.bo.key
-
-http:
-  routers:
-    portal-https:
-      rule: "Host(`ssl.ca.elalto.gob.bo`)"
-      entryPoints:
-        - https
-      priority: 100
-      tls: {}
-      service: portal-https
-
-  services:
-    portal-https:
-      loadBalancer:
-        servers:
-          - url: "http://gamea-pki-portal:80"
 ```
 
-El servicio `gamea-pki-portal` es el nombre de servicio de Docker Compose; Traefik lo resuelve por DNS interno. Si el servicio se renombra, actualizar la URL. Traefik vigila el directorio y recarga sin reiniciar.
+Labels en el servicio `gamea-pki-portal` (ya versionados en `docker-compose.yml`):
+
+```yaml
+labels:
+  - "traefik.enable=true"
+  - "traefik.http.routers.portal-https-docker.rule=Host(`ssl.ca.elalto.gob.bo`)"
+  - "traefik.http.routers.portal-https-docker.entrypoints=https"
+  - "traefik.http.routers.portal-https-docker.priority=200"
+  - "traefik.http.routers.portal-https-docker.tls=true"
+  - "traefik.http.routers.portal-https-docker.service=portal-https-docker"
+  - "traefik.http.services.portal-https-docker.loadbalancer.server.port=80"
+```
+
+- `tls=true` sin `certresolver`: usa el certificado interno cargado por el file provider.
+- `priority=200` lo hace prevalecer sobre el router manual antiguo (`priority=100`) mientras se retira.
+- El proveedor Docker resuelve el backend por IP del contenedor; no depende de DNS de Compose.
 
 > Entrypoint correcto en esta instancia: **`https`** (`--entrypoints.https.address=:443`). No usar `websecure`: Traefik lo descarta con `EntryPoint doesn't exist` y el router no se aplica.
 
+### Despliegue
+
+El cambio de labels requiere **redeploy de la aplicación** (no basta recargar el YAML dinámico). Hacerlo en ventana:
+
+1. Confirmar respaldo reciente de la CA (`systemctl list-timers gamea-pki-backup.timer`, `/var/backups/gamea-pki`).
+2. Merge controlado a `main` y deploy de `gamea-step-ca` en Coolify.
+3. Verificar que la CA siga `healthy`; si Coolify recrea el stack completo, la CA se reinicia y vuelve sola.
+4. Validar HTTPS (paso 6) y, solo entonces, instalar el YAML sin el router antiguo:
+
+```bash
+cd /root/gamea-pki
+git pull --ff-only
+sudo install -m 644 config/traefik-custom-certificates.yaml \
+  /data/coolify/proxy/dynamic/custom-certificates.yaml
+```
+
+El router `portal-https` antiguo queda eliminado; el router `portal-https-docker` sigue. Traefik vigila el directorio y recarga sin reiniciar.
+
 ## 5. Dominio en Coolify (HTTP para bootstrap)
 
-En esta etapa **no** se cambia el dominio de Coolify a HTTPS: el portal necesita `http://ssl.ca.elalto.gob.bo/roots.pem` para el bootstrap con verificación de huella. El router HTTPS lo define `custom-certificates.yaml` (paso 4), no Coolify.
+En esta etapa **no** se cambia el dominio de Coolify a HTTPS: el portal necesita `http://ssl.ca.elalto.gob.bo/roots.pem` para el bootstrap con verificación de huella. El router HTTPS lo define el label Docker `portal-https-docker` (paso 4); `custom-certificates.yaml` solo carga el certificado.
 
 - Mantener `http://ssl.ca.elalto.gob.bo` y `http://panelssl.172.16.100.120.sslip.io` como están.
-- No hace falta tocar el Certificate Resolver: el router manual no usa resolver ACME.
-- El router HTTPS `portal-https` atiende `https://ssl.ca.elalto.gob.bo` y apunta a `gamea-pki-portal:80`.
+- No hace falta tocar el Certificate Resolver: el router HTTPS no usa resolver ACME.
+- El router `portal-https-docker` atiende `https://ssl.ca.elalto.gob.bo` y usa la IP del contenedor del portal.
 
 Cuando todos los clientes tengan la raíz instalada, se puede migrar el dominio a HTTPS en Coolify (con resolver None y Redirect HTTP to HTTPS OFF) y retirar el router manual.
 
@@ -129,6 +141,16 @@ curl -sS https://ssl.ca.elalto.gob.bo/health
 # Bootstrap HTTP sin redirect (debe seguir respondiendo 200)
 curl -sS -I http://ssl.ca.elalto.gob.bo/
 ```
+
+Si no hay raíz instalada, usar `-k` solo para diagnóstico:
+
+```bash
+curl -k -s -o /dev/null -w '%{http_code}\n' https://ssl.ca.elalto.gob.bo/
+curl -k -s -o /dev/null -w '%{http_code}\n' https://ssl.ca.elalto.gob.bo/roots.pem
+curl -k -s -o /dev/null -w '%{http_code}\n' https://ssl.ca.elalto.gob.bo:9000/health
+```
+
+Esperado: `200` en los tres. Un `503` con la página **"Site not available"** de Coolify significa que Traefik presentó el certificado pero el servicio del router no tiene backend; revisar que el label `portal-https-docker` esté aplicado y que el portal esté healthy.
 
 Si el HTTP devuelve 301/308, el redirect quedó activo: desactivarlo para no romper `/roots.pem`.
 
@@ -199,10 +221,10 @@ sudo touch /data/coolify/proxy/dynamic/custom-certificates.yaml
 
 ## 8. Reversión
 
-1. Retirar el bloque `http` de `custom-certificates.yaml` (o el archivo completo). El router HTTP de Coolify sigue sirviendo el portal.
-2. No hace falta redeploy: Traefik recarga la configuración dinámica.
+1. Revertir el commit de labels en `docker-compose.yml` y redesplegar la app; el portal sigue por HTTP.
+2. El archivo `/data/coolify/proxy/dynamic/custom-certificates.yaml` puede quedarse solo con el certificado; no afecta al HTTP.
 3. Si se migró el dominio a HTTPS en Coolify, volverlo a `http://ssl.ca.elalto.gob.bo`.
-4. Eliminar los archivos de `/data/coolify/proxy/certs/` y `/root/gamea-pki/tls/`.
+4. Si se elimina el certificado, retirar los archivos de `/data/coolify/proxy/certs/` y `/root/gamea-pki/tls/`.
 
 El portal queda operativo por HTTP como antes.
 
