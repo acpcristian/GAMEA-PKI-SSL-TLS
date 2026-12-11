@@ -317,6 +317,7 @@ MFA no aplica al API máquina-máquina. Los controles son otros:
 ## 12. Criterios para abrir el gate P0
 
 - [x] HTTPS del portal validado (`/`, `/roots.pem`, `/health` en 200; `/1.0/` en 404).
+- [x] Ventana P0 preparada: `scripts/preflight-ventana-p0.sh` y `scripts/ventana-p0.sh` con respaldo y rollback; **pendiente de ejecutar en el host**.
 - [ ] Firewall aplicado con puertos administrativos restringidos y `DROP` por defecto.
 - [ ] `CA_CIDRS` reducido con inventario y logging de `9000`.
 - [ ] Authelia desplegado y forward-auth probado en `/admin`.
