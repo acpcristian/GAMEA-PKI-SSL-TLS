@@ -15,7 +15,7 @@ UFW está inactivo y, aunque se activara, Docker publica `80/443/9000` sin pasar
 
 ### Estrategia en dos etapas
 
-1. **Cerrar Internet sin romper clientes internos:** permitir `172.16.0.0/16` y `10.0.0.0/8` a `80/443/9000`. El portal y la CA siguen disponibles en la red interna, pero se descarta cualquier origen público.
+1. **Cerrar Internet sin romper clientes internos:** permitir `172.16.0.0/16` y `10.0.0.0/8` a `80/443/9000`; los puertos administrativos (`8000/8080/6001/6002`) solo desde la estación de administración; el resto del TCP nuevo entrante por WAN se descarta.
 2. **Endurecer el API de la CA:** reducir `CA_CIDRS` a `172.16.100.64/26`, `172.16.0.41` y las subredes concretas de clientes que solicitan certificados.
 
 ### Etapa 1: cerrar Internet sin romper clientes internos
@@ -29,10 +29,42 @@ sudo ./linux/firewall-docker-user.sh
 # Aplicar etapa 1 (cerrar Internet, permitir red interna)
 sudo PORTAL_CIDRS="172.16.0.0/16 10.0.0.0/8" \
      CA_CIDRS="172.16.0.0/16 10.0.0.0/8" \
+     ADMIN_CIDRS="172.16.230.5/32" \
      ./linux/firewall-docker-user.sh --apply
 
 # Ver estado
 sudo ./linux/firewall-docker-user.sh --status
+```
+
+### Puertos administrativos y cierre por defecto
+
+`ADMIN_PORTS=8000,8080,6001,6002` (Coolify UI, dashboard de Traefik, terminal/realtime) solo se permiten desde `ADMIN_CIDRS`. Por defecto `ADMIN_CIDRS=172.16.230.5/32`; agregar un `/32` por cada estación de administración adicional antes de aplicar.
+
+Después de las reglas de portal, CA y administración, la cadena aplica:
+
+```text
+-A GAMEA-PKI -i ens160 -p tcp -m conntrack --ctstate NEW -j DROP
+```
+
+Ese **DROP por defecto** cierra cualquier otro TCP nuevo que entre por WAN hacia un puerto publicado por Docker. No toca SSH (es tráfico del host, cadena `INPUT`) ni la salida de los contenedores (`-o`, no `-i`).
+
+Antes de aplicar, verificar:
+
+1. La IP de la estación de administración (`ipconfig` en Windows) coincide con `ADMIN_CIDRS`.
+2. Se conserva una sesión SSH abierta como rescate; el cambio no afecta SSH.
+3. Si Coolify despliega por webhook externo de GitHub hacia `8000`, ese webhook quedará bloqueado: desplegar manualmente desde la UI o crear un runner interno. Es el comportamiento buscado al cerrar Internet.
+
+Validación:
+
+```bash
+# Desde la estación de administración: la UI debe cargar
+curl -k -I http://172.16.100.120:8000
+
+# Desde otra red interna no autorizada: debe fallar por timeout
+curl -m 5 -I http://172.16.100.120:8000
+
+# La cadena debe mostrar el DROP final
+sudo iptables -S GAMEA-PKI
 ```
 
 ### Etapa 2a: instrumentar `9000` sin bloquear
@@ -105,7 +137,8 @@ sudo CA_CIDRS="172.16.0.0/16 10.0.0.0/8" ./linux/firewall-docker-user.sh --apply
 ```
 
 - `WAN_IF` se autodetecta desde el default route (`ens160`); se puede forzar con `WAN_IF=ens160`.
-- `PORTAL_PORTS=80,443`; `CA_PORTS=9000`.
+- `PORTAL_PORTS=80,443`; `CA_PORTS=9000`; `ADMIN_PORTS=8000,8080,6001,6002`.
+- `ADMIN_CIDRS` debe contener la IP de la estación de administración; si se deja vacío o incorrecto, la UI de Coolify queda bloqueada (SSH sigue disponible).
 - Persistencia: `linux/systemd/gamea-pki-firewall.service`. Al aplicar la etapa 2, actualizar `CA_CIDRS` en la unidad y reiniciar el servicio; si no, un reinicio vuelve a la etapa 1.
 - **SSH (22) no se toca**: si una red autorizada queda mal configurada, se puede entrar por SSH y revertir.
 - **IPv6:** el script es IPv4. Verificar `ip -6 addr show scope global`; si hay IPv6 global, replicar las reglas en `ip6tables`.

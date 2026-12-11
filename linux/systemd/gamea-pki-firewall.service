@@ -15,6 +15,10 @@ Environment="CA_PORTS=9000"
 # scripts/auditoria-9000.sh (ver docs/10-seguridad.md).
 Environment="CA_CIDRS=172.16.0.0/16 10.0.0.0/8"
 Environment="LOG_CA=1"
+# Puertos administrativos: solo la estación de administración. Agregar /32
+# adicionales si hay más administradores (ver docs/10-seguridad.md).
+Environment="ADMIN_PORTS=8000,8080,6001,6002"
+Environment="ADMIN_CIDRS=172.16.230.5/32"
 ExecStart=/root/gamea-pki/linux/firewall-docker-user.sh --apply
 RemainAfterExit=yes
 

@@ -17,6 +17,8 @@
 #   PORTAL_CIDRS  redes autorizadas al portal
 #   CA_PORTS      puertos del API de la CA (9000)
 #   CA_CIDRS      redes autorizadas al API de la CA
+#   ADMIN_PORTS   puertos administrativos (Coolify, dashboard, terminal)
+#   ADMIN_CIDRS   redes autorizadas a los puertos administrativos
 #   LOG_CA        1 para registrar nuevos intentos a CA_PORTS (por defecto 1)
 set -euo pipefail
 
@@ -25,9 +27,10 @@ PORTAL_PORTS="${PORTAL_PORTS:-80,443}"
 PORTAL_CIDRS="${PORTAL_CIDRS:-172.16.0.0/16 10.0.0.0/8}"
 CA_PORTS="${CA_PORTS:-9000}"
 CA_CIDRS="${CA_CIDRS:-172.16.0.0/16 10.0.0.0/8}"
+ADMIN_PORTS="${ADMIN_PORTS:-8000,8080,6001,6002}"
+ADMIN_CIDRS="${ADMIN_CIDRS:-172.16.230.5/32}"
 LOG_CA="${LOG_CA:-1}"
 WAN_IF="${WAN_IF:-$(ip route show default 2>/dev/null | awk '/default/ {print $5; exit}')}"
-ALL_PORTS="${PORTAL_PORTS},${CA_PORTS}"
 MODE="dry-run"
 
 case "${1:-}" in
@@ -59,6 +62,7 @@ if [[ "${MODE}" == "status" ]]; then
   echo "WAN_IF=${WAN_IF}"
   echo "PORTAL_PORTS=${PORTAL_PORTS}  PORTAL_CIDRS=${PORTAL_CIDRS}"
   echo "CA_PORTS=${CA_PORTS}  CA_CIDRS=${CA_CIDRS}  LOG_CA=${LOG_CA}"
+  echo "ADMIN_PORTS=${ADMIN_PORTS}  ADMIN_CIDRS=${ADMIN_CIDRS}"
   echo "== Cadena ${CHAIN} =="
   iptables -S "${CHAIN}" 2>/dev/null || echo "(no existe)"
   echo "== DOCKER-USER =="
@@ -99,15 +103,23 @@ for cidr in ${CA_CIDRS}; do
     -m multiport --dports "${CA_PORTS}" -j RETURN
 done
 
-run iptables -A "${CHAIN}" -i "${WAN_IF}" -p tcp \
-  -m multiport --dports "${ALL_PORTS}" -j DROP
+# Puertos administrativos: solo desde las redes de administración.
+for cidr in ${ADMIN_CIDRS}; do
+  run iptables -A "${CHAIN}" -i "${WAN_IF}" -s "${cidr}" -p tcp \
+    -m multiport --dports "${ADMIN_PORTS}" -j RETURN
+done
+
+# Cierre por defecto: cualquier otro TCP nuevo que entre por WAN hacia un
+# puerto publicado por Docker queda bloqueado. No afecta SSH (cadena INPUT)
+# ni el tráfico de salida de los contenedores (-o, no -i).
+run iptables -A "${CHAIN}" -i "${WAN_IF}" -p tcp -m conntrack --ctstate NEW -j DROP
 run iptables -A "${CHAIN}" -j RETURN
 
 if [[ "${MODE}" == "apply" ]]; then
   if ! iptables -C DOCKER-USER -j "${CHAIN}" 2>/dev/null; then
     iptables -I DOCKER-USER 1 -j "${CHAIN}"
   fi
-  echo "Aplicado en ${WAN_IF}: portal ${PORTAL_PORTS} -> ${PORTAL_CIDRS}; CA ${CA_PORTS} -> ${CA_CIDRS}"
+  echo "Aplicado en ${WAN_IF}: portal ${PORTAL_PORTS} -> ${PORTAL_CIDRS}; CA ${CA_PORTS} -> ${CA_CIDRS}; admin ${ADMIN_PORTS} -> ${ADMIN_CIDRS}; resto TCP nuevo DROP"
 else
   echo "[dry-run] iptables -I DOCKER-USER 1 -j ${CHAIN}  # solo si no existe"
   echo "Dry-run completado. Use --apply para aplicar."
