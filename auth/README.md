@@ -1,0 +1,187 @@
+# Authelia para rutas administrativas (scaffold)
+
+> **Estado: no desplegado.** Este directorio prepara la autenticación con MFA para una futura ruta `/admin`; no publica funciones administrativas, no modifica la CA y no se aplica solo. Empezar a Authelia con el override de Traefik es un cambio **clase C**: requiere ventana, respaldo y autorización expresa.
+
+Diseño y criterios: [`docs/16-auth-mfa.md`](../docs/16-auth-mfa.md).
+
+## 1. Alcance
+
+- Authelia separado del compose de la CA, sin puertos publicados; solo Traefik lo alcanza por la red `coolify`.
+- ForwardAuth **solo** para `/admin`. El portal público (`/`, `/roots.pem`, `/health`) y el API `:9000` no pasan por Authelia.
+- Identidad local en archivo + TOTP/WebAuthn. LDAP/AD queda para una segunda etapa, cuando exista decisión y cuenta de servicio.
+- Sin SMTP: notificaciones a archivo y reset presencial. No se promete auto-reset por correo.
+- El scaffold **no incluye la app administrativa** ni RBAC de aplicación; solo el gate de autenticación.
+
+## 2. Archivos
+
+| Archivo | Uso |
+|---|---|
+| `configuration.yml.template` | Configuración de Authelia sin secretos. Copiar a `configuration.yml` (ignorado). |
+| `users.yml.example` | Usuarios de ejemplo. Copiar a `users.yml` (ignorado) y reemplazar el hash. |
+| `.env.example` | Imagen fijada y rutas de secretos. Copiar a `.env` (ignorado). |
+| `scripts/generar-secretos.sh` | Genera `jwt_secret`, `session_secret` y `storage_encryption_key` en `secrets/`. |
+| `docker-compose.authelia.yml` | Servicio aislado, sin router y sin puertos publicados. |
+| `docker-compose.authelia.traefik.yml` | Override que activa únicamente `/auth`; usar solo en ventana. |
+| `traefik/dynamic-authelia.example.yml` | Middleware ForwardAuth `authelia@file`. |
+| `traefik/routers-labels.example.yml` | Routers y prioridades de referencia (portal, `/auth`, `/admin`). |
+
+Los archivos `configuration.yml`, `users.yml`, `.env`, `secrets/` y `data/` están en `.gitignore`. No commitear secretos, hashes reales ni la base SQLite.
+
+## 3. Prerrequisitos y decisiones
+
+Antes de una ventana de despliegue:
+
+- NTP sincronizado en el servidor (TOTP depende de la hora).
+- Decidir identidad: local (este scaffold) o LDAP/AD (requiere dominio, base DN, filtro, cuenta de servicio y TLS).
+- Decidir SMTP; sin él, reset y notificaciones son manuales.
+- Lista nominal de administradores y grupos (`pki-admins`, `pki-auditores`, etc.); el RBAC real lo aplica la app administrativa.
+- Respaldo verificado de `/data/coolify/proxy/dynamic/`, del compose del portal y de la CA.
+- Imagen de Authelia fijada por tag exacto o digest; no usar `latest`.
+- Rollback probado: retirar el router/middleware de `/admin` o detener Authelia no debe afectar `/`, `/roots.pem`, `/health` ni `:9000`.
+
+## 4. Preparación local (sin activar Traefik)
+
+Ejecutar desde `auth/`:
+
+```bash
+cp .env.example .env
+cp configuration.yml.template configuration.yml
+cp users.yml.example users.yml
+bash scripts/generar-secretos.sh
+```
+
+Editar `.env` y fijar `AUTHELIA_IMAGE` con una versión verificada. No cambiar las rutas `/secrets/...` salvo que se ajuste también el compose.
+
+### 4.1 Generar los secretos en Windows
+
+Si no hay WSL/openssl, generar los tres archivos con aleatoriedad criptográfica y copiarlos luego al servidor con permisos `0600`:
+
+```powershell
+$dir = Join-Path (Get-Location) "secrets"
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+foreach ($name in @("jwt_secret","session_secret","storage_encryption_key")) {
+  $path = Join-Path $dir $name
+  if (Test-Path $path) { Write-Host "Ya existe: $path"; continue }
+  $bytes = New-Object byte[] 48
+  $rng.GetBytes($bytes)
+  [Convert]::ToBase64String($bytes) | Set-Content -NoNewline -Path $path
+}
+$rng.Dispose()
+```
+
+En Linux, verificar `chmod 600 secrets/*` y propietario root o la cuenta que ejecuta Docker. No imprimir valores ni subirlos al repositorio.
+
+### 4.2 Hash de contraseña y usuarios
+
+Generar el hash con la misma imagen fijada (pide contraseña y confirmación):
+
+```bash
+docker compose -f docker-compose.authelia.yml run --rm -it gamea-authelia \
+  authelia crypto hash generate argon2
+```
+
+Reemplazar en `users.yml`:
+
+- `nombre.apellido` por el usuario nominal.
+- `<hash-argon2id-generado-localmente>` por el hash completo.
+- `displayname`, `email` y `groups` por los datos reales.
+
+No se declara TOTP en `users.yml`: el segundo factor se registra desde el portal de Authelia en el enrolamiento presencial. Authelia guarda el dispositivo en su base; los códigos de recuperación se entregan una vez y offline.
+
+### 4.3 Validar sintaxis sin desplegar
+
+```bash
+docker compose -f docker-compose.authelia.yml config
+docker compose -f docker-compose.authelia.yml \
+  -f docker-compose.authelia.traefik.yml config
+
+docker compose -f docker-compose.authelia.yml run --rm gamea-authelia \
+  authelia config validate --config /config/configuration.yml
+```
+
+El primer comando no crea contenedores. El `run` de validación tampoco publica puertos ni activa routers; solo ejecuta el CLI dentro de la imagen.
+
+## 5. Ventana de activación (requiere autorización)
+
+> Esta sección cambia producción. No ejecutarla sin plan, respaldo y aprobación.
+
+### 5.1 Respaldar configuración dinámica
+
+```bash
+sudo install -d -m 0750 /var/backups/gamea-pki
+sudo cp /data/coolify/proxy/dynamic/custom-certificates.yaml \
+  /var/backups/gamea-pki/custom-certificates-$(date +%F).yaml
+if [ -f /data/coolify/proxy/dynamic/authelia.yml ]; then
+  sudo cp /data/coolify/proxy/dynamic/authelia.yml \
+    /var/backups/gamea-pki/authelia-$(date +%F).yml
+fi
+```
+
+### 5.2 Instalar el middleware y activar `/auth`
+
+```bash
+# Desde auth/
+sudo install -m 0644 traefik/dynamic-authelia.example.yml \
+  /data/coolify/proxy/dynamic/authelia.yml
+
+docker compose -f docker-compose.authelia.yml \
+  -f docker-compose.authelia.traefik.yml up -d
+```
+
+El override solo agrega el router `/auth` (prioridad 400). No agrega `/admin` ni toca el router del portal (prioridad 200).
+
+### 5.3 Verificar
+
+```bash
+docker compose -f docker-compose.authelia.yml \
+  -f docker-compose.authelia.traefik.yml ps
+docker logs --tail=50 gamea-authelia
+
+curl -k -I https://ssl.ca.elalto.gob.bo/auth/
+curl -k -I https://ssl.ca.elalto.gob.bo/
+curl -k -I https://ssl.ca.elalto.gob.bo/roots.pem
+curl -k -I https://ssl.ca.elalto.gob.bo/health
+curl -k -I https://ssl.ca.elalto.gob.bo/1.0/health
+curl -k -I https://ssl.ca.elalto.gob.bo:9000/health
+```
+
+Esperado: `/auth/` responde el portal de login; `/`, `/roots.pem` y `/health` siguen en `200` sin login; `/1.0/health` sigue en `404`; `:9000/health` sigue en `200`. No probar `/admin` como si existiera: la app administrativa es una etapa posterior.
+
+## 6. Rollback
+
+```bash
+docker compose -f docker-compose.authelia.yml \
+  -f docker-compose.authelia.traefik.yml down
+sudo rm -f /data/coolify/proxy/dynamic/authelia.yml
+```
+
+- No usar `down -v`: conserva el volumen `authelia_data` y la base.
+- Al detener Authelia, el portal público y `:9000` no se tocan.
+- Si Traefik queda con un router residual, reiniciar el proxy solo en ventana y con respaldo.
+- Restaurar `/data/coolify/proxy/dynamic/` desde `/var/backups/gamea-pki/` si algo más cambió.
+- Verificar de nuevo `/`, `/roots.pem`, `/health`, `/1.0/health` y `:9000/health`.
+
+## 7. Seguridad y operación
+
+- **Sin puertos publicados:** no agregar `ports:`; Traefik llega por `coolify`.
+- **Secretos por archivo:** `AUTHELIA_*_FILE`; no usar `${...}` en el YAML. Sin `storage.encryption_key` no se puede descifrar la base.
+- **`users.yml` escribible:** Authelia puede reescribirlo en un reset de contraseña; respaldarlo y no versionarlo.
+- **`trustForwardHeader`:** solo si Traefik es el único borde. Si hay otro proxy, desactivarlo y configurar IPs de confianza.
+- **NTP:** una deriva invalida TOTP.
+- **Sin SMTP:** `notifier.filesystem`; revisar `/data/notifications.txt` y hacer reset presencial.
+- **Break-glass:** SSH/consola al servidor; retirar temporalmente el middleware del router admin o detener Authelia. El portal y `9000` no dependen de Authelia. Registrar el uso.
+- **Respaldo:** volumen `authelia_data`, `users.yml`, configuración y los tres secretos; probar restauración. Sin los secretos, la base no sirve.
+- **Actualizaciones:** imagen fijada; cambiar tag/digest en ventana, validar y tener rollback.
+- **RBAC:** Authelia autentica y aplica MFA; la autorización fina (lectura/emisión/revocación) y la auditoría de acciones son responsabilidad de la app administrativa.
+
+## 8. Pendientes antes de abrir el gate P0
+
+- [ ] Decidir LDAP/AD o mantener identidad local.
+- [ ] Confirmar SMTP o aceptar reset manual.
+- [ ] Implementar la app administrativa con RBAC, auditoría y token de CA server-side.
+- [ ] Probar forward-auth real en `/admin` (302/401, nunca 200 directo).
+- [ ] Enrolar cuentas nominales con TOTP/WebAuthn y entregar códigos offline.
+- [ ] Probar baja de usuario, expiración de sesión, fuerza bruta y break-glass.
+- [ ] Respaldar/restaurar Authelia y documentar el procedimiento.
+- [ ] Aprobación expresa para publicar la primera función administrativa.

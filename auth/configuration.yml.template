@@ -1,0 +1,73 @@
+# Authelia para GAMEA-PKI-SSL-TLS
+# Plantilla sin secretos. Copiar a configuration.yml (ignorado por Git).
+#
+# Los tres secretos obligatorios NO se escriben aquí. Se cargan por archivo
+# con las variables de entorno:
+#   AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE
+#   AUTHELIA_SESSION_SECRET_FILE
+#   AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE
+#
+# Authelia escucha bajo /auth para no requerir un host ni un SAN nuevos.
+# Validar con: authelia config validate --config /config/configuration.yml
+
+server:
+  address: 'tcp://:9091/auth'
+
+log:
+  level: 'info'
+
+theme: 'dark'
+
+authentication_backend:
+  file:
+    path: '/config/users.yml'
+    watch: true
+    password:
+      algorithm: 'argon2'
+      argon2:
+        variant: 'argon2id'
+
+access_control:
+  default_policy: 'deny'
+  rules:
+    - domain: 'ssl.ca.elalto.gob.bo'
+      resources:
+        - '^/admin(/.*)?$'
+      policy: 'two_factor'
+
+session:
+  name: 'gamea_session'
+  expiration: '1h'
+  inactivity: '15m'
+  same_site: 'lax'
+  cookies:
+    - domain: 'ssl.ca.elalto.gob.bo'
+      authelia_url: 'https://ssl.ca.elalto.gob.bo/auth'
+      default_redirection_url: 'https://ssl.ca.elalto.gob.bo/'
+
+storage:
+  local:
+    path: '/data/db.sqlite3'
+
+notifier:
+  filesystem:
+    filename: '/data/notifications.txt'
+
+regulation:
+  modes:
+    - 'ip'
+  max_retries: 5
+  find_time: '5m'
+  ban_time: '15m'
+
+totp:
+  issuer: 'GAMEA PKI'
+  algorithm: 'sha1'
+  digits: 6
+  period: 30
+  skew: 1
+
+webauthn:
+  display_name: 'GAMEA PKI'
+  attestation_conveyance_preference: 'indirect'
+  enable_passkey_login: false

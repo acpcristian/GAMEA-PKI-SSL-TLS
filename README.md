@@ -22,6 +22,7 @@ Infraestructura centralizada de gestión de certificados SSL/TLS para el **Gobie
 - `docs/14-analisis-brecha-prompt-vs-produccion.md`: Análisis de brecha, riesgos P0 y plan de implementación por olas.
 - `docs/15-https-portal.md`: HTTPS del portal, certificado interno, router Traefik y renovación automática.
 - `docs/16-auth-mfa.md`: Diseño de autenticación/MFA para funciones administrativas (Authelia + forward-auth).
+- `auth/`: Scaffold de Authelia para `/admin` (configuración, compose aislado, middleware, rutas de secretos y rollback). **No desplegado.**
 - `AGENTS.md`: Protocolo operativo, reglas de seguridad y formato de respuesta para agentes.
 - `scripts/auditoria-readonly.sh`: Auditoría de solo lectura para la Fase 1 (no modifica el sistema).
 - `backups/`: Política de respaldos externos cifrados.

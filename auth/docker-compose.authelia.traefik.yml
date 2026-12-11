@@ -1,0 +1,32 @@
+# Override de exposición para Authelia.
+#
+# Solo usar en la ventana autorizada, después de:
+#   1. Validar configuration.yml y probar el login.
+#   2. Instalar /data/coolify/proxy/dynamic/authelia.yml.
+#   3. Respaldar /data/coolify/proxy/dynamic/ y el compose del portal.
+#
+# Comando:
+#   docker compose -f docker-compose.authelia.yml \
+#     -f docker-compose.authelia.traefik.yml up -d
+#
+# Esto activa únicamente el portal de login en /auth. NO publica /admin:
+# ese router pertenece a la futura app administrativa.
+
+services:
+  gamea-authelia:
+    networks:
+      - 'gamea-auth'
+      - 'coolify'
+    labels:
+      - 'traefik.enable=true'
+      - 'traefik.docker.network=coolify'
+      - 'traefik.http.routers.gamea-authelia.rule=Host(`ssl.ca.elalto.gob.bo`) && PathPrefix(`/auth`)'
+      - 'traefik.http.routers.gamea-authelia.entrypoints=https'
+      - 'traefik.http.routers.gamea-authelia.priority=400'
+      - 'traefik.http.routers.gamea-authelia.tls=true'
+      - 'traefik.http.routers.gamea-authelia.service=gamea-authelia'
+      - 'traefik.http.services.gamea-authelia.loadbalancer.server.port=9091'
+
+networks:
+  coolify:
+    external: true

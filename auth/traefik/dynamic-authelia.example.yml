@@ -1,0 +1,24 @@
+# Middleware ForwardAuth de Authelia.
+#
+# Instalar como /data/coolify/proxy/dynamic/authelia.yml SOLO en ventana:
+#   sudo install -m 0644 dynamic-authelia.example.yml \
+#     /data/coolify/proxy/dynamic/authelia.yml
+#
+# Traefik lo recarga solo. El router administrativo lo referencia como
+# `authelia@file`; el portal público NO lo usa.
+#
+# `trustForwardHeader: true` solo es seguro si Traefik es el único borde y
+# elimina cabeceras externas. Si hay otro proxy delante, desactivarlo y
+# configurar IPs de confianza en Traefik.
+
+http:
+  middlewares:
+    authelia:
+      forwardAuth:
+        address: 'http://gamea-authelia:9091/auth/api/authz/forward-auth'
+        trustForwardHeader: true
+        authResponseHeaders:
+          - 'Remote-User'
+          - 'Remote-Groups'
+          - 'Remote-Name'
+          - 'Remote-Email'

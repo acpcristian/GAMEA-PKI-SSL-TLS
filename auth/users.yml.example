@@ -1,0 +1,17 @@
+# Copiar a users.yml (ignorado por Git) y reemplazar el hash.
+#
+# Generar el hash (pide contraseña y confirmación, no la muestra):
+#   docker run --rm -it authelia/authelia:<VERSION_FIJADA> \
+#     authelia crypto hash generate argon2
+#
+# No guardar contraseñas en texto plano ni el archivo users.yml real en Git.
+# El segundo factor (TOTP/WebAuthn) se registra desde el portal de Authelia
+# durante el enrolamiento presencial; no se declara en este archivo.
+
+users:
+  nombre.apellido:
+    displayname: 'Nombre Apellido'
+    password: '<hash-argon2id-generado-localmente>'
+    email: 'nombre.apellido@elalto.gob.bo'
+    groups:
+      - 'pki-admins'

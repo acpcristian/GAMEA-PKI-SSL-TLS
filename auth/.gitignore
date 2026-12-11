@@ -1,0 +1,6 @@
+# Configuración efectiva y secretos locales de Authelia.
+.env
+configuration.yml
+users.yml
+secrets/
+data/

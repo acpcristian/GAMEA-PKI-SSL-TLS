@@ -1,0 +1,35 @@
+# Routers de referencia y prioridades. No copiar todo a un solo compose:
+# - El router del portal ya existe en docker-compose.yml (portal-https-docker).
+# - El router de Authelia ya está en docker-compose.authelia.yml.
+# - El router administrativo se agrega a la futura app admin, no al portal.
+#
+# Prioridad: Authelia 400 > Admin 300 > Portal 200.
+# El portal no lleva middleware; /roots.pem, /health y el puerto 9000 no pasan
+# por Authelia.
+
+# --- Portal público (referencia: ya está en docker-compose.yml) ---
+- "traefik.http.routers.portal-https-docker.rule=Host(`ssl.ca.elalto.gob.bo`)"
+- "traefik.http.routers.portal-https-docker.entrypoints=https"
+- "traefik.http.routers.portal-https-docker.priority=200"
+- "traefik.http.routers.portal-https-docker.tls=true"
+- "traefik.http.routers.portal-https-docker.service=portal-https-docker"
+- "traefik.http.services.portal-https-docker.loadbalancer.server.port=80"
+
+# --- Authelia /auth (referencia: ya está en docker-compose.authelia.yml) ---
+- "traefik.http.routers.gamea-authelia.rule=Host(`ssl.ca.elalto.gob.bo`) && PathPrefix(`/auth`)"
+- "traefik.http.routers.gamea-authelia.entrypoints=https"
+- "traefik.http.routers.gamea-authelia.priority=400"
+- "traefik.http.routers.gamea-authelia.tls=true"
+- "traefik.http.routers.gamea-authelia.service=gamea-authelia"
+- "traefik.http.services.gamea-authelia.loadbalancer.server.port=9091"
+
+# --- Admin futuro: reemplazar puerto y servicio por los de la app real ---
+# No publicar /admin hasta que la app exista, tenga RBAC/auditoría y el
+# forward-auth esté probado. El middleware viene de authelia@file.
+- "traefik.http.routers.admin-https.rule=Host(`ssl.ca.elalto.gob.bo`) && PathPrefix(`/admin`)"
+- "traefik.http.routers.admin-https.entrypoints=https"
+- "traefik.http.routers.admin-https.priority=300"
+- "traefik.http.routers.admin-https.tls=true"
+- "traefik.http.routers.admin-https.middlewares=authelia@file"
+- "traefik.http.routers.admin-https.service=admin-https"
+- "traefik.http.services.admin-https.loadbalancer.server.port=8080"

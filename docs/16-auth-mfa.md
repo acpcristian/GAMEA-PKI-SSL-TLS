@@ -104,19 +104,19 @@ Reglas:
 
 - NTP sincronizado (TOTP depende de la hora).
 - Respaldo verificado de la CA y de la configuración de Traefik.
-- Secretos generados y guardados en Coolify: `AUTHELIA_JWT_SECRET`, `AUTHELIA_SESSION_SECRET`, `AUTHELIA_STORAGE_ENCRYPTION_KEY`.
+- Secretos generados y guardados fuera de Git, referenciados por archivo con `AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE`, `AUTHELIA_SESSION_SECRET_FILE` y `AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE`. No usar `${...}` en el YAML: Authelia no interpola variables de shell.
 - Ventana y rollback probado: retirar el middleware del router admin no debe afectar al portal ni a `9000`.
 
 ### Etapa 1 — Authelia aislado
 
 - Nueva aplicación en Coolify, imagen fijada por digest, sin `ports:` publicados.
-- Volumen para `/config` (usuarios, SQLite, notificaciones) con permisos restrictivos.
+- Volumen `/data` para SQLite y notificaciones; `/config` para usuarios y configuración, con permisos restrictivos.
 - `access_control` con `default_policy: deny` y una única regla de prueba para `/admin`.
 - Healthcheck interno y logs a journald/Coolify.
 
 ### Etapa 2 — ForwardAuth en Traefik
 
-- Middleware `authelia` con `address: http://<authelia>:9091/api/authz/forward-auth`.
+- Middleware `authelia` con `address: http://<authelia>:9091/auth/api/authz/forward-auth` (Authelia escucha bajo `/auth`).
 - Router administrativo de mayor prioridad que el público, solo para `PathPrefix('/admin')`.
 - El router público del portal **no** lleva el middleware.
 - Validar que un `GET /` sigue en 200 y que `GET /admin/` redirige al login.
@@ -143,54 +143,86 @@ Reglas:
 
 ## 7. Configuración de ejemplo (sin secretos)
 
-> Ejemplo orientativo; validar sintaxis contra la versión fijada de Authelia antes de usarlo. No commitear secretos ni hashes reales.
+> Ejemplo orientativo; validar sintaxis contra la versión fijada de Authelia antes de usarlo. El scaffold completo está en `auth/` (sin secretos ni despliegue). No commitear secretos, `users.yml` real ni hashes reales.
 
-`configuration.yml` (fragmento):
+### 7.1 Secretos
+
+Los tres valores obligatorios se cargan por archivo; el YAML no los contiene:
+
+| Clave | Variable `_FILE` | Archivo en el scaffold |
+|---|---|---|
+| `identity_validation.reset_password.jwt_secret` | `AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE` | `/secrets/jwt_secret` |
+| `session.secret` | `AUTHELIA_SESSION_SECRET_FILE` | `/secrets/session_secret` |
+| `storage.encryption_key` | `AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE` | `/secrets/storage_encryption_key` |
+
+Generar cada uno con al menos 64 caracteres aleatorios (`openssl rand -base64 48`), permisos `0600` y respaldo custodiado. Sin `storage.encryption_key` no se puede descifrar la base de Authelia.
+
+`configuration.yml` (fragmento; Authelia escucha bajo `/auth` para no exigir un host nuevo):
 
 ```yaml
 server:
-  address: 'tcp://:9091'
+  address: 'tcp://:9091/auth'
 
 log:
   level: info
 
 theme: dark
 
-identity_validation:
-  reset_password:
-    jwt_secret: '${AUTHELIA_JWT_SECRET}'
+# No declarar aquí jwt_secret, session.secret ni storage.encryption_key:
+# se inyectan por archivo con las variables _FILE del entorno.
 
 authentication_backend:
   file:
     path: /config/users.yml
     password:
-      algorithm: argon2id
+      algorithm: 'argon2'
+      argon2:
+        variant: 'argon2id'
 
 access_control:
   default_policy: deny
   rules:
     - domain: 'ssl.ca.elalto.gob.bo'
       resources:
-        - '^/admin/.*$'
+        - '^/admin(/.*)?$'
       policy: two_factor
 
 session:
   name: 'gamea_session'
   expiration: '1h'
   inactivity: '15m'
+  same_site: 'lax'
   cookies:
     - domain: 'ssl.ca.elalto.gob.bo'
       authelia_url: 'https://ssl.ca.elalto.gob.bo/auth'
       default_redirection_url: 'https://ssl.ca.elalto.gob.bo/'
 
 storage:
-  encryption_key: '${AUTHELIA_STORAGE_ENCRYPTION_KEY}'
   local:
-    path: '/config/db.sqlite3'
+    path: '/data/db.sqlite3'
 
 notifier:
   filesystem:
-    filename: '/config/notifications.txt'
+    filename: '/data/notifications.txt'
+
+regulation:
+  modes:
+    - 'ip'
+  max_retries: 5
+  find_time: '5m'
+  ban_time: '15m'
+
+totp:
+  issuer: 'GAMEA PKI'
+  algorithm: 'sha1'
+  digits: 6
+  period: 30
+  skew: 1
+
+webauthn:
+  display_name: 'GAMEA PKI'
+  attestation_conveyance_preference: 'indirect'
+  enable_passkey_login: false
 ```
 
 `users.yml` (fragmento; los valores reales se generan y custodian fuera de Git):
@@ -199,21 +231,41 @@ notifier:
 users:
   nombre.apellido:
     displayname: 'Nombre Apellido'
-    password: '<hash-argon2id>'
+    password: '<hash-argon2id-generado-localmente>'
     email: 'nombre.apellido@elalto.gob.bo'
     groups:
       - 'pki-admins'
 ```
 
-Middleware de Traefik (labels de ejemplo):
+### 7.2 Routers y middleware
+
+El scaffold usa el proveedor de archivos para el middleware y el proveedor Docker para los routers (misma lógica que el portal, que ya funciona con la IP del contenedor):
+
+| Router | Regla | Prioridad | Middleware |
+|---|---|---:|---|
+| Authelia | `Host(...) && PathPrefix('/auth')` | 400 | Ninguno; es el portal de login |
+| Admin (futuro) | `Host(...) && PathPrefix('/admin')` | 300 | `authelia@file` |
+| Portal | `Host(...)` | 200 | Ninguno |
+
+Middleware dinámico (`/data/coolify/proxy/dynamic/authelia.yml`):
 
 ```yaml
-- "traefik.http.middlewares.authelia.forwardauth.address=http://authelia:9091/api/authz/forward-auth"
-- "traefik.http.middlewares.authelia.forwardauth.trustForwardHeader=true"
-- "traefik.http.middlewares.authelia.forwardauth.authResponseHeaders=Remote-User,Remote-Groups,Remote-Name,Remote-Email"
+http:
+  middlewares:
+    authelia:
+      forwardAuth:
+        address: 'http://gamea-authelia:9091/auth/api/authz/forward-auth'
+        trustForwardHeader: true
+        authResponseHeaders:
+          - 'Remote-User'
+          - 'Remote-Groups'
+          - 'Remote-Name'
+          - 'Remote-Email'
 ```
 
-El router administrativo debe ser **distinto** del router público y tener mayor prioridad; el público no debe incluir `authelia`.
+`trustForwardHeader: true` solo es seguro si Traefik es el único borde y elimina cabeceras externas; si hay otro proxy delante, desactivarlo y configurar IPs de confianza.
+
+El router administrativo debe ser **distinto** del público y tener mayor prioridad; el público no debe incluir `authelia`. El detalle ejecutable está en `auth/README.md`; no se publica ninguna función administrativa con este scaffold.
 
 ## 8. CA, provisioners y MFA
 
@@ -275,8 +327,9 @@ MFA no aplica al API máquina-máquina. Los controles son otros:
 
 ## 13. Referencias
 
-- Authelia: configuración, `access_control`, `session`, `storage`, `notifier`, forward-auth.
+- Authelia: configuración, `access_control`, `session`, `storage`, `notifier`, forward-auth y método de secretos por archivo (`_FILE`).
 - Traefik: ForwardAuth middleware y routers por prioridad.
 - Smallstep: provisioners, políticas y claims de `step-ca`.
 - `docs/10-seguridad.md`: firewall, auditoría de `9000`, etapas.
 - `docs/15-https-portal.md`: HTTPS, certificado interno, renovación y rollback.
+- `auth/README.md`: scaffold de Authelia, secretos por archivo, routers y rollback; no se despliega solo.
