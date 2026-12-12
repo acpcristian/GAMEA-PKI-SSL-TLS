@@ -118,7 +118,7 @@ grep -q "default_policy: 'deny'" "${AUTH_DIR}/configuration.yml" \
 if grep -q '<hash-argon2id-generado-localmente>' "${AUTH_DIR}/users.yml"; then
   die "users.yml todavía contiene el hash placeholder; generar el hash Argon2id."
 fi
-grep -q "\$argon2id\$" "${AUTH_DIR}/users.yml" \
+grep -qF '$argon2id$' "${AUTH_DIR}/users.yml" \
   || die "users.yml no contiene un hash Argon2id."
 if grep -q 'nombre.apellido' "${AUTH_DIR}/users.yml"; then
   warn "users.yml todavía menciona el usuario de ejemplo 'nombre.apellido'."
