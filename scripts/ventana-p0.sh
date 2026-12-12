@@ -322,7 +322,7 @@ check_served_cert
 rules="$(iptables -S GAMEA-PKI 2>/dev/null || true)"
 wan_if="$(ip route show default 2>/dev/null | awk '/default/ {print $5; exit}')"
 wan_if="${wan_if:-ens160}"
-grep -Eq -- "-i ${wan_if} .*--ctstate NEW .* -j DROP" <<<"${rules}" \
+grep -Eq -- "-i ${wan_if} .*--ctstate NEW -j DROP" <<<"${rules}" \
   || die "Falta el DROP por defecto para TCP nuevo en ${wan_if}."
 grep -Fq -- '--dports 8000,8080,6001,6002' <<<"${rules}" \
   || die "Falta la regla ADMIN_PORTS en GAMEA-PKI."
