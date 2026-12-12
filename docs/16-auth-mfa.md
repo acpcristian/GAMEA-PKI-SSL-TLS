@@ -286,7 +286,7 @@ MFA no aplica al API máquina-máquina. Los controles son otros:
 | Prueba | Esperado |
 |---|---|
 | `curl -k -I https://ssl.ca.elalto.gob.bo/` | `200` sin login |
-| `curl -k -I https://ssl.ca.elalto.gob.bo/auth/` | Authelia `200`/`302`; cuerpo distinto al index del portal |
+| `curl -k -sS -o /dev/null -w '%{http_code}' https://ssl.ca.elalto.gob.bo/auth/` | Authelia `200`/`302`; cuerpo distinto al index del portal |
 | `curl -k -I https://ssl.ca.elalto.gob.bo/roots.pem` | `200` sin login |
 | `curl -k -I https://ssl.ca.elalto.gob.bo/admin/` | Con router admin: `302`/`401` hacia Authelia, nunca `200` directo. Sin app: index del portal o `404` |
 | Login sin segundo factor | Rechazado |

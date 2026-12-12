@@ -171,7 +171,7 @@ docker compose -f docker-compose.authelia.yml \
   -f docker-compose.authelia.traefik.yml ps
 docker logs --tail=50 gamea-authelia
 
-curl -k -I https://ssl.ca.elalto.gob.bo/auth/
+curl -k -sS -o /dev/null -w '%{http_code}\n' https://ssl.ca.elalto.gob.bo/auth/
 curl -k -I https://ssl.ca.elalto.gob.bo/
 curl -k -I https://ssl.ca.elalto.gob.bo/roots.pem
 curl -k -I https://ssl.ca.elalto.gob.bo/health
