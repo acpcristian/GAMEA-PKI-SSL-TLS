@@ -36,6 +36,8 @@ certutil -store Root | findstr /i GAMEA
 
 ## 4. Validar HTTPS con Schannel
 
+Verificado 2026-12-12: el certificado del portal **no publica** `CRL Distribution Points` ni `Authority Information Access` (OCSP). Por eso Schannel devuelve `CRYPT_E_NO_REVOCATION_CHECK`.
+
 Un certificado interno sin CRL/OCSP accesible puede fallar en `curl.exe` con:
 
 ```text
