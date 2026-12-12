@@ -179,6 +179,8 @@ Auditoría del 2026-12-12:
 - `LOG_ADMIN=1` registra intentos con prefijo `GAMEA-PKI6-ADMIN`.
 - `ADMIN_CIDRS6` vacío: no hay estación administrativa IPv6 definida.
 
+El DNAT IPv6 de Docker excluye `! -s fe80::/10`: los clientes del mismo L2 con origen link-local **no** pasan por `DOCKER-USER`, sino por `docker-proxy` (`INPUT`). Por eso `GAMEA-PKI6-IN` es el control efectivo para ese caso; `GAMEA-PKI6` cubre el resto.
+
 ```bash
 cd /root/gamea-pki
 sudo ./linux/firewall-ipv6.sh --status   # estado actual
@@ -194,7 +196,9 @@ sudo bash ./scripts/ventana-ipv6.sh --apply
 
 Rollback: `sudo bash /var/backups/gamea-pki/ventana-ipv6-<fecha>/rollback.sh`.
 
-Pendiente estructural (ventana aparte, con reinicio de contenedores): quitar `EnableIPv6` de la red `coolify` y recrearla. Los listeners `[::]` de `docker-proxy` se mantienen aunque el backend no tenga IPv6; el filtro de esta sección es el control efectivo mientras tanto. No aplicar `disable_ipv6=1` en `ens160` sin revisar antes si algo depende de la link-local.
+> El rollback **no** es parte de la validación: elimina las cadenas IPv6 y reabre el bypass. Ejecutarlo solo para revertir de verdad. La ruta exacta la imprime la ventana al final.
+
+Pendiente estructural (ventana aparte, con reinicio de contenedores): quitar `EnableIPv6` de la red `coolify` y recrearla. Los listeners `[::]` de `docker-proxy` se mantienen aunque el backend no tenga IPv6; el filtro de esta sección es el control efectivo mientras tanto. Recrear la red reinicia Traefik/Coolify y podría reactivarse si la red se vuelve a crear con `--ipv6`; la unidad `gamea-pki-firewall6.service` sigue siendo el control durable. No aplicar `disable_ipv6=1` en `ens160` sin revisar antes si algo depende de la link-local.
 
 ## Ventana P0 automatizada (firewall etapa 1 + timer TLS)
 

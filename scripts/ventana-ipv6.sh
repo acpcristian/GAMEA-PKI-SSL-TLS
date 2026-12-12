@@ -267,7 +267,8 @@ cat <<EOF
 
 == Ventana IPv6 completada ==
 Respaldo y rollback: ${WORK_DIR}
-Rollback: sudo bash ${WORK_DIR}/rollback.sh
+Rollback (NO ejecutar como prueba: elimina la proteccion IPv6 y reabre el bypass):
+  sudo bash ${WORK_DIR}/rollback.sh
 
 Validar desde OTRO equipo del mismo L2 (IPv6 link-local), si aplica:
   curl -g -6 -m 5 "http://[fe80::<servidor>%<iface>]:8000/"   # debe fallar
