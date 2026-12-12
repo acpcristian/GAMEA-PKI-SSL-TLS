@@ -75,7 +75,11 @@ else
 fi
 
 CA="$(docker ps --filter "name=${CA_FILTER}" --format '{{.Names}}' | head -n1)"
-[[ -n "${CA}" ]] || die "no se encontró un contenedor activo que coincida con ${CA_FILTER}"
+if [[ -z "${CA}" ]]; then
+  # Coolify puede renombrar el contenedor; el CA es el que publica 9000.
+  CA="$(docker ps --filter 'publish=9000' --format '{{.Names}}' | head -n1)"
+fi
+[[ -n "${CA}" ]] || die "no se encontró un contenedor activo que coincida con ${CA_FILTER} ni publique 9000"
 docker exec "${CA}" step ca health --ca-url "${CA_URL}" --root /home/step/certs/root_ca.crt >/dev/null 2>&1 \
   || die "la CA no responde al healthcheck"
 
