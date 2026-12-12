@@ -89,8 +89,12 @@ fi
 section "Repositorio"
 if [[ -d "${REPO_DIR}/.git" ]]; then
   ok "repositorio ${REPO_DIR}"
-  printf '  branch: %s\n' "$(git -C "${REPO_DIR}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
+  branch="$(git -C "${REPO_DIR}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
+  printf '  branch: %s\n' "${branch}"
   printf '  commit: %s\n' "$(git -C "${REPO_DIR}" rev-parse --short HEAD 2>/dev/null || echo '?')"
+  if [[ "${branch}" != "main" ]]; then
+    warn "rama ${branch}: la ventana exige main; cambiar antes de --apply"
+  fi
   if [[ -n "$(git -C "${REPO_DIR}" status --porcelain 2>/dev/null || true)" ]]; then
     warn "repositorio con cambios locales; revisar antes de aplicar"
   else
@@ -107,27 +111,72 @@ if have docker; then
   else
     fail "Docker no responde"
   fi
-  for c in gamea-step-ca gamea-step-db gamea-pki-portal; do
-    info="$(docker inspect -f '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}no-health{{end}}' "${c}" 2>/dev/null || true)"
-    if [[ -z "${info}" ]]; then
-      fail "contenedor ${c} no existe"
-    else
-      state="${info%%|*}"
-      health="${info##*|}"
-      if [[ "${state}" == "running" && ( "${health}" == "healthy" || "${health}" == "no-health" ) ]]; then
-        ok "${c}: ${state}/${health}"
+
+  # Coolify puede prefijar/sufijar los nombres del compose. No usar inspect por
+  # nombre exacto: descubrir por puerto/label y mostrar el nombre real.
+  container_by_name() { docker ps --filter "name=$1" --format '{{.Names}}' 2>/dev/null | head -n1 || true; }
+  container_by_publish() { docker ps --filter "publish=$1" --format '{{.Names}}' 2>/dev/null | head -n1 || true; }
+  container_by_label() { docker ps --filter "label=$1" --format '{{.Names}}' 2>/dev/null | head -n1 || true; }
+
+  CA_NAME="$(container_by_name gamea-step-ca)"
+  [[ -n "${CA_NAME}" ]] || CA_NAME="$(container_by_publish 9000)"
+  DB_NAME="$(container_by_name gamea-step-db)"
+  [[ -n "${DB_NAME}" ]] || DB_NAME="$(docker ps --filter ancestor=postgres:16-alpine --format '{{.Names}}' 2>/dev/null | head -n1 || true)"
+  PORTAL_NAME="$(container_by_name gamea-pki-portal)"
+  [[ -n "${PORTAL_NAME}" ]] || PORTAL_NAME="$(container_by_label 'traefik.http.routers.portal-https-docker.rule')"
+
+  check_container() {
+    local label="$1" name="$2" critical="$3" info state health
+    if [[ -z "${name}" ]]; then
+      if [[ "${critical}" -eq 1 ]]; then
+        fail "no se encontró el contenedor ${label} local (¿nombre distinto? ¿host remoto?)"
       else
-        fail "${c}: ${state}/${health}"
+        warn "no se encontró el contenedor ${label} local; validar topología, no bloquea firewall/TLS"
+      fi
+      return
+    fi
+    info="$(docker inspect -f '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}no-health{{end}}' "${name}" 2>/dev/null || true)"
+    if [[ -z "${info}" ]]; then
+      if [[ "${critical}" -eq 1 ]]; then
+        fail "contenedor ${label} (${name}) no existe"
+      else
+        warn "contenedor ${label} (${name}) no existe"
+      fi
+      return
+    fi
+    state="${info%%|*}"
+    health="${info##*|}"
+    if [[ "${state}" == "running" && ( "${health}" == "healthy" || "${health}" == "no-health" ) ]]; then
+      ok "${label}: ${name} (${state}/${health})"
+    else
+      if [[ "${critical}" -eq 1 ]]; then
+        fail "${label}: ${name} (${state}/${health})"
+      else
+        warn "${label}: ${name} (${state}/${health})"
       fi
     fi
-  done
-  proxy="$(docker ps --format '{{.Names}}' 2>/dev/null | grep -E 'coolify-proxy|traefik' | head -n1 || true)"
+  }
+
+  check_container "CA" "${CA_NAME}" 1
+  check_container "DB" "${DB_NAME}" 0
+  check_container "Portal" "${PORTAL_NAME}" 0
+
+  proxy="$(docker ps --format '{{.Names}}' 2>/dev/null | grep -Ex 'coolify-proxy' | head -n1 || true)"
+  if [[ -z "${proxy}" ]]; then
+    proxy="$(docker ps --format '{{.Names}}' 2>/dev/null | grep -E 'coolify-proxy|traefik' | grep -v 'error-pages' | head -n1 || true)"
+  fi
   if [[ -n "${proxy}" ]]; then
     ok "proxy Traefik/Coolify: ${proxy}"
   else
-    fail "no se encontró contenedor coolify-proxy/traefik"
+    any_proxy="$(docker ps --format '{{.Names}}' 2>/dev/null | grep -E 'coolify-proxy|traefik' | head -n1 || true)"
+    if [[ -n "${any_proxy}" ]]; then
+      warn "solo se encontró ${any_proxy}; validar proxy principal y routers"
+    else
+      warn "no se encontró contenedor coolify-proxy/traefik; endpoints 200 pero validar topología"
+    fi
   fi
-  if docker exec gamea-step-ca test -s /home/step/secrets/clientes-password 2>/dev/null; then
+
+  if [[ -n "${CA_NAME}" ]] && docker exec "${CA_NAME}" test -s /home/step/secrets/clientes-password 2>/dev/null; then
     ok "password del provisioner clientes presente"
   else
     warn "no se pudo verificar /home/step/secrets/clientes-password; --test-renewal lo comprobará"
@@ -197,11 +246,34 @@ if have iptables && iptables -S DOCKER-USER >/dev/null 2>&1; then
   ok "cadena DOCKER-USER existe"
   if iptables -S GAMEA-PKI >/dev/null 2>&1; then
     ok "cadena GAMEA-PKI existe"
-    iptables -S GAMEA-PKI
+    rules="$(iptables -S GAMEA-PKI 2>/dev/null || true)"
+    printf '%s\n' "${rules}"
     if iptables -C DOCKER-USER -j GAMEA-PKI 2>/dev/null; then
       ok "DOCKER-USER -> GAMEA-PKI"
     else
       warn "GAMEA-PKI existe pero no está enganchada a DOCKER-USER"
+    fi
+
+    wan_if="$(ip route show default 2>/dev/null | awk '/default/ {print $5; exit}')"
+    wan_if="${wan_if:-ens160}"
+    if grep -Eq -- "-i ${wan_if} .*--ctstate NEW .* -j DROP" <<<"${rules}"; then
+      ok "DROP por defecto para TCP nuevo en ${wan_if}"
+    else
+      warn "cadena sin DROP por defecto (parece versión anterior); la ventana la reemplazará"
+    fi
+
+    admin_ports="$(sed -n 's/^Environment="ADMIN_PORTS=\(.*\)"$/\1/p' "${FIREWALL_UNIT}" 2>/dev/null | tail -n1 || true)"
+    admin_ports="${admin_ports:-8000,8080,6001,6002}"
+    if grep -Fq -- "--dports ${admin_ports}" <<<"${rules}"; then
+      ok "regla ADMIN_PORTS (${admin_ports})"
+    else
+      warn "sin regla ADMIN_PORTS (${admin_ports}); esos puertos siguen accesibles; la ventana los restringirá"
+    fi
+
+    if grep -q 'GAMEA-PKI-9000' <<<"${rules}"; then
+      ok "logging de intentos a la CA (GAMEA-PKI-9000)"
+    else
+      warn "sin logging GAMEA-PKI-9000; la ventana lo agregará para la etapa 2"
     fi
   else
     warn "GAMEA-PKI no aplicada (esperado antes de la ventana)"
@@ -214,6 +286,10 @@ if [[ -f "${FIREWALL_UNIT}" ]]; then
   printf '  unidad instalada; variables efectivas:\n'
   grep -E '^Environment="(WAN_IF|PORTAL_PORTS|PORTAL_CIDRS|CA_PORTS|CA_CIDRS|LOG_CA|ADMIN_PORTS|ADMIN_CIDRS)=' "${FIREWALL_UNIT}" \
     | sed 's/^/    /' || true
+  grep -q '^Environment="ADMIN_CIDRS=' "${FIREWALL_UNIT}" \
+    || warn "unidad sin ADMIN_CIDRS; la ventana instalará la versión actual"
+  grep -q '^Environment="LOG_CA=' "${FIREWALL_UNIT}" \
+    || warn "unidad sin LOG_CA; la ventana instalará la versión actual"
 else
   warn "unidad ${FIREWALL_UNIT} no instalada (esperado antes de la ventana)"
 fi
@@ -223,6 +299,9 @@ for unit in gamea-pki-firewall.service gamea-pki-portal-tls.timer; do
   enabled="$(systemctl is-enabled "${unit}" 2>/dev/null || true)"
   active="$(systemctl is-active "${unit}" 2>/dev/null || true)"
   printf '  %s: enabled=%s active=%s\n' "${unit}" "${enabled:-?}" "${active:-?}"
+  if [[ "${unit}" == "gamea-pki-portal-tls.timer" && "${enabled}" == "not-found" ]]; then
+    warn "timer de renovación TLS no instalado; la ventana lo instalará"
+  fi
 done
 if have systemctl; then
   systemctl list-timers --all --no-pager 2>/dev/null | grep -E 'NEXT|gamea-pki' || true
@@ -268,6 +347,10 @@ fi
 section "Puertos publicados"
 if have ss; then
   ss -lntp 2>/dev/null | awk 'NR==1 || $4 ~ /:(80|443|8000|8080|9000|6001|6002)$/' || true
+  listen="$(ss -ltn 2>/dev/null || true)"
+  if grep -Eq ':(8000|8080|6001|6002)([[:space:]]|$)' <<<"${listen}"; then
+    warn "puertos administrativos publicados; confirmar que la estación está en ADMIN_CIDRS antes de aplicar"
+  fi
 else
   warn "ss no disponible"
 fi

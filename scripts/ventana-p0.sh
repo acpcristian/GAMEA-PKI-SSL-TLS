@@ -315,7 +315,15 @@ check_http "HTTPS /health" "https://${DOMAIN}/health" 443 200
 check_http "HTTPS /1.0/health" "https://${DOMAIN}/1.0/health" 443 404
 check_http "CA :9000/health" "https://${DOMAIN}:9000/health" 9000 200
 check_served_cert
-grep -q -- '-j DROP' <<<"$(iptables -S GAMEA-PKI)" || die "El DROP final desapareció."
+rules="$(iptables -S GAMEA-PKI 2>/dev/null || true)"
+wan_if="$(ip route show default 2>/dev/null | awk '/default/ {print $5; exit}')"
+wan_if="${wan_if:-ens160}"
+grep -Eq -- "-i ${wan_if} .*--ctstate NEW .* -j DROP" <<<"${rules}" \
+  || die "Falta el DROP por defecto para TCP nuevo en ${wan_if}."
+grep -Fq -- '--dports 8000,8080,6001,6002' <<<"${rules}" \
+  || die "Falta la regla ADMIN_PORTS en GAMEA-PKI."
+grep -q 'GAMEA-PKI-9000' <<<"${rules}" \
+  || die "Falta el logging GAMEA-PKI-9000 en GAMEA-PKI."
 systemctl is-active --quiet gamea-pki-portal-tls.timer || die "El timer dejó de estar activo."
 ok "Validación final completada."
 
