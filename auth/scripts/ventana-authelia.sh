@@ -181,11 +181,48 @@ http_code() {
     --resolve "${DOMAIN}:${port}:127.0.0.1" "${url}" 2>/dev/null || true
 }
 
+body_hash() {
+  local url="$1" port="$2"
+  curl -fsS -k --max-time 10 --noproxy '*' \
+    --resolve "${DOMAIN}:${port}:127.0.0.1" "${url}" 2>/dev/null \
+    | openssl dgst -sha256 | awk '{print $NF}' || true
+}
+
+# El portal usa try_files ... /index.html: rutas desconocidas como /auth/ y
+# /admin/ devuelven 200 con el index del portal hasta que exista un router.
+# No exigir 404: comparar el cuerpo con el index del portal.
+portal_code="$(http_code "https://${DOMAIN}/" 443)"
+[[ "${portal_code}" == "200" ]] || die "El portal / no responde 200 (${portal_code:-sin respuesta})."
+portal_hash="$(body_hash "https://${DOMAIN}/" 443)"
+[[ -n "${portal_hash}" ]] || die "No se pudo calcular el hash del index del portal."
+
 auth_code="$(http_code "https://${DOMAIN}/auth/" 443)"
-[[ "${auth_code}" == "404" ]] || die "/auth/ ya responde ${auth_code:-sin respuesta}; se esperaba 404 antes de activar."
+if [[ "${auth_code}" == "404" ]]; then
+  ok "/auth/ libre (404)."
+elif [[ "${auth_code}" == "200" ]]; then
+  auth_hash="$(body_hash "https://${DOMAIN}/auth/" 443)"
+  if [[ -n "${auth_hash}" && "${auth_hash}" == "${portal_hash}" ]]; then
+    ok "/auth/ sin router propio (index del portal)."
+  else
+    die "/auth/ ya devuelve contenido distinto al portal (${auth_code}); revisar antes de activar."
+  fi
+else
+  die "/auth/ responde ${auth_code:-sin respuesta}; se esperaba 404 o el index del portal."
+fi
+
 admin_code="$(http_code "https://${DOMAIN}/admin/" 443)"
-[[ "${admin_code}" == "404" ]] || die "/admin/ responde ${admin_code:-sin respuesta}; revisar routers existentes antes de continuar."
-ok "/auth/ y /admin/ están libres (404)."
+if [[ "${admin_code}" == "404" ]]; then
+  ok "/admin/ libre (404)."
+elif [[ "${admin_code}" == "200" ]]; then
+  admin_hash="$(body_hash "https://${DOMAIN}/admin/" 443)"
+  if [[ -n "${admin_hash}" && "${admin_hash}" == "${portal_hash}" ]]; then
+    ok "/admin/ sin router admin (index del portal)."
+  else
+    die "/admin/ ya devuelve contenido distinto al portal (${admin_code}); revisar routers existentes."
+  fi
+else
+  die "/admin/ responde ${admin_code:-sin respuesta}; revisar routers existentes antes de continuar."
+fi
 
 log "Validando compose (sin crear contenedores)..."
 (cd "${AUTH_DIR}" && docker compose \
@@ -207,7 +244,8 @@ if [[ "${MODE}" == "dry-run" ]]; then
      authelia config validate --config /config/configuration.yml
 3. Instalar ${AUTHELIA_YML} desde ${MIDDLEWARE_SRC}.
 4. docker compose -f ${COMPOSE_BASE} -f ${COMPOSE_TRAEFIK} up -d
-5. Validar /auth/, /auth/api/health, portal, CA y ausencia de puertos publicados.
+5. Validar que /auth/ sea Authelia (cuerpo distinto al index del portal),
+   /auth/api/health, portal, CA y ausencia de puertos publicados.
 6. Si falla, bajar el compose, restaurar authelia.yml y conservar el volumen.
 
 No se crea /admin, no se crean usuarios ni secretos.
@@ -259,14 +297,29 @@ else
 fi
 
 echo "Volumen authelia_data conservado (no se ejecutó down -v)."
+
+body_hash() {
+  local url="$1"
+  curl -fsS -k --max-time 5 --noproxy '*' \
+    --resolve "${DOMAIN}:443:127.0.0.1" "${url}" 2>/dev/null \
+    | openssl dgst -sha256 | awk '{print $NF}' || true
+}
+
+portal_hash="$(body_hash "https://${DOMAIN}/")"
 for _ in $(seq 1 15); do
   code="$(curl -k -sS -o /dev/null -w '%{http_code}' --max-time 5 --noproxy '*' \
     --resolve "${DOMAIN}:443:127.0.0.1" "https://${DOMAIN}/auth/" 2>/dev/null || true)"
-  [[ "${code}" == "404" ]] && break
+  if [[ "${code}" == "404" ]]; then
+    break
+  fi
+  if [[ "${code}" == "200" ]]; then
+    auth_hash="$(body_hash "https://${DOMAIN}/auth/")"
+    [[ -n "${auth_hash}" && "${auth_hash}" == "${portal_hash}" ]] && break
+  fi
   sleep 1
 done
 echo "Verificar desde la estación de administración:"
-echo "  curl -k -I https://${DOMAIN}/auth/       # esperado 404"
+echo "  curl -k -I https://${DOMAIN}/auth/       # esperado 404 o index del portal (sin Authelia)"
 echo "  curl -k -I https://${DOMAIN}/            # esperado 200"
 echo "  curl -k -I https://${DOMAIN}:9000/health # esperado 200"
 ROLLBACK
@@ -307,7 +360,14 @@ log "Levantando Authelia con router /auth..."
 code=""
 for _ in $(seq 1 30); do
   code="$(http_code "https://${DOMAIN}/auth/" 443)"
-  [[ "${code}" == "200" || "${code}" == "302" ]] && break
+  if [[ "${code}" == "200" ]]; then
+    auth_hash="$(body_hash "https://${DOMAIN}/auth/" 443)"
+    if [[ -n "${auth_hash}" && "${auth_hash}" != "${portal_hash}" ]]; then
+      break
+    fi
+  elif [[ "${code}" == "302" ]]; then
+    break
+  fi
   sleep 2
 done
 [[ "${code}" == "200" || "${code}" == "302" ]] || die "/auth/ no respondió 200/302 (${code:-sin respuesta})."
@@ -334,18 +394,50 @@ check_code() {
   fi
 }
 auth_final="$(http_code "https://${DOMAIN}/auth/" 443)"
-if [[ "${auth_final}" == "200" || "${auth_final}" == "302" ]]; then
-  ok "Authelia /auth/ -> ${auth_final}"
+if [[ "${auth_final}" == "302" ]]; then
+  ok "Authelia /auth/ -> 302 (redirección de login)."
+elif [[ "${auth_final}" == "200" ]]; then
+  auth_final_hash="$(body_hash "https://${DOMAIN}/auth/" 443)"
+  if [[ -n "${auth_final_hash}" && "${auth_final_hash}" != "${portal_hash}" ]]; then
+    ok "Authelia /auth/ -> 200 (contenido propio, distinto del portal)."
+  else
+    die "/auth/ sigue sirviendo el index del portal; el router de Authelia no está activo."
+  fi
 else
   die "Authelia /auth/ -> ${auth_final:-sin respuesta} (esperado 200/302)."
 fi
-check_code "Authelia /auth/api/health" "https://${DOMAIN}/auth/api/health" 443 200
+
+health_code="$(http_code "https://${DOMAIN}/auth/api/health" 443)"
+if [[ "${health_code}" == "200" ]]; then
+  health_hash="$(body_hash "https://${DOMAIN}/auth/api/health" 443)"
+  if [[ -n "${health_hash}" && "${health_hash}" != "${portal_hash}" ]]; then
+    ok "Authelia /auth/api/health -> 200 (contenido propio)."
+  else
+    die "/auth/api/health devuelve el index del portal; Authelia no está atendiendo."
+  fi
+else
+  die "Authelia /auth/api/health -> ${health_code:-sin respuesta} (esperado 200)."
+fi
+
 check_code "Portal /" "https://${DOMAIN}/" 443 200
 check_code "Portal /roots.pem" "https://${DOMAIN}/roots.pem" 443 200
 check_code "Portal /health" "https://${DOMAIN}/health" 443 200
 check_code "Portal /1.0/health" "https://${DOMAIN}/1.0/health" 443 404
 check_code "CA :9000/health" "https://${DOMAIN}:9000/health" 9000 200
-check_code "Admin /admin/" "https://${DOMAIN}/admin/" 443 404
+
+admin_final="$(http_code "https://${DOMAIN}/admin/" 443)"
+if [[ "${admin_final}" == "404" ]]; then
+  ok "/admin/ sin app (404)."
+elif [[ "${admin_final}" == "200" ]]; then
+  admin_final_hash="$(body_hash "https://${DOMAIN}/admin/" 443)"
+  if [[ -n "${admin_final_hash}" && "${admin_final_hash}" == "${portal_hash}" ]]; then
+    ok "/admin/ sigue sirviendo el portal (sin router admin)."
+  else
+    die "/admin/ cambió a contenido distinto (${admin_final}); no se publicó app admin."
+  fi
+else
+  die "/admin/ cambió (${admin_final:-sin respuesta}); no se publicó app admin; revisar."
+fi
 
 COMPLETED=1
 trap - EXIT INT TERM

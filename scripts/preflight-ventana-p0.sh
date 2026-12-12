@@ -144,8 +144,8 @@ check_code "HTTPS /health" "https://${DOMAIN}/health" 443 200
 check_code "HTTPS /1.0/health" "https://${DOMAIN}/1.0/health" 443 404
 check_code "CA :9000/health" "https://${DOMAIN}:9000/health" 9000 200
 
-printf '  /auth/  -> %s (404 antes de Authelia; 200 después)\n' "$(http_code "https://${DOMAIN}/auth/" 443)"
-printf '  /admin/ -> %s (404 antes de la app admin; 302 después)\n' "$(http_code "https://${DOMAIN}/admin/" 443)"
+printf '  /auth/  -> %s (index del portal o 404 sin Authelia; login después)\n' "$(http_code "https://${DOMAIN}/auth/" 443)"
+printf '  /admin/ -> %s (index del portal o 404 sin router admin; 302/401 cuando exista app)\n' "$(http_code "https://${DOMAIN}/admin/" 443)"
 
 section "Certificado del portal"
 CERT="${CERT_DIR}/${DOMAIN}.crt"

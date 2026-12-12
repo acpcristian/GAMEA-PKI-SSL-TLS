@@ -120,7 +120,7 @@ Reglas:
 - Middleware `authelia` con `address: http://<authelia>:9091/auth/api/authz/forward-auth` (Authelia escucha bajo `/auth`).
 - Router administrativo de mayor prioridad que el público, solo para `PathPrefix('/admin')`.
 - El router público del portal **no** lleva el middleware.
-- Validar que un `GET /` sigue en 200 y que `GET /admin/` redirige al login.
+- Validar que un `GET /` sigue en 200 y que `GET /admin/` redirige al login cuando el router administrativo ya exista. Antes de la app, `/admin/` puede devolver el index del portal (`200`) o `404`; no se considera publicado.
 
 ### Etapa 3 — App administrativa y proxy a la CA
 
@@ -281,11 +281,14 @@ MFA no aplica al API máquina-máquina. Los controles son otros:
 
 ## 9. Validación mínima
 
+> `/admin/` solo debe responder `302`/`401` cuando exista el router administrativo. Antes de la app, el portal puede devolver su index (`200`) o `404`; eso no significa que `/admin` esté publicado.
+
 | Prueba | Esperado |
 |---|---|
 | `curl -k -I https://ssl.ca.elalto.gob.bo/` | `200` sin login |
+| `curl -k -I https://ssl.ca.elalto.gob.bo/auth/` | Authelia `200`/`302`; cuerpo distinto al index del portal |
 | `curl -k -I https://ssl.ca.elalto.gob.bo/roots.pem` | `200` sin login |
-| `curl -k -I https://ssl.ca.elalto.gob.bo/admin/` | `302`/`401` hacia Authelia, nunca `200` directo |
+| `curl -k -I https://ssl.ca.elalto.gob.bo/admin/` | Con router admin: `302`/`401` hacia Authelia, nunca `200` directo. Sin app: index del portal o `404` |
 | Login sin segundo factor | Rechazado |
 | Login con TOTP/WebAuthn correcto | Sesión creada; cookie `Secure`, `HttpOnly`, `SameSite` |
 | Logout / expiración | Sesión invalidada; `/admin` vuelve a pedir login |

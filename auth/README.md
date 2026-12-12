@@ -126,10 +126,10 @@ Qué valida antes de tocar Traefik:
 - `configuration.yml` con `server.address: tcp://:9091/auth` y `default_policy: deny`.
 - `users.yml` con hash Argon2id real (no el placeholder) y permisos sin lectura para otros.
 - Los tres secretos con permisos `0400/0600`; imagen fijada (no `:latest`).
-- `/auth/` y `/admin/` libres (404); portal/CA sanos; red Docker `coolify`.
+- `/auth/` y `/admin/` aún sin router propio: el portal puede devolver su index (`200`) o `404`; si ya hay contenido distinto, aborta. Portal/CA sanos; red Docker `coolify`.
 - `docker compose config` y `authelia config validate` en contenedor efímero.
 
-Luego respalda en `/var/backups/gamea-pki/authelia-<fecha>/` (configuración, usuarios, secretos y dinámico), instala `authelia.yml`, levanta el compose base + override y valida `/auth/`, `/auth/api/health`, portal, `/1.0/health`, `:9000/health` y ausencia de puertos publicados. Si algo falla, baja el compose, restaura el dinámico y **conserva** el volumen `authelia_data`.
+Luego respalda en `/var/backups/gamea-pki/authelia-<fecha>/` (configuración, usuarios, secretos y dinámico), instala `authelia.yml`, levanta el compose base + override y valida que `/auth/` sea Authelia (cuerpo distinto al index del portal), `/auth/api/health`, portal, `/1.0/health`, `:9000/health`, que `/admin/` siga en el portal o `404` y que no haya puertos publicados. Si algo falla, baja el compose, restaura el dinámico y **conserva** el volumen `authelia_data`.
 
 Rollback generado:
 
@@ -179,7 +179,7 @@ curl -k -I https://ssl.ca.elalto.gob.bo/1.0/health
 curl -k -I https://ssl.ca.elalto.gob.bo:9000/health
 ```
 
-Esperado: `/auth/` responde el portal de login; `/`, `/roots.pem` y `/health` siguen en `200` sin login; `/1.0/health` sigue en `404`; `:9000/health` sigue en `200`. No probar `/admin` como si existiera: la app administrativa es una etapa posterior.
+Esperado: `/auth/` responde el portal de login de Authelia (cuerpo distinto al index del portal); `/`, `/roots.pem` y `/health` siguen en `200` sin login; `/1.0/health` sigue en `404`; `:9000/health` sigue en `200`. `/admin/` puede seguir devolviendo el index del portal (`200`) o `404`: todavía no hay app administrativa. No probar `/admin` como si el forward-auth existiera.
 
 ## 6. Rollback
 
@@ -214,7 +214,7 @@ sudo rm -f /data/coolify/proxy/dynamic/authelia.yml
 - [ ] Decidir LDAP/AD o mantener identidad local.
 - [ ] Confirmar SMTP o aceptar reset manual.
 - [ ] Implementar la app administrativa con RBAC, auditoría y token de CA server-side.
-- [ ] Probar forward-auth real en `/admin` (302/401, nunca 200 directo).
+- [ ] Cuando exista el router admin, probar forward-auth real en `/admin` (302/401, nunca 200 directo). Antes de esa etapa `/admin/` puede servir el index del portal o `404`.
 - [ ] Enrolar cuentas nominales con TOTP/WebAuthn y entregar códigos offline.
 - [ ] Probar baja de usuario, expiración de sesión, fuerza bruta y break-glass.
 - [ ] Respaldar/restaurar Authelia y documentar el procedimiento.
