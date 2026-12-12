@@ -11,3 +11,43 @@
 ```
 
 El script genera la clave localmente, importa el certificado en `Cert:\LocalMachine\My`, configura el binding HTTPS en IIS y elimina archivos temporales PFX/contraseña.
+
+## 3. Alternativa sin `step`: bootstrap HTTP + huella
+
+```powershell
+New-Item -ItemType Directory -Force C:\PKI | Out-Null
+curl.exe -fsSL -o C:\PKI\GAMEA-Root-CA.crt http://ssl.ca.elalto.gob.bo/roots.pem
+
+# Debe haber 1 solo certificado en el archivo
+(Get-Content C:\PKI\GAMEA-Root-CA.crt -Raw | Select-String 'BEGIN CERTIFICATE' -AllMatches).Matches.Count
+
+# SHA-256 sobre DER (debe coincidir con `step certificate fingerprint` del servidor)
+$pem = Get-Content C:\PKI\GAMEA-Root-CA.crt -Raw
+$b64 = [regex]::Match($pem,'(?s)-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----').Groups[1].Value -replace '\s',''
+$der = [Convert]::FromBase64String($b64)
+$fp  = (([System.Security.Cryptography.SHA256]::Create()).ComputeHash($der) | ForEach-Object { $_.ToString('x2') }) -join ''
+$fp
+
+certutil -addstore -f Root C:\PKI\GAMEA-Root-CA.crt
+certutil -store Root | findstr /i GAMEA
+```
+
+> En PowerShell 5.1, `curl` es alias de `Invoke-WebRequest`; usar siempre `curl.exe`.
+
+## 4. Validar HTTPS con Schannel
+
+Un certificado interno sin CRL/OCSP accesible puede fallar en `curl.exe` con:
+
+```text
+curl: (35) schannel: ... CRYPT_E_NO_REVOCATION_CHECK (0x80092012)
+```
+
+La cadena es válida; Windows no pudo consultar revocación. Validar con:
+
+```powershell
+curl.exe --ssl-revoke-best-effort -I https://ssl.ca.elalto.gob.bo/
+curl.exe --ssl-revoke-best-effort -I https://ssl.ca.elalto.gob.bo:9000/health
+```
+
+No usar `--ssl-no-revoke` como práctica permanente; `--ssl-revoke-best-effort` mantiene la comprobación cuando está disponible. Los navegadores internos suelen aplicar soft-fail; si alguno bloquea, revisar política de revocación antes de desactivar comprobaciones.
+
