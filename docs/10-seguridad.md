@@ -143,7 +143,7 @@ sudo CA_CIDRS="172.16.0.0/16 10.0.0.0/8" ./linux/firewall-docker-user.sh --apply
 - `ADMIN_CIDRS` debe contener la IP de la estación de administración; si se deja vacío o incorrecto, la UI de Coolify queda bloqueada (SSH sigue disponible).
 - Persistencia: `linux/systemd/gamea-pki-firewall.service`. Al aplicar la etapa 2, actualizar `CA_CIDRS` en la unidad y reiniciar el servicio; si no, un reinicio vuelve a la etapa 1.
 - **SSH (22) no se toca**: si una red autorizada queda mal configurada, se puede entrar por SSH y revertir.
-- **IPv6:** el script es IPv4. Verificar `ip -6 addr show scope global`; si hay IPv6 global, replicar las reglas en `ip6tables`.
+- **IPv6:** `linux/firewall-docker-user.sh` es IPv4. Los puertos administrativos se cierran por IPv6 con `linux/firewall-ipv6.sh` (ver más abajo). Verificar `ip -6 addr show scope global`; si aparece IPv6 global en `ens160`, no aplicar la ventana IPv6 sin replicar antes portal/CA.
 - **Validación:** probar desde **otro equipo** de la red interna; desde el propio servidor el tráfico es local y no pasa por `DOCKER-USER`.
 
 ### Reversión
@@ -161,6 +161,40 @@ sudo iptables -D DOCKER-USER -j GAMEA-PKI
 sudo iptables -F GAMEA-PKI
 sudo iptables -X GAMEA-PKI
 ```
+
+## IPv6: puertos administrativos (interino)
+
+Auditoría del 2026-12-12:
+
+- `ens160` **no** tiene IPv6 global ni ULA; solo link-local (`fe80::/64`).
+- La red Docker `coolify` tiene `EnableIPv6=true` con ULA `fd5a:6e25:5339::/64`.
+- Docker publica `80/443/8000/8080/9000/6001/6002` en `[::]` y agrega reglas `DOCKER` IPv6 para los contenedores de Coolify (`::6`, `::7`).
+- `DOCKER-USER` IPv6 estaba **vacío**: un equipo del mismo L2 podía alcanzar `8000/8080/6001/6002` por la link-local del servidor y saltarse `ADMIN_CIDRS`. No había logging IPv6.
+
+`linux/firewall-ipv6.sh` y `linux/systemd/gamea-pki-firewall6.service` cierran ese camino:
+
+- `GAMEA-PKI6` en `DOCKER-USER` (camino DNAT/forwarded).
+- `GAMEA-PKI6-IN` en `INPUT` (camino `docker-proxy`).
+- Solo `-i ens160`, solo IPv6 y solo `ADMIN_PORTS`; no toca portal/CA, IPv4, SSH ni la red Docker.
+- `LOG_ADMIN=1` registra intentos con prefijo `GAMEA-PKI6-ADMIN`.
+- `ADMIN_CIDRS6` vacío: no hay estación administrativa IPv6 definida.
+
+```bash
+cd /root/gamea-pki
+sudo ./linux/firewall-ipv6.sh --status   # estado actual
+sudo ./linux/firewall-ipv6.sh            # dry-run
+```
+
+Ventana con respaldo y rollback:
+
+```bash
+sudo bash ./scripts/ventana-ipv6.sh            # dry-run
+sudo bash ./scripts/ventana-ipv6.sh --apply
+```
+
+Rollback: `sudo bash /var/backups/gamea-pki/ventana-ipv6-<fecha>/rollback.sh`.
+
+Pendiente estructural (ventana aparte, con reinicio de contenedores): quitar `EnableIPv6` de la red `coolify` y recrearla. Los listeners `[::]` de `docker-proxy` se mantienen aunque el backend no tenga IPv6; el filtro de esta sección es el control efectivo mientras tanto. No aplicar `disable_ipv6=1` en `ens160` sin revisar antes si algo depende de la link-local.
 
 ## Ventana P0 automatizada (firewall etapa 1 + timer TLS)
 

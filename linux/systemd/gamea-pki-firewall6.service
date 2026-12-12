@@ -1,0 +1,20 @@
+[Unit]
+Description=Bloquear puertos administrativos por IPv6 (GAMEA PKI)
+Documentation=file:///root/gamea-pki/docs/10-seguridad.md
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+Environment="WAN_IF=ens160"
+Environment="ADMIN_PORTS=8000,8080,6001,6002"
+# No hay estación administrativa IPv6 definida: se bloquea todo ADMIN_PORTS
+# por IPv6. Si se habilita una, agregar aquí sus CIDR IPv6.
+Environment="ADMIN_CIDRS6="
+Environment="LOG_ADMIN=1"
+ExecStart=/usr/bin/env bash /root/gamea-pki/linux/firewall-ipv6.sh --apply
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
