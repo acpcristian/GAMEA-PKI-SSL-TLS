@@ -181,6 +181,8 @@ Auditoría del 2026-12-12:
 
 El DNAT IPv6 de Docker excluye `! -s fe80::/10`: los clientes del mismo L2 con origen link-local **no** pasan por `DOCKER-USER`, sino por `docker-proxy` (`INPUT`). Por eso `GAMEA-PKI6-IN` es el control efectivo para ese caso; `GAMEA-PKI6` cubre el resto.
 
+La prueba link-local solo aplica desde un equipo en el **mismo L2/VLAN** que `ens160` (`172.16.100.0/24`). Desde `172.16.230.5` u otra subred no hay ruta a `fe80::`; eso no es un fallo del filtro. En Windows usar `curl.exe` (no `curl`, que es alias de `Invoke-WebRequest`).
+
 ```bash
 cd /root/gamea-pki
 sudo ./linux/firewall-ipv6.sh --status   # estado actual

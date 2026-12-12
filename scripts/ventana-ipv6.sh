@@ -261,6 +261,8 @@ fi
 
 journalctl -u gamea-pki-firewall6.service -n 20 --no-pager 2>/dev/null || true
 
+LINK_LOCAL="$(ip -6 addr show dev "${WAN_IF}" scope link 2>/dev/null | awk '/inet6/ {print $2; exit}' | cut -d/ -f1 || true)"
+
 COMPLETED=1
 trap - EXIT INT TERM
 cat <<EOF
@@ -270,9 +272,13 @@ Respaldo y rollback: ${WORK_DIR}
 Rollback (NO ejecutar como prueba: elimina la proteccion IPv6 y reabre el bypass):
   sudo bash ${WORK_DIR}/rollback.sh
 
-Validar desde OTRO equipo del mismo L2 (IPv6 link-local), si aplica:
-  curl -g -6 -m 5 "http://[fe80::<servidor>%<iface>]:8000/"   # debe fallar
-  curl -k -m 5 -I https://ssl.ca.elalto.gob.bo/               # debe seguir 200
+Validar SOLO desde un equipo del mismo L2/VLAN que ${WAN_IF}
+(no desde otra subred: una link-local no se enruta):
+  servidor: ${LINK_LOCAL:-<sin link-local>}
+  curl -g -6 -m 5 "http://[${LINK_LOCAL:-fe80::<servidor>}%<iface-cliente>]:8000/"   # timeout esperado
+  curl -k -m 5 -I https://ssl.ca.elalto.gob.bo/                                    # debe seguir 200
+Si no hay equipo con IPv6 en ese L2, la prueba no aplica; el filtro se evidencia
+con --status y con las cadenas GAMEA-PKI6/GAMEA-PKI6-IN.
 
 Logging:
   journalctl -k -f | grep GAMEA-PKI6-ADMIN
