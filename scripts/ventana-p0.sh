@@ -179,7 +179,11 @@ source "${STATE_DIR}/state.env"
 echo "== Rollback ventana P0 =="
 systemctl disable --now gamea-pki-portal-tls.timer 2>/dev/null || true
 systemctl stop gamea-pki-portal-tls.service 2>/dev/null || true
-systemctl stop gamea-pki-firewall.service 2>/dev/null || true
+# No detener el firewall si ya estaba activo: al volver a arrancarlo se
+# re-ejecutaría el script del repo y sobrescribiría el iptables restaurado.
+if [[ "${FIREWALL_WAS_ACTIVE}" -eq 0 ]]; then
+  systemctl stop gamea-pki-firewall.service 2>/dev/null || true
+fi
 
 if [[ "${TLS_TIMER_EXISTED}" -eq 1 && -f "${STATE_DIR}/gamea-pki-portal-tls.timer" ]]; then
   install -m 644 "${STATE_DIR}/gamea-pki-portal-tls.timer" /etc/systemd/system/gamea-pki-portal-tls.timer

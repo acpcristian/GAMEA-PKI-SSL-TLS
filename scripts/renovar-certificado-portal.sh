@@ -52,9 +52,14 @@ cleanup() {
   if [[ -n "${CA}" && -n "${TMP_REMOTE}" ]]; then
     docker exec "${CA}" rm -f "${TMP_REMOTE}" "${TMP_REMOTE_KEY}" >/dev/null 2>&1 || true
   fi
-  [[ -n "${WORK}" ]] && rm -rf "${WORK}"
+  if [[ -n "${WORK}" ]]; then
+    rm -rf "${WORK}"
+  fi
 }
-trap cleanup EXIT
+# Preservar el código de salida: el trap no debe convertir un "no se renueva"
+# (exit 0) en fallo por el último [[ ... ]] del cleanup.
+rc=0
+trap 'rc=$?; cleanup || true; exit "$rc"' EXIT
 
 exec 9>"${LOCK_FILE}"
 flock -n 9 || { log "Otra ejecución en curso; salgo."; exit 0; }
