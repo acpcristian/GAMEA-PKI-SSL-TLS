@@ -113,7 +113,14 @@ El primer comando no crea contenedores. El `run` de validación tampoco publica 
 | `'$argon2id$v=19…'` (corto) | El hash quedó partido en dos líneas por el editor. |
 | vacío / `''` | La línea `password:` quedó sin valor o con comillas desbalanceadas. |
 
-No editar `users.yml` con nano/vi después de pegar el hash: el ajuste de línea, las comillas y el guardado con CRLF rompen el valor. Escribir la línea desde la terminal:
+No editar `users.yml` con nano/vi después de pegar el hash: el ajuste de línea, las comillas y el guardado con CRLF rompen el valor. **Tampoco pegar bloques de comandos dentro del archivo**: un `cat > … <<'EOF'` pegado en el editor deja el YAML inválido (Authelia lo reporta como `mapping values are not allowed in this context` en la línea de `users:`). Escribir la línea desde la terminal:
+
+```bash
+# Respaldo fuera del repositorio: un users.yml.bak.* dentro de auth/
+# deja el repo sucio y el script aborta por cambios locales.
+sudo mkdir -p /root/backups-auth
+sudo cp -a users.yml "/root/backups-auth/users.yml.$(date -u +%Y%m%dT%H%M%SZ)"
+```
 
 ```bash
 cd /root/gamea-pki/auth

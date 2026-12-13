@@ -2,5 +2,7 @@
 .env
 configuration.yml
 users.yml
+users.yml.bak.*
+configuration.yml.bak.*
 secrets/
 data/

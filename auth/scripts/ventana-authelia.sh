@@ -87,6 +87,7 @@ if [[ "$(git -C "${REPO_DIR}" rev-parse --abbrev-ref HEAD)" != "main" ]]; then
   die "El repositorio debe estar en main (no en una rama de trabajo)."
 fi
 if [[ -n "$(git -C "${REPO_DIR}" status --porcelain)" ]]; then
+  git -C "${REPO_DIR}" status --porcelain | sed -n '1,10p' >&2 || true
   die "El repositorio tiene cambios locales; commitear o stashear antes de la ventana."
 fi
 
