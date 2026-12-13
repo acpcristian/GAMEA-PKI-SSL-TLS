@@ -4,6 +4,7 @@
 - **Raíz offline:** `backup.sh` aborta si detecta `secrets/root_ca_key` en `/home/step`; la raíz se custodia aparte con `scripts/retirar-root-key.sh` (override de contingencia: `ALLOW_ROOT_KEY_IN_BACKUP=1`).
 - **Copia externa semanal:** Sincronizar archivos `.tar.gz.gpg` y `.sha256` hacia almacenamiento externo institucional.
 - **Monitoreo:** `./scripts/healthcheck.sh`, logs en Coolify (`docker logs gamea-step-ca`) y verificación periódica de expiración con `./scripts/verificar-certificados.sh`.
+- **Authelia (desde 2026-12-13):** si `/root/gamea-pki/auth` existe, el mismo archivo cifrado incluye `configuration.yml`, `users.yml`, `.env`, `secrets/`, `db.sqlite3` y `notifications.txt`. La SQLite se copia en caliente; para una copia consistente, detener `gamea-authelia` durante el respaldo (solo afecta `/auth`).
 
 ## Custodia de secretos de respaldo
 

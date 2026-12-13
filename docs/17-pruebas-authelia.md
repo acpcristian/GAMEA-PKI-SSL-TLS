@@ -1,0 +1,126 @@
+# Pruebas de Authelia (MFA) — `/auth`
+
+> Complementa `docs/16-auth-mfa.md` §9 y §14. Estado: `/auth` desplegado el
+> 2026-12-13 (commit `6e76ef1`), usuario `cponce` en `pki-admins`, sin segundo
+> factor enrolado al momento de escribir este documento.
+>
+> Ninguna prueba de esta matriz modifica la CA ni el portal. Las que sí tocan
+> el servicio (break-glass, restauración) se hacen en ventana y con respaldo.
+
+## 1. Entorno
+
+| Elemento | Valor |
+|---|---|
+| Host | `srv-sslpanel` (`172.16.100.120`) |
+| Dominio | `ssl.ca.elalto.gob.bo` |
+| Portal de login | `https://ssl.ca.elalto.gob.bo/auth/` |
+| Contenedor | `gamea-authelia` (`authelia/authelia:4.39.28`) |
+| Compose | `/root/gamea-pki/auth/docker-compose.authelia.yml` (+ `.traefik.yml`) |
+| Respaldos | `/var/backups/gamea-pki/authelia-*` y `gamea-stepca-*.tar.gz.gpg` |
+| Sesión | `1h` absoluta, `15m` inactividad, cookie `gamea_session` |
+| Regulación | 5 intentos / 5 min, ban 15 min por IP |
+
+Todas las pruebas se ejecutan como root en el servidor, salvo las de navegador,
+que se hacen desde la estación de administración autorizada.
+
+## 2. Matriz de pruebas
+
+### 2.1 Ejecutables ahora (sin `/admin`)
+
+| ID | Prueba | Comando / acción | Resultado esperado |
+|---|---|---|---|
+| A1 | `/auth/` sirve el portal de login | `curl -k -sS -o /dev/null -w '%{http_code}\n' https://ssl.ca.elalto.gob.bo/auth/` | `200` y cuerpo distinto al index del portal |
+| A2 | Health de Authelia | `curl -k -sS https://ssl.ca.elalto.gob.bo/auth/api/health` | JSON con `"status":"pass"` |
+| A3 | Credenciales inválidas | formulario de login con contraseña errónea | error de autenticación, sin `500` ni traza |
+| A4 | Login válido | usuario `cponce` + contraseña | sesión creada; cookie `gamea_session` |
+| A5 | Logout | botón de salir o `POST /auth/api/logout` | cookie invalidada; `/auth/` vuelve a pedir credenciales |
+| A6 | No enumeración de usuarios | login con usuario inexistente | mensaje genérico idéntico al de contraseña errónea |
+| A7 | Fuerza bruta | 6 intentos fallidos seguidos | a partir del 5.º, bloqueo temporal (`403`/mensaje de baneo) |
+| A8 | Estado de baneos | `docker compose -f docker-compose.authelia.yml exec -T gamea-authelia authelia storage bans ip list --config /config/configuration.yml` | la IP de prueba aparece listada |
+| A9 | Desbloqueo manual | `… authelia storage bans ip revoke --ip <IP> --config /config/configuration.yml` | la IP desaparece y puede volver a intentar |
+| A10 | Expiración por inactividad | login, esperar 15 min sin actividad, recargar `/auth/` | exige credenciales de nuevo |
+| A11 | Expiración absoluta | login, actividad intermitente durante 1 h | sesión cerrada a la hora |
+| A12 | Recarga de `users.yml` | editar `users.yml` (p. ej. `displayname`) y guardar | Authelia recarga (`Watching file for changes`); sin reinicio |
+| A13 | Sin puertos publicados | `docker inspect -f '{{range $p, $conf := .NetworkSettings.Ports}}{{range $conf}}{{if .HostPort}}{{$p}} {{end}}{{end}}{{end}}' gamea-authelia` | vacío |
+| A14 | Regresión portal/CA | `curl` a `/`, `/roots.pem`, `/health`, `/1.0/health`, `:9000/health` | `200`, `200`, `200`, `404`, `200` |
+| A15 | Break-glass | `docker stop gamea-authelia` y repetir A14 + A1 | portal y CA intactos; `/auth/` `502`/`503`; `docker start` restaura |
+
+### 2.2 Diferidas hasta publicar `/admin`
+
+| ID | Prueba | Motivo de la espera |
+|---|---|---|
+| A16 | Reto TOTP en ruta `two_factor` | hoy no existe ninguna ruta con forward-auth: `/admin` no está publicado |
+| A17 | WebAuthn y forward-auth (`Remote-User`, `Remote-Groups`) | requieren la app administrativa detrás del middleware `authelia@file` |
+
+Mientras A16/A17 esperan, la evidencia de enrolamiento es:
+
+```bash
+# Debe imprimir un URI otpauth:// (contiene el secreto: solo en pantalla)
+docker compose -f docker-compose.authelia.yml exec -T gamea-authelia \
+  authelia storage user totp generate cponce \
+  --config /config/configuration.yml --issuer 'GAMEA PKI'
+```
+
+y la decisión de política se puede consultar sin publicar nada:
+
+```bash
+docker compose -f docker-compose.authelia.yml exec -T gamea-authelia \
+  authelia access-control check-policy \
+  --config /config/configuration.yml \
+  --url https://ssl.ca.elalto.gob.bo/admin/ --username cponce
+```
+
+Salida esperada: la URL cae en la regla `two_factor` (hoy `default_policy: deny`).
+
+## 3. Respaldo y restauración
+
+| ID | Prueba | Comando | Resultado esperado |
+|---|---|---|---|
+| B1 | Respaldo programado incluye Authelia | `sudo /usr/local/sbin/…` o `systemctl start gamea-pki-backup.service` y luego `gpg -d <archivo>.gpg \| tar -tzf -` | aparecen `authelia/users.yml`, `authelia/db.sqlite3`, `authelia/secrets/*` |
+| B2 | Restauración en entorno de prueba | copiar `db.sqlite3`, `users.yml` y `secrets/` a un compose aislado | Authelia arranca y acepta el TOTP enrolado |
+| B3 | Sin secretos, sin base | omitir `secrets/` y probar | Authelia falla con error de descifrado (control negativo) |
+
+> La copia de `db.sqlite3` se hace en caliente. Para una copia consistente,
+> detener `gamea-authelia` durante el respaldo (solo afecta `/auth`).
+
+## 4. Registro de ejecución
+
+| ID | Fecha (UTC) | Responsable | Resultado | Evidencia |
+|---|---|---|---|---|
+| A1 | | | | |
+| A2 | | | | |
+| A3 | | | | |
+| A4 | | | | |
+| A5 | | | | |
+| A6 | | | | |
+| A7 | | | | |
+| A8 | | | | |
+| A9 | | | | |
+| A10 | | | | |
+| A11 | | | | |
+| A12 | | | | |
+| A13 | | | | |
+| A14 | | | | |
+| A15 | | | | |
+| A16 | | | | |
+| A17 | | | | |
+| B1 | | | | |
+| B2 | | | | |
+| B3 | | | | |
+
+## 5. Criterios de aceptación
+
+- A1–A15 y B1 en verde antes de considerar cerrada la etapa de Authelia.
+- A16/A17 en verde **antes** de exponer cualquier función administrativa.
+- Cualquier desviación se documenta con salida real (sin secretos) y se corrige
+  antes de avanzar de fase.
+- Break-glass registrado (fecha, motivo, quién) si se usa en producción.
+
+## 6. Referencias
+
+- `docs/16-auth-mfa.md` — diseño, configuración y registro de despliegue.
+- `auth/README.md` — operación, secretos, rollback.
+- `auth/scripts/ventana-authelia.sh` — ventana y validaciones automáticas.
+- `auth/scripts/enrolar-totp.sh` — enrolamiento de segundo factor.
+- CLI oficial: `authelia storage user totp generate`, `authelia storage bans ip`,
+  `authelia access-control check-policy`.

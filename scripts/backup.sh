@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Respaldo cifrado de Smallstep CA + PostgreSQL.
+# Respaldo cifrado de Smallstep CA + PostgreSQL (+ Authelia si está desplegado).
 # - Copia /home/step (certificados, configuracion y claves de la CA intermedia).
 # - Genera un pg_dump consistente de la base stepca (provisioners, revocaciones, historial).
 # - Incluye docker inspect (entorno) para reconstruccion; todo el archivo se cifra.
+# - Si /root/gamea-pki/auth existe, agrega configuration.yml, users.yml, .env,
+#   secrets/ y la base SQLite de Authelia (identidades, sesiones y dispositivos MFA).
 # - Falla si root_ca_key sigue en /home/step; la raiz debe estar en custodia offline.
 #   Para un respaldo de contingencia, definir ALLOW_ROOT_KEY_IN_BACKUP=1.
 set -euo pipefail
@@ -10,6 +12,8 @@ umask 077
 
 CA_CONTAINER="${CA_CONTAINER:-$(docker ps --filter 'name=gamea-step-ca' --format '{{.Names}}' | head -n1)}"
 DB_CONTAINER="${DB_CONTAINER:-$(docker ps --filter 'name=gamea-step-db' --format '{{.Names}}' | head -n1)}"
+AUTH_DIR="${AUTH_DIR:-/root/gamea-pki/auth}"
+AUTHELIA_CONTAINER="${AUTHELIA_CONTAINER:-$(docker ps --filter 'name=gamea-authelia' --format '{{.Names}}' | head -n1)}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/gamea-pki}"
 RETENTION_DAYS="${RETENTION_DAYS:-30}"
 TIMESTAMP=$(date +%Y%m%d-%H%M%S)
@@ -59,10 +63,50 @@ if [[ ! -s "${TMP_DIR}/stepca.dump" ]]; then
 fi
 
 echo "==> Capturando metadatos de contenedores"
-docker inspect "${CA_CONTAINER}" "${DB_CONTAINER}" > "${TMP_DIR}/docker-inspect.json" 2>/dev/null || true
+inspect_targets=("${CA_CONTAINER}" "${DB_CONTAINER}")
+if [[ -n "${AUTHELIA_CONTAINER}" ]]; then
+  inspect_targets+=("${AUTHELIA_CONTAINER}")
+fi
+docker inspect "${inspect_targets[@]}" > "${TMP_DIR}/docker-inspect.json" 2>/dev/null || true
+
+# Authelia es opcional: si no está desplegado, el respaldo de la CA sigue igual.
+EXTRA_PATHS=()
+if [[ -d "${AUTH_DIR}" ]]; then
+  echo "==> Copiando configuración de Authelia desde ${AUTH_DIR}"
+  mkdir -p "${TMP_DIR}/authelia"
+  chmod 700 "${TMP_DIR}/authelia"
+  for f in configuration.yml users.yml .env; do
+    if [[ -f "${AUTH_DIR}/${f}" ]]; then
+      cp -a "${AUTH_DIR}/${f}" "${TMP_DIR}/authelia/${f}"
+    fi
+  done
+  if [[ -d "${AUTH_DIR}/secrets" ]]; then
+    cp -a "${AUTH_DIR}/secrets" "${TMP_DIR}/authelia/secrets"
+  fi
+  if [[ -n "${AUTHELIA_CONTAINER}" ]]; then
+    echo "==> Copiando estado de Authelia desde ${AUTHELIA_CONTAINER}"
+    # Copia en caliente: suficiente como respaldo de contingencia. Para una
+    # copia consistente, detener gamea-authelia durante el respaldo (solo /auth).
+    if ! docker cp "${AUTHELIA_CONTAINER}:/data/db.sqlite3" "${TMP_DIR}/authelia/db.sqlite3" 2>/dev/null; then
+      echo "ADVERTENCIA: no se pudo copiar /data/db.sqlite3 de ${AUTHELIA_CONTAINER}." >&2
+    fi
+    docker cp "${AUTHELIA_CONTAINER}:/data/notifications.txt" \
+      "${TMP_DIR}/authelia/notifications.txt" 2>/dev/null || true
+    echo "ADVERTENCIA: db.sqlite3 se copió en caliente; si Authelia escribía en ese momento, restaurar puede requerir reiniciar sesiones." >&2
+  else
+    echo "ADVERTENCIA: Authelia no está corriendo; se respaldan solo archivos de configuración." >&2
+  fi
+  EXTRA_PATHS+=("authelia")
+else
+  echo "==> Authelia no desplegado en ${AUTH_DIR}; se omite"
+fi
 
 echo "==> Empaquetando"
-tar -C "${TMP_DIR}" -czf "${ARCHIVE}" step stepca.dump docker-inspect.json
+tar_paths=(step stepca.dump docker-inspect.json)
+if [[ ${#EXTRA_PATHS[@]} -gt 0 ]]; then
+  tar_paths+=("${EXTRA_PATHS[@]}")
+fi
+tar -C "${TMP_DIR}" -czf "${ARCHIVE}" "${tar_paths[@]}"
 rm -f "${TMP_DIR}/stepca.dump"
 
 echo "==> Cifrando con AES256"

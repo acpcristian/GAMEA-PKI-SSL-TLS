@@ -1,5 +1,5 @@
 [Unit]
-Description=Respaldo cifrado GAMEA PKI (step-ca + PostgreSQL)
+Description=Respaldo cifrado GAMEA PKI (step-ca + PostgreSQL + Authelia)
 Documentation=file:///root/gamea-pki/docs/11-respaldos.md
 After=docker.service network-online.target
 Requires=docker.service

@@ -121,7 +121,7 @@ Toda tarea debe reportarse con esta estructura:
 
 - **Solo existe MCP de Coolify** (sin shell/SSH). Para diagnóstico usar `scripts/auditoria-readonly.sh` o solicitar ejecución manual.
 - El portal actual es **estático y sin autenticación**; no publicar nada nuevo hasta cerrar P0.
-- El respaldo `scripts/backup.sh` incluye PostgreSQL y `/home/step`, y aborta si detecta `root_ca_key`; verificar restauración antes de usarlo como DR definitivo.
+- El respaldo `scripts/backup.sh` incluye PostgreSQL, `/home/step` y, si existe, el estado de Authelia (`users.yml`, `configuration.yml`, `.env`, `secrets/` y la SQLite); aborta si detecta `root_ca_key`; verificar restauración antes de usarlo como DR definitivo.
 - `windows/solicitar-certificado.ps1` usa process substitution incompatible con PowerShell 5.1; corregir antes de usar en Windows Server.
 - `ca/ca-entrypoint.sh` es el entrypoint usado por el compose; la copia `scripts/ca-entrypoint.sh` se eliminó el 2026-12-10 por estar desactualizada.
 - El repositorio es público; no agregar secretos ni topología sensible.
@@ -135,6 +135,7 @@ Toda tarea debe reportarse con esta estructura:
 - `docs/14-analisis-brecha-prompt-vs-produccion.md` — análisis de brecha y plan por olas.
 - `docs/15-https-portal.md` — HTTPS, certificado interno y renovación.
 - `docs/16-auth-mfa.md` — diseño de auth/MFA para funciones administrativas.
+- `docs/17-pruebas-authelia.md` — matriz de pruebas de `/auth` con evidencia.
 - `config/ca-policy-template.json` — política de emisión propuesta.
 - `scripts/auditoria-readonly.sh` — auditoría de solo lectura.
 

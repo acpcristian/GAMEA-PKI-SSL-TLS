@@ -2,7 +2,7 @@
 
 > **Estado: `/auth` desplegado (2026-12-13); `/admin` no publicado.** Este directorio despliega el portal de login con MFA para una futura ruta `/admin`; no publica funciones administrativas, no modifica la CA. Empezar a Authelia con el override de Traefik fue un cambio **clase C** con ventana, respaldo y autorización expresa (ver §5.4).
 
-Diseño y criterios: [`docs/16-auth-mfa.md`](../docs/16-auth-mfa.md).
+Diseño y criterios: [`docs/16-auth-mfa.md`](../docs/16-auth-mfa.md). Matriz de pruebas: [`docs/17-pruebas-authelia.md`](../docs/17-pruebas-authelia.md).
 
 ## 1. Alcance
 
@@ -253,7 +253,7 @@ Ejecutada con `--apply`, `exit=0`, commit `6e76ef1`:
 - Usuario habilitado: `cponce` (`pki-admins`); **sin segundo factor enrolado todavía**.
 - `chown: /config/configuration.yml: Read-only file system` en el log es ruido esperado del entrypoint por el montaje `:ro`; no impide el arranque.
 
-Pendiente tras la ventana: enrolar TOTP/WebAuthn, probar login/logout/expiración y fuerza bruta, y solo entonces publicar `/admin`.
+Pendiente tras la ventana: enrolar TOTP/WebAuthn, probar login/logout/expiración y fuerza bruta, y solo entonces publicar `/admin`. La matriz con comandos y evidencia está en `docs/17-pruebas-authelia.md`; el enrolamiento se hace con `scripts/enrolar-totp.sh <usuario>`.
 
 ## 6. Rollback
 
