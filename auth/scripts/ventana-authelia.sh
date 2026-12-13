@@ -118,8 +118,10 @@ grep -q "default_policy: 'deny'" "${AUTH_DIR}/configuration.yml" \
 if grep -q '<hash-argon2id-generado-localmente>' "${AUTH_DIR}/users.yml"; then
   die "users.yml todavía contiene el hash placeholder; generar el hash Argon2id."
 fi
-grep -qF '$argon2id$' "${AUTH_DIR}/users.yml" \
-  || die "users.yml no contiene un hash Argon2id."
+# El hash debe empezar justo con $argon2id$. Un prefijo como <$argon2id$
+# (residuo de la plantilla) hace que Authelia no arranque.
+grep -qE "^[[:space:]]*password:[[:space:]]*'\\\$argon2id\\\$" "${AUTH_DIR}/users.yml" \
+  || die "users.yml no contiene un hash Argon2id válido en password: '\$argon2id\$...'."
 if grep -q 'nombre.apellido' "${AUTH_DIR}/users.yml"; then
   warn "users.yml todavía menciona el usuario de ejemplo 'nombre.apellido'."
 fi
@@ -374,7 +376,10 @@ done
 ok "/auth/ responde ${code}."
 
 state="$(docker inspect -f '{{.State.Status}}' gamea-authelia 2>/dev/null || true)"
-[[ "${state}" == "running" ]] || die "gamea-authelia no está running (${state:-?})."
+if [[ "${state}" != "running" ]]; then
+  docker logs --tail=80 gamea-authelia 2>&1 || true
+  die "gamea-authelia no está running (${state:-?})."
+fi
 # .NetworkSettings.Ports incluye los puertos EXPOSE de la imagen con valor
 # null; eso no es una publicación en el host. Solo fallar si hay HostPort.
 published_ports="$(docker inspect -f '{{range $p, $conf := .NetworkSettings.Ports}}{{range $conf}}{{if .HostPort}}{{$p}}=>{{.HostIp}}:{{.HostPort}} {{end}}{{end}}{{end}}' gamea-authelia 2>/dev/null || true)"
