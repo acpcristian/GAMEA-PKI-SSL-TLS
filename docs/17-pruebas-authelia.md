@@ -107,6 +107,38 @@ listado vacío de IP con intentos contabilizados apunta a que el modo efectivo e
 `user` (el valor por defecto) y no `ip`: el ban se crea sobre `cponce` y se
 revoca con `bans user revoke cponce`.
 
+Si la configuración efectiva **sí** muestra `modes: - 'ip'` y tampoco hay bans de
+usuario, el siguiente nivel es la propia tabla de intentos: si las filas no
+coinciden en IP o en marca de tiempo con la ventana `find_time`, el regulador
+nunca alcanza el umbral.
+
+```bash
+cd /root/gamea-pki/auth
+TMPD=$(mktemp -d) && chmod 700 "$TMPD"
+docker cp gamea-authelia:/data/db.sqlite3 "$TMPD/" >/dev/null
+python3 - "$TMPD/db.sqlite3" <<'PY'
+import sqlite3, sys, datetime
+c = sqlite3.connect(sys.argv[1])
+print("ahora(utc):", datetime.datetime.utcnow().isoformat(timespec="seconds"))
+print("journal:", c.execute("pragma journal_mode").fetchone())
+for t in ("authentication_logs", "banned_ip", "banned_user"):
+    try: print(t, c.execute(f"select count(*) from {t}").fetchone()[0])
+    except Exception as e: print(t, "ERR", e)
+cols = [r[1] for r in c.execute("pragma table_info(authentication_logs)")]
+print("columnas:", cols)
+sel = [x for x in ("time","successful","banned","username","remote_ip","auth_type") if x in cols]
+for r in c.execute(f"select {','.join(sel)} from authentication_logs order by time desc limit 10"):
+    print(r)
+PY
+rm -rf "$TMPD"
+```
+
+Lectura: `authentication_logs` debe tener las filas recientes con
+`successful=0`, `remote_ip=172.16.100.120` y `time` dentro de los últimos 5
+minutos. Si el conteo es 0 (sin errores de escritura) o la IP/tiempo no
+coinciden, el problema está en la filtración de la consulta del regulador y no
+en la política.
+
 ### 2.2 Diferidas hasta publicar `/admin`
 
 | ID | Prueba | Motivo de la espera |
@@ -155,8 +187,8 @@ Salida esperada: la URL cae en la regla `two_factor` (hoy `default_policy: deny`
 | A4 | | | | |
 | A5 | | | | |
 | A6 | 2026-12-13 | root (consola) | OK — `401` con mensaje idéntico a A3 (sin enumeración) | `curl` con usuario inexistente |
-| A7 | 2026-12-13 | root (consola) | Ejecutado — 6 intentos, todos `401` genérico; estado a confirmar con A8 | bucle `curl` desde `172.16.100.120` |
-| A8 | 2026-12-13 | root (consola) | Pendiente — el listado falló por ruta de compose (`/root/gamea-pki` en vez de `auth/`) | `storage bans ip list` |
+| A7 | 2026-12-13 | root (consola) | **Anomalía** — 13 fallos registrados, sin ban de IP ni de usuario | `grep -c 'Unsuccessful 1FA'`; `bans ip/user list` |
+| A8 | 2026-12-13 | root (consola) | **Anomalía** — `No results` en ambos listados | configuración efectiva en contenedor verificada (`modes: ip`) |
 | A9 | | | | |
 | A10 | | | | |
 | A11 | | | | |
