@@ -276,6 +276,7 @@ sudo rm -f /data/coolify/proxy/dynamic/authelia.yml
 - **`users.yml` escribible:** Authelia puede reescribirlo en un reset de contraseña; respaldarlo y no versionarlo.
 - **`trustForwardHeader`:** solo si Traefik es el único borde. Si hay otro proxy, desactivarlo y configurar IPs de confianza.
 - **NTP:** una deriva invalida TOTP.
+- **URI de enrolamiento TOTP:** es equivalente a la contraseña del segundo factor. El script `scripts/enrolar-totp.sh` lo emite solo en `/dev/tty`; no pegarlo en chat, tickets ni capturas. Si se filtra, rotar de inmediato con `--force`.
 - **Sin SMTP:** `notifier.filesystem`; revisar `/data/notifications.txt` y hacer reset presencial.
 - **Break-glass:** SSH/consola al servidor; retirar temporalmente el middleware del router admin o detener Authelia. El portal y `9000` no dependen de Authelia. Registrar el uso.
 - **Respaldo:** volumen `authelia_data`, `users.yml`, configuración y los tres secretos; probar restauración. Sin los secretos, la base no sirve.

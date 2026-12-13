@@ -57,6 +57,16 @@ que se hacen desde la estación de administración autorizada.
 > A7/A8/A9: la regulación banea la **IP de origen**. Si se prueba desde la
 > estación de administración, esa estación queda 15 min sin poder autenticarse;
 > conviene usar un host secundario o revocar el ban de inmediato con A9.
+>
+> La regulación cuenta los fallos desde la IP: dos intentos de A3/A6 hechos
+> desde el propio servidor ya consumen 2 de los 5 del umbral.
+>
+> Búsqueda de eventos de autenticación en los logs (Authelia registra
+> `Successful/Unsuccessful 1FA authentication`):
+>
+> ```bash
+> docker logs gamea-authelia 2>&1 | grep -iE '(un)?successful (1FA|2FA)|regulation' | tail -30
+> ```
 
 ### 2.2 Diferidas hasta publicar `/admin`
 
@@ -102,10 +112,10 @@ Salida esperada: la URL cae en la regla `two_factor` (hoy `default_policy: deny`
 |---|---|---|---|---|
 | A1 | 2026-12-13 | root (consola) | OK — `200`, contenido propio | `curl`; log `apply-authelia-20261213T030321Z.log` |
 | A2 | 2026-12-13 | root (consola) | OK — `{"status":"OK"}` | `curl` |
-| A3 | | | | |
+| A3 | 2026-12-13 | root (consola) | OK — `401` `Authentication failed. Check your credentials.` | `curl` a `/auth/api/firstfactor` |
 | A4 | | | | |
 | A5 | | | | |
-| A6 | | | | |
+| A6 | 2026-12-13 | root (consola) | OK — `401` con mensaje idéntico a A3 (sin enumeración) | `curl` con usuario inexistente |
 | A7 | | | | |
 | A8 | | | | |
 | A9 | | | | |
@@ -123,10 +133,17 @@ Salida esperada: la URL cae en la regla `two_factor` (hoy `default_policy: deny`
 
 > 2026-12-13: al intentar enrolar `cponce` el CLI respondió
 > `cponce already has a TOTP configuration`. El origen de ese TOTP es anterior a
-> esta sesión de trabajo (base creada el 2026-12-13 02:06Z). No hay riesgo de
-> bloqueo porque todavía no existe ninguna ruta con `two_factor`; se recomienda
-> `scripts/enrolar-totp.sh cponce --force` para dejar un dispositivo conocido y
-> verificado en sesión presencial.
+> esta sesión de trabajo (base creada el 2026-12-13 02:06Z). No había riesgo de
+> bloqueo porque todavía no existe ninguna ruta con `two_factor`; se regeneró con
+> `scripts/enrolar-totp.sh cponce --force`.
+>
+> **Incidente de manejo de secreto (mismo día):** el URI `otpauth://` del
+> enrolamiento se pegó en un canal de chat. El secreto se considera
+> **comprometido** y debe rotarse con `--force` antes de cerrar la sesión
+> presencial. Medidas aplicadas: el script ahora emite el URI solo en `/dev/tty`
+> (no se puede capturar con `| tee` ni con `> archivo`), advierte sobre no
+> pegarlo y aborta si no hay terminal interactiva. No se registra el valor en
+> este documento.
 
 ## 5. Criterios de aceptación
 

@@ -82,15 +82,32 @@ if [[ "${FORCE}" -eq 1 ]]; then
 fi
 
 # shellcheck disable=SC2016
-"${cmd[@]}"
+# El URI contiene el secreto compartido: se escribe solo en la terminal
+# (/dev/tty), de modo que ni un pipe (`| tee`) ni una redirección (`> archivo`)
+# lo capturen. Si no hay terminal, se aborta en vez de filtrarlo.
+if [[ ! -w /dev/tty ]]; then
+  die "Sin terminal interactiva (/dev/tty). Ejecutar directamente en la consola."
+fi
+salida="$("${cmd[@]}" 2>&1)" || {
+  printf '%s\n' "${salida}" >&2
+  die "La generación del TOTP falló (ver mensaje anterior)."
+}
+printf '%s\n' "${salida}" > /dev/tty
+unset salida
 
-cat <<EOF
+cat <<'EOF'
 
 == Siguiente ==
 1. Escanee el URI/QR en la app TOTP del titular (o teclee el secreto).
 2. Verifique un código antes de cerrar la sesión presencial.
 3. Entregue códigos de recuperación offline; no los guarde en el servidor.
 4. Registre fecha, usuario y responsable del enrolamiento.
+
+== Higiene del secreto ==
+El URI es equivalente a la contraseña del segundo factor:
+- No lo pegue en chat, correo, tickets ni capturas de pantalla.
+- No lo redirija a archivos: este script lo emite solo en /dev/tty.
+- Si se filtró, regenere de inmediato con --force (el anterior queda inválido).
 
 Nota: el reto de segundo factor solo se ejerce en rutas con policy two_factor
 (hoy /admin, aún sin app). Mientras no exista, la verificación es por código
