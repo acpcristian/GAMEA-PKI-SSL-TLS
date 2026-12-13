@@ -30,7 +30,7 @@ que se hacen desde la estación de administración autorizada.
 | ID | Prueba | Comando / acción | Resultado esperado |
 |---|---|---|---|
 | A1 | `/auth/` sirve el portal de login | `curl -k -sS -o /dev/null -w '%{http_code}\n' https://ssl.ca.elalto.gob.bo/auth/` | `200` y cuerpo distinto al index del portal |
-| A2 | Health de Authelia | `curl -k -sS https://ssl.ca.elalto.gob.bo/auth/api/health` | JSON con `"status":"pass"` |
+| A2 | Health de Authelia | `curl -k -sS https://ssl.ca.elalto.gob.bo/auth/api/health` | JSON `{"status":"OK"}` |
 | A3 | Credenciales inválidas | formulario de login con contraseña errónea | error de autenticación, sin `500` ni traza |
 | A4 | Login válido | usuario `cponce` + contraseña | sesión creada; cookie `gamea_session` |
 | A5 | Logout | botón de salir o `POST /auth/api/logout` | cookie invalidada; `/auth/` vuelve a pedir credenciales |
@@ -87,8 +87,8 @@ Salida esperada: la URL cae en la regla `two_factor` (hoy `default_policy: deny`
 
 | ID | Fecha (UTC) | Responsable | Resultado | Evidencia |
 |---|---|---|---|---|
-| A1 | | | | |
-| A2 | | | | |
+| A1 | 2026-12-13 | root (consola) | OK — `200`, contenido propio | `curl`; log `apply-authelia-20261213T030321Z.log` |
+| A2 | 2026-12-13 | root (consola) | OK — `{"status":"OK"}` | `curl` |
 | A3 | | | | |
 | A4 | | | | |
 | A5 | | | | |
@@ -99,14 +99,21 @@ Salida esperada: la URL cae en la regla `two_factor` (hoy `default_policy: deny`
 | A10 | | | | |
 | A11 | | | | |
 | A12 | | | | |
-| A13 | | | | |
+| A13 | 2026-12-13 | root (consola) | OK — sin `HostPort` | `docker inspect` vacío |
 | A14 | | | | |
 | A15 | | | | |
-| A16 | | | | |
+| A16 | 2026-12-13 | root (consola) | Parcial — política `two_factor` confirmada; reto interactivo pendiente | `authelia access-control check-policy` |
 | A17 | | | | |
-| B1 | | | | |
+| B1 | 2026-12-13 | root (consola) | OK — el archivo contiene `authelia/` | `gamea-stepca-20261213-032253.tar.gz.gpg` |
 | B2 | | | | |
 | B3 | | | | |
+
+> 2026-12-13: al intentar enrolar `cponce` el CLI respondió
+> `cponce already has a TOTP configuration`. El origen de ese TOTP es anterior a
+> esta sesión de trabajo (base creada el 2026-12-13 02:06Z). No hay riesgo de
+> bloqueo porque todavía no existe ninguna ruta con `two_factor`; se recomienda
+> `scripts/enrolar-totp.sh cponce --force` para dejar un dispositivo conocido y
+> verificado en sesión presencial.
 
 ## 5. Criterios de aceptación
 
