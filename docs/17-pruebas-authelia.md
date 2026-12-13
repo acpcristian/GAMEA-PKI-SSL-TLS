@@ -115,7 +115,9 @@ nunca alcanza el umbral.
 ```bash
 cd /root/gamea-pki/auth
 TMPD=$(mktemp -d) && chmod 700 "$TMPD"
-docker cp gamea-authelia:/data/db.sqlite3 "$TMPD/" >/dev/null
+for f in db.sqlite3 db.sqlite3-wal db.sqlite3-shm; do
+  docker cp "gamea-authelia:/data/${f}" "$TMPD/" 2>/dev/null || true
+done
 python3 - "$TMPD/db.sqlite3" <<'PY'
 import sqlite3, sys, datetime
 c = sqlite3.connect(sys.argv[1])
