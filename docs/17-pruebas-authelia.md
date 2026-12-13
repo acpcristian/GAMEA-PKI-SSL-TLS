@@ -157,6 +157,10 @@ print(c.execute("select id, expires, ip, source, reason from banned_ip").fetchal
 | ID | Prueba | Alcance |
 |---|---|---|
 | A16 | Reto TOTP | **Ejecutable hoy en `/auth`**: con un dispositivo enrolado el portal pide el código; la ruta con policy `two_factor` (`/admin`) sigue pendiente |
+
+**Verificado el 2026-12-13:** el login completo del portal (contraseña + TOTP)
+funciona; la política `two_factor` se aplica a `/admin` pero esa ruta aún no
+está publicada, así que la prueba de forward-auth queda para A17.
 | A17 | WebAuthn y forward-auth (`Remote-User`, `Remote-Groups`) | requiere la app administrativa detrás del middleware `authelia@file` |
 
 Mientras A16/A17 esperan, la evidencia de enrolamiento es:
@@ -197,7 +201,7 @@ Salida esperada: la URL cae en la regla `two_factor` (hoy `default_policy: deny`
 | A1 | 2026-12-13 | root (consola) | OK — `200`, contenido propio | `curl`; log `apply-authelia-20261213T030321Z.log` |
 | A2 | 2026-12-13 | root (consola) | OK — `{"status":"OK"}` | `curl` |
 | A3 | 2026-12-13 | root (consola) | OK — `401` `Authentication failed. Check your credentials.` | `curl` a `/auth/api/firstfactor` |
-| A4 | 2026-12-13 | operador (navegador) | Parcial — 1FA correcta desde `172.16.230.5`; login completo pendiente del código TOTP correcto | `authentication_logs` (`successful=1`, `auth_type=1FA`) |
+| A4 | 2026-12-13 | operador (navegador) | **OK** — login completo: contraseña + TOTP aceptado | `authentication_logs` (`1FA` y `TOTP` con `successful=1`) |
 | A5 | | | | |
 | A6 | 2026-12-13 | root (consola) | OK — `401` con mensaje idéntico a A3 (sin enumeración) | `curl` con usuario inexistente |
 | A7 | 2026-12-13 | root (consola) | **OK** — 5 fallos → ban `ID 2` (`Expires 00:29:52-04:00`); el 6.º intento queda `banned=1` | `authentication_logs` + fila en `banned_ip` |
@@ -209,7 +213,7 @@ Salida esperada: la URL cae en la regla `two_factor` (hoy `default_policy: deny`
 | A13 | 2026-12-13 | root (consola) | OK — sin `HostPort` | `docker inspect` vacío |
 | A14 | 2026-12-13 | root (consola) | OK — `200/200/200/404/200` | bucle `curl` a portal, `roots.pem`, health y `:9000/health` |
 | A15 | 2026-12-13 | root (consola) | OK — `/auth/` `504` con Authelia detenida; portal y CA sin cambios | `docker stop/start gamea-authelia` |
-| A16 | 2026-12-13 | root (consola) | Parcial — el portal **sí** pide TOTP; 2 códigos rechazados (`auth_type=TOTP`, `successful=0`) | `authentication_logs`; política `two_factor` confirmada |
+| A16 | 2026-12-13 | operador (navegador) | **OK (portal)** — el reto TOTP se exige y se acepta; `/admin` con forward-auth queda en A17 | login completo + política `two_factor` verificada |
 | A17 | | | | |
 | B1 | 2026-12-13 | root (consola) | OK — el archivo contiene `authelia/` | `gamea-stepca-20261213-032253.tar.gz.gpg` |
 | B2 | | | | |
@@ -236,6 +240,12 @@ Salida esperada: la URL cae en la regla `two_factor` (hoy `default_policy: deny`
 > reloj en el teléfono o en el servidor. Antes de reintentar: verificar
 > `timedatectl` (`NTPSynchronized=yes`) y volver a enrolar escaneando el URI
 > vigente. Los fallos de TOTP no alimentan la regulación (solo cuenta `1FA`).
+>
+> **Resuelto el 2026-12-13:** el reloj del host y del contenedor estaba en UTC y
+> sincronizado, así que la causa era el secreto anterior en la app. Tras reenrolar
+> con `--force` y escanear el secreto vigente, el login completo (contraseña +
+> TOTP) funcionó. Authelia no emite códigos de recuperación: la recuperación de un
+> dispositivo perdido es `storage user totp delete` desde el servidor.
 
 ## 5. Criterios de aceptación
 

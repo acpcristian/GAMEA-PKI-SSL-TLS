@@ -100,7 +100,10 @@ cat <<'EOF'
 == Siguiente ==
 1. Escanee el URI/QR en la app TOTP del titular (o teclee el secreto).
 2. Verifique un código antes de cerrar la sesión presencial.
-3. Entregue códigos de recuperación offline; no los guarde en el servidor.
+3. Registre el enrolamiento (fecha, usuario, responsable). Authelia **no emite
+   códigos de recuperación**: la recuperación de un dispositivo perdido es
+   `authelia storage user totp delete <usuario>` desde el servidor (break-glass),
+   con autorización y registro.
 4. Registre fecha, usuario y responsable del enrolamiento.
 
 == Higiene del secreto ==
