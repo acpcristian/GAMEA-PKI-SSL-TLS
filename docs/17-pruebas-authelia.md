@@ -200,9 +200,9 @@ Salida esperada: la URL cae en la regla `two_factor` (hoy `default_policy: deny`
 | A4 | 2026-12-13 | operador (navegador) | Parcial — 1FA correcta desde `172.16.230.5`; login completo pendiente del código TOTP correcto | `authentication_logs` (`successful=1`, `auth_type=1FA`) |
 | A5 | | | | |
 | A6 | 2026-12-13 | root (consola) | OK — `401` con mensaje idéntico a A3 (sin enumeración) | `curl` con usuario inexistente |
-| A7 | 2026-12-13 | root (consola) | **OK** — el 6.º intento quedó `banned=1`; ban creado a las 03:42:41Z | `authentication_logs` + fila en `banned_ip` |
-| A8 | 2026-12-13 | root (consola) | **OK** — `banned_ip` con `source=regulation`; `bans ip list` salió vacío por consultarlo tras el vencimiento | tabla `banned_ip` vía copia de la SQLite |
-| A9 | | | | |
+| A7 | 2026-12-13 | root (consola) | **OK** — 5 fallos → ban `ID 2` (`Expires 00:29:52-04:00`); el 6.º intento queda `banned=1` | `authentication_logs` + fila en `banned_ip` |
+| A8 | 2026-12-13 | root (consola) | **OK** — `bans ip list`: `172.16.100.120`, `Source=regulation`, `Reason=Exceeding Maximum Retries` | salida del CLI en la consola |
+| A9 | 2026-12-13 | root (consola) | **OK** — `revoke` `SUCCESS` sobre el ban `ID 2`; nuevo ciclo creó `ID 3`, revocado también; listado final `No results` | `bans ip list` + `bans ip revoke` |
 | A10 | | | | |
 | A11 | | | | |
 | A12 | | | | |
