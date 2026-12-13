@@ -84,6 +84,29 @@ que se hacen desde la estación de administración autorizada.
 > docker logs gamea-authelia 2>&1 | grep -iE '(un)?successful (1FA|2FA)|regulation' | tail -30
 > ```
 
+### 2.3 Diagnóstico de la regulación
+
+Si se acumulan fallos y `bans ip list` sigue vacío, comprobar en este orden:
+
+```bash
+cd /root/gamea-pki/auth
+
+# 1) Bans por usuario: si 'modes' no se aplicó, el ban queda en la cuenta, no en la IP
+docker compose -f docker-compose.authelia.yml exec -T gamea-authelia \
+  authelia storage bans user list --config /config/configuration.yml
+
+# 2) ¿Qué archivo monta realmente el contenedor?
+docker inspect -f '{{range .Mounts}}{{.Source}} => {{.Destination}} rw={{.RW}}{{"\n"}}{{end}}' gamea-authelia
+
+# 3) ¿La configuración efectiva tiene el bloque regulation?
+docker exec gamea-authelia cat /config/configuration.yml | grep -A5 '^regulation'
+```
+
+Sin errores de escritura en los logs (`failed to record`/`failed to save ban`), un
+listado vacío de IP con intentos contabilizados apunta a que el modo efectivo es
+`user` (el valor por defecto) y no `ip`: el ban se crea sobre `cponce` y se
+revoca con `bans user revoke cponce`.
+
 ### 2.2 Diferidas hasta publicar `/admin`
 
 | ID | Prueba | Motivo de la espera |
