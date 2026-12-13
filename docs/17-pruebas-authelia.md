@@ -35,9 +35,9 @@ que se hacen desde la estación de administración autorizada.
 | A4 | Login válido | usuario `cponce` + contraseña | sesión creada; cookie `gamea_session` |
 | A5 | Logout | botón de salir o `POST /auth/api/logout` | cookie invalidada; `/auth/` vuelve a pedir credenciales |
 | A6 | No enumeración de usuarios | login con usuario inexistente | mensaje genérico idéntico al de contraseña errónea |
-| A7 | Fuerza bruta | 5+ intentos fallidos **dentro de `find_time` (5 min)** desde la misma IP | el 5.º activa el ban; los siguientes dan `403` |
+| A7 | Fuerza bruta | 5+ intentos fallidos **dentro de `find_time` (5 min)** desde la misma IP | el 5.º **registra** el ban; la respuesta sigue siendo `401` genérico (el ban se confirma con A8) |
 | A8 | Estado de baneos | `docker compose -f docker-compose.authelia.yml exec -T gamea-authelia authelia storage bans ip list --config /config/configuration.yml` | la IP de prueba aparece listada |
-| A9 | Desbloqueo manual | `… authelia storage bans ip revoke <IP> --config /config/configuration.yml` (o `-i <id>`) | la IP desaparece y puede volver a intentar |
+| A9 | Desbloqueo manual | `… authelia storage bans ip revoke <IP> --config /config/configuration.yml` (o `-i <id>`) | el ban desaparece y un **login con contraseña correcta** vuelve a funcionar |
 | A10 | Expiración por inactividad | login, esperar 15 min sin actividad, recargar `/auth/` | exige credenciales de nuevo |
 | A11 | Expiración absoluta | login, actividad intermitente durante 1 h | sesión cerrada a la hora |
 | A12 | Recarga de `users.yml` | editar `users.yml` (p. ej. `displayname`) y guardar | Authelia recarga (`Watching file for changes`); sin reinicio |
@@ -63,8 +63,19 @@ que se hacen desde la estación de administración autorizada.
 >
 > **Observado el 2026-12-13:** un bucle de 4 intentos no disparó el ban porque
 > `max_retries: 5` exige 5 dentro de `find_time: 5m`, y los dos intentos de
-> A3/A6 habían quedado fuera de esa ventana. Para probar A7 hay que lanzar
-> **6 o más** intentos seguidos.
+> A3/A6 habían quedado fuera de esa ventana. Con 6 intentos seguidos sí se
+> alcanza el umbral.
+>
+> **El estado de ban no se ve por HTTP.** El handler de primer factor responde
+> `401` con `Authentication failed. Check your credentials.` tanto a una
+> contraseña errónea como a una IP/usuario baneados (verificado en el código de
+> Authelia 4.39: solo `ErrUserIsBanned` se trata aparte y con el mismo mensaje).
+> La evidencia del ban es siempre `bans ip list`; la del desbloqueo es un
+> **login correcto** tras revocar.
+>
+> Los comandos de `docker compose` se ejecutan desde `/root/gamea-pki/auth`,
+> que es donde está `docker-compose.authelia.yml`; si no, falla con
+> `compose file ... is invalid: no such file or directory`.
 >
 > Búsqueda de eventos de autenticación en los logs (Authelia registra
 > `Successful/Unsuccessful 1FA authentication`):
@@ -121,8 +132,8 @@ Salida esperada: la URL cae en la regla `two_factor` (hoy `default_policy: deny`
 | A4 | | | | |
 | A5 | | | | |
 | A6 | 2026-12-13 | root (consola) | OK — `401` con mensaje idéntico a A3 (sin enumeración) | `curl` con usuario inexistente |
-| A7 | 2026-12-13 | root (consola) | Pendiente — 4 intentos no alcanzan el umbral de 5; repetir con 6 | `curl` ×4 → `401` sin ban |
-| A8 | 2026-12-13 | root (consola) | Pendiente — `No results` (no había ban que listar) | `storage bans ip list` |
+| A7 | 2026-12-13 | root (consola) | Ejecutado — 6 intentos, todos `401` genérico; estado a confirmar con A8 | bucle `curl` desde `172.16.100.120` |
+| A8 | 2026-12-13 | root (consola) | Pendiente — el listado falló por ruta de compose (`/root/gamea-pki` en vez de `auth/`) | `storage bans ip list` |
 | A9 | | | | |
 | A10 | | | | |
 | A11 | | | | |
