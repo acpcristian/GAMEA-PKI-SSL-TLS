@@ -102,6 +102,50 @@ docker compose -f docker-compose.authelia.yml run --rm gamea-authelia \
 
 El primer comando no crea contenedores. El `run` de validación tampoco publica puertos ni activa routers; solo ejecuta el CLI dentro de la imagen.
 
+### 4.4 Errores frecuentes con el hash Argon2id
+
+`scripts/ventana-authelia.sh` aborta con `users.yml: password no es un Argon2id completo (...)`. El mensaje muestra solo los primeros 14 caracteres del valor; interpretación:
+
+| Prefijo mostrado | Causa |
+|---|---|
+| `'<$argon2id$v=1…'` | Residuo de la plantilla: sobra el `<` antes del hash. |
+| `'Digest: $argon…'` | Se copió la etiqueta `Digest: ` de la salida del comando. |
+| `'$argon2id$v=19…'` (corto) | El hash quedó partido en dos líneas por el editor. |
+| vacío / `''` | La línea `password:` quedó sin valor o con comillas desbalanceadas. |
+
+No editar `users.yml` con nano/vi después de pegar el hash: el ajuste de línea, las comillas y el guardado con CRLF rompen el valor. Escribir la línea desde la terminal:
+
+```bash
+cd /root/gamea-pki/auth
+umask 077
+
+# 1) Generar el digest. Copiar SOLO desde $argon2id$ hasta el final (sin "Digest: ").
+docker compose -f docker-compose.authelia.yml run --rm -it gamea-authelia \
+  authelia crypto hash generate argon2
+
+# 2) Pegarlo sin historial ni editor y sustituir la única línea password:.
+read -rsp 'Digest: ' DIGEST; echo
+DIGEST="$DIGEST" python3 - <<'PY'
+import os, re, sys
+d = os.environ.get('DIGEST', '').strip()
+if not re.fullmatch(r'\$argon2id\$v=\d+\$m=\d+,t=\d+,p=\d+\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+', d):
+    sys.exit('Digest invalido: debe empezar en $argon2id$ y caber en una sola linea')
+p = 'users.yml'
+t = open(p, encoding='utf-8').read()
+pat = re.compile(r'(?m)^([ \t]*password:)[ \t]*.*$')
+if len(pat.findall(t)) != 1:
+    sys.exit('users.yml debe tener una sola linea password:')
+t = pat.sub(lambda m: m.group(1) + " '" + d + "'", t)
+open(p, 'w', encoding='utf-8').write(t)
+print('password: actualizado')
+PY
+unset DIGEST
+chmod 600 users.yml
+
+# 3) Volver a validar en modo lectura.
+sudo bash scripts/ventana-authelia.sh
+```
+
 ## 5. Ventana de activación (requiere autorización)
 
 > Esta sección cambia producción. No ejecutarla sin plan, respaldo y aprobación.

@@ -90,7 +90,7 @@ if [[ -n "$(git -C "${REPO_DIR}" status --porcelain)" ]]; then
   die "El repositorio tiene cambios locales; commitear o stashear antes de la ventana."
 fi
 
-for cmd in curl openssl docker git iptables systemctl timedatectl grep stat; do
+for cmd in curl openssl docker git iptables systemctl timedatectl grep sed stat; do
   command -v "${cmd}" >/dev/null 2>&1 || die "Falta el comando ${cmd}."
 done
 docker compose version >/dev/null 2>&1 || die "Docker Compose v2 no está disponible."
@@ -118,10 +118,23 @@ grep -q "default_policy: 'deny'" "${AUTH_DIR}/configuration.yml" \
 if grep -q '<hash-argon2id-generado-localmente>' "${AUTH_DIR}/users.yml"; then
   die "users.yml todavía contiene el hash placeholder; generar el hash Argon2id."
 fi
-# El hash debe empezar justo con $argon2id$. Un prefijo como <$argon2id$
-# (residuo de la plantilla) hace que Authelia no arranque.
-grep -qE "^[[:space:]]*password:[[:space:]]*'\\\$argon2id\\\$" "${AUTH_DIR}/users.yml" \
-  || die "users.yml no contiene un hash Argon2id válido en password: '\$argon2id\$...'."
+# El hash debe ser un Argon2id completo que empiece justo con $argon2id$.
+# Fallan aquí los residuos de plantilla ('<$argon2id$'), el prefijo 'Digest: '
+# al copiar la salida, comillas dobles mal cerradas, un hash partido en varias
+# líneas por el editor o un archivo guardado con CRLF.
+password_lines="$(grep -cE '^[[:space:]]*password:' "${AUTH_DIR}/users.yml" || true)"
+if [[ "${password_lines}" -ne 1 ]]; then
+  die "users.yml debe tener exactamente una línea 'password:'; encontradas ${password_lines}."
+fi
+password_value="$(sed -nE 's/^[[:space:]]*password:[[:space:]]*//p' "${AUTH_DIR}/users.yml")"
+password_value="${password_value%"${password_value##*[![:space:]]}"}"
+password_value="${password_value#\'}"; password_value="${password_value%\'}"
+password_value="${password_value#\"}"; password_value="${password_value%\"}"
+argon2_re='^\$argon2id\$v=[0-9]+\$m=[0-9]+,t=[0-9]+,p=[0-9]+\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+$'
+if [[ ! "${password_value}" =~ ${argon2_re} ]]; then
+  die "users.yml: password no es un Argon2id completo (empieza por '${password_value:0:14}…'); regenerar el hash y escribirlo sin editor."
+fi
+ok "hash Argon2id con formato válido."
 if grep -q 'nombre.apellido' "${AUTH_DIR}/users.yml"; then
   warn "users.yml todavía menciona el usuario de ejemplo 'nombre.apellido'."
 fi
