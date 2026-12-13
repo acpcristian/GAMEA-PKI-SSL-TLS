@@ -141,12 +141,23 @@ minutos. Si el conteo es 0 (sin errores de escritura) o la IP/tiempo no
 coinciden, el problema está en la filtración de la consulta del regulador y no
 en la política.
 
-### 2.2 Diferidas hasta publicar `/admin`
+**Lección del 2026-12-13:** `bans ip list` **oculta los bans vencidos**. El ban
+de IP sí se creó (fila en `banned_ip` con `source=regulation`, vencimiento a los
+15 min) y el 6.º intento quedó marcado `banned=1` en `authentication_logs`; el
+listado salió vacío porque se consultó **después** del vencimiento. Para
+A7-A9 hay que listar de inmediato o leer la tabla:
 
-| ID | Prueba | Motivo de la espera |
+```bash
+# dentro del mismo bloque de inspección
+print(c.execute("select id, expires, ip, source, reason from banned_ip").fetchall())
+```
+
+### 2.2 Reto de segundo factor
+
+| ID | Prueba | Alcance |
 |---|---|---|
-| A16 | Reto TOTP en ruta `two_factor` | hoy no existe ninguna ruta con forward-auth: `/admin` no está publicado |
-| A17 | WebAuthn y forward-auth (`Remote-User`, `Remote-Groups`) | requieren la app administrativa detrás del middleware `authelia@file` |
+| A16 | Reto TOTP | **Ejecutable hoy en `/auth`**: con un dispositivo enrolado el portal pide el código; la ruta con policy `two_factor` (`/admin`) sigue pendiente |
+| A17 | WebAuthn y forward-auth (`Remote-User`, `Remote-Groups`) | requiere la app administrativa detrás del middleware `authelia@file` |
 
 Mientras A16/A17 esperan, la evidencia de enrolamiento es:
 
@@ -186,11 +197,11 @@ Salida esperada: la URL cae en la regla `two_factor` (hoy `default_policy: deny`
 | A1 | 2026-12-13 | root (consola) | OK — `200`, contenido propio | `curl`; log `apply-authelia-20261213T030321Z.log` |
 | A2 | 2026-12-13 | root (consola) | OK — `{"status":"OK"}` | `curl` |
 | A3 | 2026-12-13 | root (consola) | OK — `401` `Authentication failed. Check your credentials.` | `curl` a `/auth/api/firstfactor` |
-| A4 | | | | |
+| A4 | 2026-12-13 | operador (navegador) | Parcial — 1FA correcta desde `172.16.230.5`; login completo pendiente del código TOTP correcto | `authentication_logs` (`successful=1`, `auth_type=1FA`) |
 | A5 | | | | |
 | A6 | 2026-12-13 | root (consola) | OK — `401` con mensaje idéntico a A3 (sin enumeración) | `curl` con usuario inexistente |
-| A7 | 2026-12-13 | root (consola) | **Anomalía** — 13 fallos registrados, sin ban de IP ni de usuario | `grep -c 'Unsuccessful 1FA'`; `bans ip/user list` |
-| A8 | 2026-12-13 | root (consola) | **Anomalía** — `No results` en ambos listados | configuración efectiva en contenedor verificada (`modes: ip`) |
+| A7 | 2026-12-13 | root (consola) | **OK** — el 6.º intento quedó `banned=1`; ban creado a las 03:42:41Z | `authentication_logs` + fila en `banned_ip` |
+| A8 | 2026-12-13 | root (consola) | **OK** — `banned_ip` con `source=regulation`; `bans ip list` salió vacío por consultarlo tras el vencimiento | tabla `banned_ip` vía copia de la SQLite |
 | A9 | | | | |
 | A10 | | | | |
 | A11 | | | | |
@@ -198,7 +209,7 @@ Salida esperada: la URL cae en la regla `two_factor` (hoy `default_policy: deny`
 | A13 | 2026-12-13 | root (consola) | OK — sin `HostPort` | `docker inspect` vacío |
 | A14 | 2026-12-13 | root (consola) | OK — `200/200/200/404/200` | bucle `curl` a portal, `roots.pem`, health y `:9000/health` |
 | A15 | 2026-12-13 | root (consola) | OK — `/auth/` `504` con Authelia detenida; portal y CA sin cambios | `docker stop/start gamea-authelia` |
-| A16 | 2026-12-13 | root (consola) | Parcial — política `two_factor` confirmada; reto interactivo pendiente | `authelia access-control check-policy` |
+| A16 | 2026-12-13 | root (consola) | Parcial — el portal **sí** pide TOTP; 2 códigos rechazados (`auth_type=TOTP`, `successful=0`) | `authentication_logs`; política `two_factor` confirmada |
 | A17 | | | | |
 | B1 | 2026-12-13 | root (consola) | OK — el archivo contiene `authelia/` | `gamea-stepca-20261213-032253.tar.gz.gpg` |
 | B2 | | | | |
@@ -217,6 +228,14 @@ Salida esperada: la URL cae en la regla `two_factor` (hoy `default_policy: deny`
 > (no se puede capturar con `| tee` ni con `> archivo`), advierte sobre no
 > pegarlo y aborta si no hay terminal interactiva. No se registra el valor en
 > este documento.
+>
+> **Fallo de TOTP en el primer login (2026-12-13 04:02-04:03Z):** tras una 1FA
+> correcta desde `172.16.230.5`, dos códigos TOTP fueron rechazados
+> (`auth_type=TOTP`, `successful=0`). Causas probables, en orden: (1) la app
+> conserva el secreto de una generación anterior al `--force`, (2) deriva de
+> reloj en el teléfono o en el servidor. Antes de reintentar: verificar
+> `timedatectl` (`NTPSynchronized=yes`) y volver a enrolar escaneando el URI
+> vigente. Los fallos de TOTP no alimentan la regulación (solo cuenta `1FA`).
 
 ## 5. Criterios de aceptación
 
