@@ -321,10 +321,10 @@ MFA no aplica al API máquina-máquina. Los controles son otros:
 ## 12. Criterios para abrir el gate P0
 
 - [x] HTTPS del portal validado (`/`, `/roots.pem`, `/health` en 200; `/1.0/` en 404).
-- [x] Ventana P0 preparada: `scripts/preflight-ventana-p0.sh` y `scripts/ventana-p0.sh` con respaldo y rollback; **pendiente de ejecutar en el host**.
+- [x] Ventana P0 aplicada en el host (2026-12-12): cadena `GAMEA-PKI` activa con `DROP` por defecto y logging de `9000`.
 - [ ] Firewall aplicado con puertos administrativos restringidos y `DROP` por defecto.
 - [ ] `CA_CIDRS` reducido con inventario y logging de `9000`.
-- [ ] Authelia desplegado y forward-auth probado en `/admin`.
+- [x] Authelia desplegado en `/auth` (2026-12-13); [ ] forward-auth probado en `/admin` (requiere la app administrativa).
 - [ ] App administrativa con RBAC, auditoría y token server-side.
 - [ ] Cuentas nominales con MFA y códigos de recuperación.
 - [ ] Respaldo/restauración de Authelia y break-glass probados.
@@ -338,3 +338,43 @@ MFA no aplica al API máquina-máquina. Los controles son otros:
 - `docs/10-seguridad.md`: firewall, auditoría de `9000`, etapas.
 - `docs/15-https-portal.md`: HTTPS, certificado interno, renovación y rollback.
 - `auth/README.md`: scaffold de Authelia, secretos por archivo, routers y rollback; no se despliega solo.
+
+## 14. Registro de despliegue
+
+### 14.1 Ventana `/auth` — 2026-12-13
+
+| Dato | Valor |
+|---|---|
+| Commit | `6e76ef1` (`main` limpio) |
+| Script | `auth/scripts/ventana-authelia.sh --apply` |
+| Resultado | `exit=0`; `FAIL=0`; `WARN=4` preexistentes |
+| Imagen | `authelia/authelia:4.39.28` |
+| Respaldo/rollback | `/var/backups/gamea-pki/authelia-20261213T030324Z/` |
+| Log completo | `/var/backups/gamea-pki/apply-authelia-20261213T030321Z.log` (`600`) |
+| Usuario | `cponce` (`pki-admins`) — sin segundo factor enrolado |
+
+Verificado tras el arranque:
+
+| Comprobación | Resultado |
+|---|---|
+| `/auth/` | `200` con contenido propio (distinto del index del portal) |
+| `/auth/api/health` | `200` con contenido propio |
+| `/`, `/roots.pem`, `/health` | `200` sin login |
+| `/1.0/health` | `404` (sin cambios) |
+| `:9000/health` | `200` |
+| `/admin/` | index del portal; sin router administrativo |
+| Contenedor | `running`, sin `HostPort`, red `coolify` |
+
+Notas:
+
+- `config validate` **no** valida `users.yml`; el preflight del script sí (PyYAML). Dos intentos previos fallaron por sintaxis de `users.yml` y por un falso positivo de puertos `EXPOSE` (corregidos en `edc9eb8`, `323d916`).
+- `chown: /config/configuration.yml: Read-only file system` es ruido esperado del entrypoint por el montaje `:ro`.
+- Incidente operativo: pegar bloques de comandos dentro de `users.yml` dejó el YAML inválido. Escribir el archivo solo desde terminal y respaldar fuera del repositorio.
+
+### 14.2 Pendiente inmediato
+
+1. Enrolar TOTP/WebAuthn para `cponce` y entregar códigos de recuperación offline.
+2. Probar login, logout, expiración (`1h`/`15m`), regulación de fuerza bruta y break-glass.
+3. Repetir respaldo/restauración del volumen `auth_authelia_data` y de los tres secretos.
+4. Limpiar respaldos obsoletos `authelia-20261213T020624Z`, `021447Z`, `024732Z` y los `apply-*.log` fallidos (clase D, con autorización).
+5. Solo después: app administrativa con RBAC y forward-auth real en `/admin`.

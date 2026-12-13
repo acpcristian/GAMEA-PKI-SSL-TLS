@@ -1,6 +1,6 @@
 # Authelia para rutas administrativas (scaffold)
 
-> **Estado: no desplegado.** Este directorio prepara la autenticación con MFA para una futura ruta `/admin`; no publica funciones administrativas, no modifica la CA y no se aplica solo. Empezar a Authelia con el override de Traefik es un cambio **clase C**: requiere ventana, respaldo y autorización expresa.
+> **Estado: `/auth` desplegado (2026-12-13); `/admin` no publicado.** Este directorio despliega el portal de login con MFA para una futura ruta `/admin`; no publica funciones administrativas, no modifica la CA. Empezar a Authelia con el override de Traefik fue un cambio **clase C** con ventana, respaldo y autorización expresa (ver §5.4).
 
 Diseño y criterios: [`docs/16-auth-mfa.md`](../docs/16-auth-mfa.md).
 
@@ -232,6 +232,29 @@ curl -k -I https://ssl.ca.elalto.gob.bo:9000/health
 
 Esperado: `/auth/` responde el portal de login de Authelia (cuerpo distinto al index del portal); `/`, `/roots.pem` y `/health` siguen en `200` sin login; `/1.0/health` sigue en `404`; `:9000/health` sigue en `200`. `/admin/` puede seguir devolviendo el index del portal (`200`) o `404`: todavía no hay app administrativa. No probar `/admin` como si el forward-auth existiera.
 
+### 5.4 Resultado de la ventana (2026-12-13)
+
+Ejecutada con `--apply`, `exit=0`, commit `6e76ef1`:
+
+| Validación | Resultado |
+|---|---|
+| `users.yml` (hash + YAML) | `[OK]` (preflight PyYAML) |
+| `config validate` | `Configuration parsed and loaded successfully` |
+| Contenedor | `running`, sin `HostPort`, en la red `coolify` |
+| `/auth/` | `200`, contenido propio (distinto del index del portal) |
+| `/auth/api/health` | `200`, contenido propio |
+| `/`, `/roots.pem`, `/health` | `200`, `200`, `200` sin login |
+| `/1.0/health` | `404` (sin cambios) |
+| `:9000/health` | `200` |
+| `/admin/` | sigue sirviendo el index del portal (sin router admin) |
+
+- Respaldo y rollback: `/var/backups/gamea-pki/authelia-20261213T030324Z/`.
+- Salida completa: `/var/backups/gamea-pki/apply-authelia-20261213T030321Z.log` (modo `600`).
+- Usuario habilitado: `cponce` (`pki-admins`); **sin segundo factor enrolado todavía**.
+- `chown: /config/configuration.yml: Read-only file system` en el log es ruido esperado del entrypoint por el montaje `:ro`; no impide el arranque.
+
+Pendiente tras la ventana: enrolar TOTP/WebAuthn, probar login/logout/expiración y fuerza bruta, y solo entonces publicar `/admin`.
+
 ## 6. Rollback
 
 ```bash
@@ -261,7 +284,7 @@ sudo rm -f /data/coolify/proxy/dynamic/authelia.yml
 
 ## 8. Pendientes antes de abrir el gate P0
 
-- [x] Ventana automatizada de `/auth` preparada (`scripts/ventana-authelia.sh`); **no ejecutada**.
+- [x] Ventana automatizada de `/auth` preparada (`scripts/ventana-authelia.sh`) y **ejecutada el 2026-12-13** (§5.4).
 - [ ] Decidir LDAP/AD o mantener identidad local.
 - [ ] Confirmar SMTP o aceptar reset manual.
 - [ ] Implementar la app administrativa con RBAC, auditoría y token de CA server-side.
