@@ -139,6 +139,51 @@ if grep -q 'nombre.apellido' "${AUTH_DIR}/users.yml"; then
   warn "users.yml todavía menciona el usuario de ejemplo 'nombre.apellido'."
 fi
 
+# Sintaxis completa de users.yml: un error de YAML (por ejemplo, un ':' suelto
+# o una indentación rota) hace que Authelia entre en bucle de reinicio justo
+# después de tocar Traefik. Se valida antes, con PyYAML si está disponible.
+if command -v python3 >/dev/null 2>&1; then
+  usuarios_check="$(python3 - "${AUTH_DIR}/users.yml" <<'PY' 2>&1
+import sys
+try:
+    import yaml
+except ImportError:
+    print('SIN_PYYAML')
+    sys.exit(0)
+try:
+    with open(sys.argv[1], encoding='utf-8') as fh:
+        doc = yaml.safe_load(fh)
+except Exception as exc:
+    print(f'YAML inválido: {exc}')
+    sys.exit(0)
+users = doc.get('users') if isinstance(doc, dict) else None
+if not isinstance(users, dict) or not users:
+    print("falta el mapa 'users:' con al menos un usuario")
+    sys.exit(0)
+for name, data in users.items():
+    if not isinstance(data, dict):
+        print(f'usuario {name}: debe ser un mapa de campos')
+        sys.exit(0)
+    pw = data.get('password', '')
+    if not isinstance(pw, str) or not pw.startswith('$argon2id$v='):
+        print(f'usuario {name}: password no es un hash Argon2id')
+        sys.exit(0)
+    faltan = [k for k in ('displayname', 'email') if k not in data]
+    if faltan:
+        print(f"usuario {name}: faltan {', '.join(faltan)}")
+        sys.exit(0)
+print('OK')
+PY
+)"
+  case "${usuarios_check}" in
+    OK) ok "users.yml: YAML válido y usuarios con hash, displayname y email." ;;
+    SIN_PYYAML) warn "PyYAML no disponible; no se valida la sintaxis de users.yml (instalar python3-yaml para el preflight)." ;;
+    *) die "users.yml inválido: ${usuarios_check}." ;;
+  esac
+else
+  warn "python3 no disponible; no se valida la sintaxis de users.yml."
+fi
+
 # Permisos: secretos 0400/0600; users.yml sin lectura para otros.
 for f in \
   "${AUTH_DIR}/secrets/jwt_secret" \
@@ -373,7 +418,17 @@ log "Levantando Authelia con router /auth..."
   up -d)
 
 code=""
+state=""
 for _ in $(seq 1 30); do
+  # Un bucle de reinicio (users.yml/configuration.yml inválidos) devolvería un
+  # 200 fugaz de Traefik o de la propia Authelia: detectarlo de inmediato.
+  state="$(docker inspect -f '{{.State.Status}}' gamea-authelia 2>/dev/null || true)"
+  case "${state}" in
+    restarting|exited|dead)
+      docker logs --tail=80 gamea-authelia 2>&1 || true
+      die "gamea-authelia no arranca (${state}); revisar users.yml y configuration.yml (log arriba)."
+      ;;
+  esac
   code="$(http_code "https://${DOMAIN}/auth/" 443)"
   if [[ "${code}" == "200" ]]; then
     auth_hash="$(body_hash "https://${DOMAIN}/auth/" 443)"
