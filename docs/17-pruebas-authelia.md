@@ -37,13 +37,26 @@ que se hacen desde la estación de administración autorizada.
 | A6 | No enumeración de usuarios | login con usuario inexistente | mensaje genérico idéntico al de contraseña errónea |
 | A7 | Fuerza bruta | 6 intentos fallidos seguidos | a partir del 5.º, bloqueo temporal (`403`/mensaje de baneo) |
 | A8 | Estado de baneos | `docker compose -f docker-compose.authelia.yml exec -T gamea-authelia authelia storage bans ip list --config /config/configuration.yml` | la IP de prueba aparece listada |
-| A9 | Desbloqueo manual | `… authelia storage bans ip revoke --ip <IP> --config /config/configuration.yml` | la IP desaparece y puede volver a intentar |
+| A9 | Desbloqueo manual | `… authelia storage bans ip revoke <IP> --config /config/configuration.yml` (o `-i <id>`) | la IP desaparece y puede volver a intentar |
 | A10 | Expiración por inactividad | login, esperar 15 min sin actividad, recargar `/auth/` | exige credenciales de nuevo |
 | A11 | Expiración absoluta | login, actividad intermitente durante 1 h | sesión cerrada a la hora |
 | A12 | Recarga de `users.yml` | editar `users.yml` (p. ej. `displayname`) y guardar | Authelia recarga (`Watching file for changes`); sin reinicio |
 | A13 | Sin puertos publicados | `docker inspect -f '{{range $p, $conf := .NetworkSettings.Ports}}{{range $conf}}{{if .HostPort}}{{$p}} {{end}}{{end}}{{end}}' gamea-authelia` | vacío |
 | A14 | Regresión portal/CA | `curl` a `/`, `/roots.pem`, `/health`, `/1.0/health`, `:9000/health` | `200`, `200`, `200`, `404`, `200` |
 | A15 | Break-glass | `docker stop gamea-authelia` y repetir A14 + A1 | portal y CA intactos; `/auth/` `502`/`503`; `docker start` restaura |
+
+> A3/A6/A7 se pueden hacer sin navegador:
+>
+> ```bash
+> curl -k -sS -X POST https://ssl.ca.elalto.gob.bo/auth/api/firstfactor \
+>   -H 'Content-Type: application/json' \
+>   -d '{"username":"cponce","password":"<erronea>","keepMeLoggedIn":false}' \
+>   -w '\n%{http_code}\n'
+> ```
+>
+> A7/A8/A9: la regulación banea la **IP de origen**. Si se prueba desde la
+> estación de administración, esa estación queda 15 min sin poder autenticarse;
+> conviene usar un host secundario o revocar el ban de inmediato con A9.
 
 ### 2.2 Diferidas hasta publicar `/admin`
 
