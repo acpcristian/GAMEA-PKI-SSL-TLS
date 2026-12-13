@@ -375,9 +375,11 @@ ok "/auth/ responde ${code}."
 
 state="$(docker inspect -f '{{.State.Status}}' gamea-authelia 2>/dev/null || true)"
 [[ "${state}" == "running" ]] || die "gamea-authelia no está running (${state:-?})."
-ports_json="$(docker inspect -f '{{json .NetworkSettings.Ports}}' gamea-authelia 2>/dev/null || true)"
-if [[ "${ports_json}" != "{}" && "${ports_json}" != "null" ]]; then
-  die "gamea-authelia publica puertos (${ports_json}); debe quedar solo tras Traefik."
+# .NetworkSettings.Ports incluye los puertos EXPOSE de la imagen con valor
+# null; eso no es una publicación en el host. Solo fallar si hay HostPort.
+published_ports="$(docker inspect -f '{{range $p, $conf := .NetworkSettings.Ports}}{{range $conf}}{{if .HostPort}}{{$p}}=>{{.HostIp}}:{{.HostPort}} {{end}}{{end}}{{end}}' gamea-authelia 2>/dev/null || true)"
+if [[ -n "${published_ports// /}" ]]; then
+  die "gamea-authelia publica puertos (${published_ports}); debe quedar solo tras Traefik."
 fi
 network_ok="$(docker inspect -f '{{if index .NetworkSettings.Networks "coolify"}}yes{{end}}' gamea-authelia 2>/dev/null || true)"
 [[ "${network_ok}" == "yes" ]] || die "gamea-authelia no está en la red coolify."
