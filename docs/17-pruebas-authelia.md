@@ -35,7 +35,7 @@ que se hacen desde la estación de administración autorizada.
 | A4 | Login válido | usuario `cponce` + contraseña | sesión creada; cookie `gamea_session` |
 | A5 | Logout | botón de salir o `POST /auth/api/logout` | cookie invalidada; `/auth/` vuelve a pedir credenciales |
 | A6 | No enumeración de usuarios | login con usuario inexistente | mensaje genérico idéntico al de contraseña errónea |
-| A7 | Fuerza bruta | 6 intentos fallidos seguidos | a partir del 5.º, bloqueo temporal (`403`/mensaje de baneo) |
+| A7 | Fuerza bruta | 5+ intentos fallidos **dentro de `find_time` (5 min)** desde la misma IP | el 5.º activa el ban; los siguientes dan `403` |
 | A8 | Estado de baneos | `docker compose -f docker-compose.authelia.yml exec -T gamea-authelia authelia storage bans ip list --config /config/configuration.yml` | la IP de prueba aparece listada |
 | A9 | Desbloqueo manual | `… authelia storage bans ip revoke <IP> --config /config/configuration.yml` (o `-i <id>`) | la IP desaparece y puede volver a intentar |
 | A10 | Expiración por inactividad | login, esperar 15 min sin actividad, recargar `/auth/` | exige credenciales de nuevo |
@@ -43,7 +43,7 @@ que se hacen desde la estación de administración autorizada.
 | A12 | Recarga de `users.yml` | editar `users.yml` (p. ej. `displayname`) y guardar | Authelia recarga (`Watching file for changes`); sin reinicio |
 | A13 | Sin puertos publicados | `docker inspect -f '{{range $p, $conf := .NetworkSettings.Ports}}{{range $conf}}{{if .HostPort}}{{$p}} {{end}}{{end}}{{end}}' gamea-authelia` | vacío |
 | A14 | Regresión portal/CA | `curl` a `/`, `/roots.pem`, `/health`, `/1.0/health`, `:9000/health` | `200`, `200`, `200`, `404`, `200` |
-| A15 | Break-glass | `docker stop gamea-authelia` y repetir A14 + A1 | portal y CA intactos; `/auth/` `502`/`503`; `docker start` restaura |
+| A15 | Break-glass | `docker stop gamea-authelia` y repetir A14 + A1 | portal y CA intactos; `/auth/` `502`/`503`/`504`; `docker start` restaura |
 
 > A3/A6/A7 se pueden hacer sin navegador:
 >
@@ -60,6 +60,11 @@ que se hacen desde la estación de administración autorizada.
 >
 > La regulación cuenta los fallos desde la IP: dos intentos de A3/A6 hechos
 > desde el propio servidor ya consumen 2 de los 5 del umbral.
+>
+> **Observado el 2026-12-13:** un bucle de 4 intentos no disparó el ban porque
+> `max_retries: 5` exige 5 dentro de `find_time: 5m`, y los dos intentos de
+> A3/A6 habían quedado fuera de esa ventana. Para probar A7 hay que lanzar
+> **6 o más** intentos seguidos.
 >
 > Búsqueda de eventos de autenticación en los logs (Authelia registra
 > `Successful/Unsuccessful 1FA authentication`):
@@ -116,15 +121,15 @@ Salida esperada: la URL cae en la regla `two_factor` (hoy `default_policy: deny`
 | A4 | | | | |
 | A5 | | | | |
 | A6 | 2026-12-13 | root (consola) | OK — `401` con mensaje idéntico a A3 (sin enumeración) | `curl` con usuario inexistente |
-| A7 | | | | |
-| A8 | | | | |
+| A7 | 2026-12-13 | root (consola) | Pendiente — 4 intentos no alcanzan el umbral de 5; repetir con 6 | `curl` ×4 → `401` sin ban |
+| A8 | 2026-12-13 | root (consola) | Pendiente — `No results` (no había ban que listar) | `storage bans ip list` |
 | A9 | | | | |
 | A10 | | | | |
 | A11 | | | | |
 | A12 | | | | |
 | A13 | 2026-12-13 | root (consola) | OK — sin `HostPort` | `docker inspect` vacío |
-| A14 | | | | |
-| A15 | | | | |
+| A14 | 2026-12-13 | root (consola) | OK — `200/200/200/404/200` | bucle `curl` a portal, `roots.pem`, health y `:9000/health` |
+| A15 | 2026-12-13 | root (consola) | OK — `/auth/` `504` con Authelia detenida; portal y CA sin cambios | `docker stop/start gamea-authelia` |
 | A16 | 2026-12-13 | root (consola) | Parcial — política `two_factor` confirmada; reto interactivo pendiente | `authelia access-control check-policy` |
 | A17 | | | | |
 | B1 | 2026-12-13 | root (consola) | OK — el archivo contiene `authelia/` | `gamea-stepca-20261213-032253.tar.gz.gpg` |
