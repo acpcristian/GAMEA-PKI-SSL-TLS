@@ -57,3 +57,13 @@ BACKUP_PASSPHRASE_FILE=/root/.config/gamea-pki/backup.pass \
 ```
 
 El modo `--restore-test` crea un contenedor `postgres:16-alpine` efímero, restaura el dump y cuenta los provisioners. No usa el puerto de la CA ni el volumen de producción.
+
+Para el estado de Authelia (desde 2026-12-13) la prueba equivalente es `auth/scripts/prueba-restauracion.sh`, que arranca una copia aislada sin red ni puertos, valida el descifrado de la base (`storage encryption check --verbose`), la supervivencia del TOTP y la política `two_factor`, y repite con una clave distinta como control negativo:
+
+```bash
+cd /root/gamea-pki/auth
+sudo bash scripts/prueba-restauracion.sh          # desde el último respaldo cifrado
+sudo bash scripts/prueba-restauracion.sh --from-live   # desde el contenedor en marcha
+```
+
+Ambas pruebas son de solo lectura sobre producción: no detienen servicios ni modifican volúmenes.

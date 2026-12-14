@@ -371,10 +371,28 @@ Notas:
 - `chown: /config/configuration.yml: Read-only file system` es ruido esperado del entrypoint por el montaje `:ro`.
 - Incidente operativo: pegar bloques de comandos dentro de `users.yml` dejó el YAML inválido. Escribir el archivo solo desde terminal y respaldar fuera del repositorio.
 
-### 14.2 Pendiente inmediato
+### 14.2 Estado de la etapa (actualizado 2026-12-13)
 
-1. Enrolar TOTP/WebAuthn para `cponce` y entregar códigos de recuperación offline.
-2. Probar login, logout, expiración (`1h`/`15m`), regulación de fuerza bruta y break-glass.
-3. Repetir respaldo/restauración del volumen `auth_authelia_data` y de los tres secretos.
-4. Limpiar respaldos obsoletos `authelia-20261213T020624Z`, `021447Z`, `024732Z` y los `apply-*.log` fallidos (clase D, con autorización).
-5. Solo después: app administrativa con RBAC y forward-auth real en `/admin`.
+1. [x] Enrolar TOTP para `cponce` (`auth/scripts/enrolar-totp.sh`); el secreto se rotó con `--force` tras el incidente de manejo. Authelia no emite códigos de recuperación: la recuperación es `storage user totp delete` desde el servidor.
+2. [x] Login completo (contraseña + TOTP), regulación de fuerza bruta (A7–A9), no enumeración (A6), break-glass (A15) y regresión portal/CA (A14).
+3. [ ] Logout (A5), expiración por inactividad (A10), expiración absoluta (A11) y recarga en caliente de `users.yml` (A12).
+4. [ ] Restauración aislada (B2/B3) con `auth/scripts/prueba-restauracion.sh`; B1 (alcance del respaldo) ya verificado.
+5. [ ] Limpiar restos `authelia-*` y `apply-*.log` previos al respaldo general (clase D, con autorización) — procedimiento en `docs/17-pruebas-authelia.md` §7.
+6. [ ] Solo después: app administrativa con RBAC y forward-auth real en `/admin` (A17).
+
+### 14.3 Verificación de la matriz — 2026-12-13
+
+| Bloque | Evidencia |
+|---|---|
+| A1, A2 | `/auth/` `200`; `/auth/api/health` `{"status":"OK"}` |
+| A3, A6 | `401` idéntico con contraseña errónea y con usuario inexistente (sin enumeración) |
+| A4 | sesión creada con contraseña + TOTP; cookie `gamea_session` |
+| A7, A8 | 5 fallos registran ban (`banned_ip`, `source=regulation`, `reason=Exceeding Maximum Retries`) y el 6.º intento queda `banned=1` |
+| A9 | `bans ip revoke` correcto y login posterior con contraseña válida |
+| A13 | contenedor `running` sin `HostPort` |
+| A14 | `/`, `/roots.pem`, `/health` `200`; `/1.0/health` `404`; `:9000/health` `200` |
+| A15 | con Authelia detenido el portal y la CA siguen sirviendo; `/auth/` responde `504`; `docker start` restaura |
+| A16 | el portal exige TOTP tras la contraseña |
+| B1 | `gamea-stepca-20261213-032253.tar.gz.gpg` contiene `authelia/configuration.yml`, `users.yml`, `.env`, `secrets/`, `db.sqlite3` y `notifications.txt` |
+
+Detalle, comandos y tabla de evidencia en `docs/17-pruebas-authelia.md`.
