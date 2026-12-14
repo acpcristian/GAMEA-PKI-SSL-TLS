@@ -139,7 +139,9 @@ ok "B2a: Authelia restaurado arranca (Startup complete)"
 
 salida="$(docker exec "${CT_B2}" authelia storage encryption check --verbose \
   --config /config/configuration.yml 2>&1)" && rc=0 || rc=$?
-if [[ "${rc}" -eq 0 ]]; then
+# La CLI imprime el veredicto y devuelve 0 aunque el resultado sea FAILURE:
+# la evidencia válida es el texto 'Storage Encryption Key Validation: SUCCESS'.
+if [[ "${rc}" -eq 0 ]] && grep -q 'Storage Encryption Key Validation: SUCCESS' <<<"${salida}"; then
   ok "B2b: todas las filas cifradas descifran (encryption check --verbose)"
 else
   printf '%s\n' "${salida}" >&2
@@ -177,8 +179,11 @@ if [[ "${NEGATIVO}" -eq 1 ]]; then
   head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "${R3}/secrets/storage_encryption_key"
   chmod 600 "${R3}/secrets/storage_encryption_key"
 
-  docker rm -f "${CT_B3}" >/dev/null 2>&1 || true
-  docker run -d --name "${CT_B3}" \
+  # Con la clave incorrecta el servidor aborta al arrancar, así que no sirve
+  # lanzarlo en segundo plano y hacer exec (el contenedor ya no está vivo).
+  # Se ejecuta la CLI una sola vez; además imprime SUCCESS/FAILURE y devuelve 0
+  # en ambos casos, por lo que la evidencia es el texto, no el código de salida.
+  salida="$(docker run --rm \
     --network none \
     --security-opt 'no-new-privileges:true' \
     -e TZ="${TZ:-America/La_Paz}" \
@@ -189,12 +194,10 @@ if [[ "${NEGATIVO}" -eq 1 ]]; then
     -v "${R3}/config/users.yml:/config/users.yml" \
     -v "${R3}/secrets:/secrets:ro" \
     -v "${R3}/data:/data" \
-    "${IMAGE}" >/dev/null
-  sleep 5
-
-  salida="$(docker exec "${CT_B3}" authelia storage encryption check --verbose \
+    "${IMAGE}" authelia storage encryption check --verbose \
     --config /config/configuration.yml 2>&1)" && rc=0 || rc=$?
-  if [[ "${rc}" -ne 0 ]] && grep -qiE 'decrypt|cipher|encrypt|key' <<<"${salida}"; then
+  if ! grep -q 'Storage Encryption Key Validation: SUCCESS' <<<"${salida}" \
+     && grep -qE 'Storage Encryption Key Validation: (FAILURE|UNKNOWN)' <<<"${salida}"; then
     ok "B3: con clave distinta la base no descifra (control negativo correcto)"
   else
     printf '%s\n' "${salida}" >&2

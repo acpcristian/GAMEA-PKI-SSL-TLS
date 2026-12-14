@@ -252,6 +252,13 @@ contenedor sin la etiqueta y confirmar que `/pki-test` deja de existir (`404`).
 > El respaldo del 2026-12-13 03:22Z es anterior a la rotación del TOTP de
 > `cponce`; B2c valida que el TOTP del respaldo sobrevive, no que coincida con el
 > vigente. Para validar el estado actual usar `--from-live` o un respaldo nuevo.
+>
+> `authelia storage encryption check` imprime
+> `Storage Encryption Key Validation: SUCCESS|FAILURE` y **devuelve 0 en ambos
+> casos**. Por eso B2b exige el texto `SUCCESS` y B3 exige `FAILURE`/`UNKNOWN` sin
+> `SUCCESS`. B3 ejecuta la CLI en un contenedor de una sola pasada: con la clave
+> incorrecta el servidor aborta al arrancar y no queda vivo para `docker exec`
+> (lección del 2026-12-14).
 
 ## 4. Registro de ejecución
 
