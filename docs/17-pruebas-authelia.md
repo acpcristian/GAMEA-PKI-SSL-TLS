@@ -23,6 +23,19 @@
 Todas las pruebas se ejecutan como root en el servidor, salvo las de navegador,
 que se hacen desde la estación de administración autorizada.
 
+### 1.1 Estado al 2026-12-13
+
+| Bloque | Verde | Pendiente |
+|---|---|---|
+| Portal y salud | A1, A2, A13 | — |
+| Credenciales y sesión | A3, A4, A6, A7, A8, A9 | A5 (logout), A10 (inactividad), A11 (1 h) |
+| Segundo factor | A16 (reto en portal) | A17 (forward-auth con app) |
+| Configuración viva | — | A12 (recarga de `users.yml`) |
+| Continuidad | A14, A15, B1 | B2/B3 (restauración aislada) |
+
+Cerrado fuera de la matriz: rotación del TOTP tras el incidente de manejo del
+secreto, y corrección del script de PowerShell para Windows Server.
+
 ## 2. Matriz de pruebas
 
 ### 2.1 Ejecutables ahora (sin `/admin`)
@@ -84,7 +97,7 @@ que se hacen desde la estación de administración autorizada.
 > docker logs gamea-authelia 2>&1 | grep -iE '(un)?successful (1FA|2FA)|regulation' | tail -30
 > ```
 
-### 2.3 Diagnóstico de la regulación
+### 2.2 Diagnóstico de la regulación
 
 Si se acumulan fallos y `bans ip list` sigue vacío, comprobar en este orden:
 
@@ -152,16 +165,16 @@ A7-A9 hay que listar de inmediato o leer la tabla:
 print(c.execute("select id, expires, ip, source, reason from banned_ip").fetchall())
 ```
 
-### 2.2 Reto de segundo factor
+### 2.3 Reto de segundo factor
 
 | ID | Prueba | Alcance |
 |---|---|---|
 | A16 | Reto TOTP | **Ejecutable hoy en `/auth`**: con un dispositivo enrolado el portal pide el código; la ruta con policy `two_factor` (`/admin`) sigue pendiente |
+| A17 | WebAuthn y forward-auth (`Remote-User`, `Remote-Groups`) | requiere la app administrativa detrás del middleware `authelia@file` |
 
 **Verificado el 2026-12-13:** el login completo del portal (contraseña + TOTP)
 funciona; la política `two_factor` se aplica a `/admin` pero esa ruta aún no
 está publicada, así que la prueba de forward-auth queda para A17.
-| A17 | WebAuthn y forward-auth (`Remote-User`, `Remote-Groups`) | requiere la app administrativa detrás del middleware `authelia@file` |
 
 Mientras A16/A17 esperan, la evidencia de enrolamiento es:
 
@@ -182,6 +195,44 @@ docker compose -f docker-compose.authelia.yml exec -T gamea-authelia \
 ```
 
 Salida esperada: la URL cae en la regla `two_factor` (hoy `default_policy: deny`).
+
+### 2.3.1 Propuesta para verificar forward-auth sin app (A17, **clase C**)
+
+No ejecutar sin autorización. El objetivo es comprobar que el middleware
+`authelia@file` intercepta antes del backend y que, una vez autenticado, Traefik
+inyecta las cabeceras `Remote-*`.
+
+Requisito previo: `/data/coolify/proxy/dynamic/authelia.yml` instalado (ventana
+del 2026-12-13) y respaldo de ese directorio y del compose del portal.
+
+Router temporal (añadir al override de Authelia, **no** al portal):
+
+```yaml
+labels:
+  - 'traefik.http.routers.pki-test-forward.rule=Host(`ssl.ca.elalto.gob.bo`) && PathPrefix(`/pki-test`)'
+  - 'traefik.http.routers.pki-test-forward.entrypoints=https'
+  - 'traefik.http.routers.pki-test-forward.priority=450'
+  - 'traefik.http.routers.pki-test-forward.middlewares=authelia@file'
+  - 'traefik.http.routers.pki-test-forward.service=gamea-authelia'
+  - 'traefik.http.routers.pki-test-forward.tls=true'
+```
+
+Verificación:
+
+```bash
+# Sin sesión: el middleware debe redirigir al login
+curl -k -sS -o /dev/null -w '%{http_code} -> %{redirect_url}\n' \
+  https://ssl.ca.elalto.gob.bo/pki-test
+```
+
+Esperado: `302` hacia `/auth/?rd=...`. Con sesión válida (cookie del navegador)
+la petición llega al backend y responde `404`/`200` según el servicio; las
+cabeceras `Remote-User`/`Remote-Groups` solo se pueden inspeccionar con una app
+que las devuelva, así que esa parte se cierra con la app administrativa real.
+
+Retirada: eliminar el router, `docker compose ... up -d` para recrear el
+contenedor sin la etiqueta y confirmar que `/pki-test` deja de existir (`404`).
+
 
 ## 3. Respaldo y restauración
 
@@ -264,3 +315,53 @@ Salida esperada: la URL cae en la regla `two_factor` (hoy `default_policy: deny`
 - `auth/scripts/prueba-restauracion.sh` — restauración aislada (B2) y control negativo (B3).
 - CLI oficial: `authelia storage user totp generate`, `authelia storage bans ip`,
   `authelia access-control check-policy`.
+
+## 7. Mantenimiento y limpieza (**clase D**)
+
+Durante la puesta en marcha quedaron restos que no son necesarios para operar:
+copias de seguridad puntuales de `authelia/` anteriores a la inclusión en el
+respaldo general y registros `apply-*.log` de ventanas fallidas. Su borrado es
+**clase D**: requiere autorización expresa, listado previo y verificación de que
+existe un respaldo vigente que ya incluya Authelia (B1).
+
+Regla previa: no se borra nada hasta confirmar que el respaldo más reciente
+contiene `authelia/users.yml`, `authelia/db.sqlite3` y `authelia/secrets/`.
+
+```bash
+# 1) Inventario (solo lectura)
+sudo ls -lh /var/backups/gamea-pki/
+sudo ls -lh /var/backups/gamea-pki/authelia-* 2>/dev/null
+sudo ls -lh /var/backups/gamea-pki/apply-*.log 2>/dev/null
+
+# 2) Confirmar que el respaldo general más reciente incluye Authelia (B1)
+ULTIMO="$(sudo ls -t /var/backups/gamea-pki/gamea-stepca-*.tar.gz.gpg | head -n1)"
+sudo gpg --batch --quiet --passphrase-file /root/.config/gamea-pki/backup.pass \
+  -d "${ULTIMO}" | tar -tzf - | grep -E '^authelia/(users\.yml|db\.sqlite3|secrets/)'
+```
+
+Solo si el paso 2 muestra los tres elementos, el responsable autoriza el
+borrado concreto (lista exacta, no comodines) y se ejecuta:
+
+```bash
+# 3) Borrado autorizado, uno por uno
+sudo rm -v /var/backups/gamea-pki/authelia-<fecha>.tar.gz
+sudo rm -v /var/backups/gamea-pki/apply-<fecha>.log
+```
+
+Reversión: no aplica (borrado definitivo); por eso el paso 1 y 2 son
+obligatorios y el respaldo general no se toca en ningún caso.
+
+## 8. Próximos pasos operativos
+
+| Orden | Acción | Responsable | Evidencia a registrar |
+|---|---|---|---|
+| 1 | A5: cerrar sesión en `/auth` y confirmar que la cookie deja de valer | operador | `302` a login y `Set-Cookie` de borrado |
+| 2 | B2/B3: `sudo bash auth/scripts/prueba-restauracion.sh` | operador | líneas `[ OK ]` de B2a/B2b/B2c y B3 |
+| 3 | A12: editar `users.yml` en caliente (con respaldo previo) | operador | recarga sin reinicio + login correcto |
+| 4 | A10/A11: 15 min de inactividad y 1 h absoluta | operador | expiración y redirección a `/auth` |
+| 5 | A17: router temporal `authelia@file` (§2.3.1) o app administrativa | autorización C | `302` sin sesión; `404/200` con sesión |
+| 6 | Ventana de kernel: `6.8.0-41` → `6.8.0-155` + `docker.service` | autorización C | `uname -r`, `needrestart -r l`, CA y portal OK |
+
+Ningún paso de la tabla modifica la CA ni los certificados ya emitidos; los
+pasos 5 y 6 requieren ventana y aprobación expresa por su impacto en TLS y
+contenedores.

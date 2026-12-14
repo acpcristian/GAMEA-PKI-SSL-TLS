@@ -280,17 +280,22 @@ sudo rm -f /data/coolify/proxy/dynamic/authelia.yml
 - **Sin SMTP:** `notifier.filesystem`; revisar `/data/notifications.txt` y hacer reset presencial.
 - **Break-glass:** SSH/consola al servidor; retirar temporalmente el middleware del router admin o detener Authelia. El portal y `9000` no dependen de Authelia. Registrar el uso.
 - **Respaldo:** volumen `authelia_data`, `users.yml`, configuración y los tres secretos; probar restauración. Sin los secretos, la base no sirve.
+- **Restauración:** `scripts/prueba-restauracion.sh` levanta una copia aislada (sin red ni puertos) desde el respaldo cifrado y valida descifrado, TOTP y política; incluye control negativo con clave distinta.
+- **Limpieza de restos:** las copias puntuales `authelia-*` y los `apply-*.log` anteriores al respaldo general son **clase D**; el procedimiento con verificación previa está en `docs/17-pruebas-authelia.md` §7. No borrar sin autorización expresa.
 - **Actualizaciones:** imagen fijada; cambiar tag/digest en ventana, validar y tener rollback.
 - **RBAC:** Authelia autentica y aplica MFA; la autorización fina (lectura/emisión/revocación) y la auditoría de acciones son responsabilidad de la app administrativa.
 
 ## 8. Pendientes antes de abrir el gate P0
 
 - [x] Ventana automatizada de `/auth` preparada (`scripts/ventana-authelia.sh`) y **ejecutada el 2026-12-13** (§5.4).
+- [x] A1–A4, A6–A9, A13–A16 en verde; A15 (break-glass) verificado sin impacto en portal ni CA (`docs/17-pruebas-authelia.md` §1.1).
+- [ ] A5 (logout), A10 (inactividad), A11 (expiración absoluta) y A12 (recarga de `users.yml`).
+- [ ] B2/B3: ejecutar `scripts/prueba-restauracion.sh` en ventana de lectura.
 - [ ] Decidir LDAP/AD o mantener identidad local.
 - [ ] Confirmar SMTP o aceptar reset manual.
 - [ ] Implementar la app administrativa con RBAC, auditoría y token de CA server-side.
 - [ ] Cuando exista el router admin, probar forward-auth real en `/admin` (302/401, nunca 200 directo). Antes de esa etapa `/admin/` puede servir el index del portal o `404`.
 - [ ] Enrolar cuentas nominales con TOTP/WebAuthn y entregar códigos offline.
 - [ ] Probar baja de usuario, expiración de sesión, fuerza bruta y break-glass.
-- [ ] Respaldar/restaurar Authelia y documentar el procedimiento; la prueba aislada es `scripts/prueba-restauracion.sh` (B2/B3 en `docs/17-pruebas-authelia.md`).
+- [x] Procedimiento de respaldo/restauración de Authelia documentado (`docs/17-pruebas-authelia.md` §3) con script de prueba aislada; falta la ejecución real (B2/B3).
 - [ ] Aprobación expresa para publicar la primera función administrativa.
