@@ -286,7 +286,7 @@ Leyenda: ✅ cumple · 🟡 parcial · 🔴 no cumple · ⚪ no verificable.
 | Instalación de raíz Linux | ✅ | `linux/instalar-ca.sh` con fingerprint. |
 | Emisión Linux | ✅ | `linux/solicitar-certificado.sh`. |
 | Renovación Linux | 🟡 | `renovar-certificado.sh`; sin validación previa ni rollback. |
-| Instalación/renovación Windows | 🟡 | Scripts existen; **`solicitar-certificado.ps1` usa process substitution no compatible con PowerShell 5.1**. |
+| Instalación/renovación Windows | 🟡 | `solicitar-certificado.ps1` corregido: sin process substitution, contraseña del PFX en archivo temporal, limpieza garantizada y `-KeepPrivateKey`/`-SkipIis`. Falta probarlo en un Windows Server real. |
 | IIS binding | 🟡 | `AddSslCertificate`; sin validación ni rollback. |
 | Orquestación central | 🔴 | No existe. |
 | Validación certificado/clave/SAN/cadena | 🔴 | No implementada. |
@@ -397,7 +397,7 @@ Leyenda: ✅ cumple · 🟡 parcial · 🔴 no cumple · ⚪ no verificable.
 1. **Política de emisión no aplicada:** `config/ca-policy-template.json` es solo plantilla; sin política, la CA podría emitir para dominios no autorizados y con vigencias no institucionales. Verificar `ca.json` y aplicar con respaldo.
 2. **Repositorio público:** expone IPs, gateway, DNS, FQDN y arquitectura. Hacer privado (con deploy key/GitHub App) o sanitizar.
 3. **Custodia de raíz incumplida:** `root_ca_key` está **PRESENTE** y cifrada con passphrase en el contenedor. Retirarla a custodia offline cifrada, verificar la copia, custodiar la passphrase por separado y documentar ubicación, responsables y recuperación.
-4. **Bug PowerShell 5.1:** `windows/solicitar-certificado.ps1` usa `<(...)`, que es error de parseo en Windows PowerShell 5.1 (habitual en Windows Server 2012/2016). Reemplazar por archivo temporal siempre.
+4. **Bug PowerShell 5.1 (corregido el 2026-12-13):** `windows/solicitar-certificado.ps1` usaba `<(...)`, error de parseo en Windows PowerShell 5.1. Ahora escribe la contraseña del PFX en un archivo temporal, valida con `#Requires -Version 5.1`, comprueba `step`/raíz/administrador y limpia PFX, contraseña y clave privada en `finally`.
 5. **Entrypoint consolidado:** se eliminó `scripts/ca-entrypoint.sh`; el compose usa `ca/ca-entrypoint.sh`.
 6. **Provisioners sin inventariar:** la base tiene tablas ACME, pero no se confirmó qué provisioners están activos (`provisioners` está en PostgreSQL, no en `ca.json`). La tabla es clave-valor (`nkey`/`nvalue` bytea) con 1 fila y no se puede listar por SQL; usar `step ca provisioner list` filtrando solo `name`, `type` y `claims`. Documentar y agregar ACME con política restringida si falta.
 7. **Sin inventario ni auditoría de aplicación:** la DB de la CA no es un inventario institucional. Crear app complementaria.
@@ -625,7 +625,7 @@ Cada ola exige: respaldo previo, ventana, aprobación, validación y rollback. N
 | `docs/15-runbooks.md` | Incidentes: CA caída, clave comprometida, vencimiento masivo, restauración. | Ninguno |
 | `docs/16-inventario.md` | Inventario de servidores, certificados y puertos. | Ninguno |
 | `docs/17-pruebas-evidencias.md` | Plantilla de evidencia para las 17 pruebas. | Ninguno |
-| `windows/solicitar-certificado.ps1` | Eliminar process substitution (PS 5.1). | Bajo |
+| `windows/solicitar-certificado.ps1` | ~~Eliminar process substitution (PS 5.1).~~ Hecho el 2026-12-13. | Bajo |
 | `scripts/ca-entrypoint.sh` | Eliminado el 2026-12-10; única copia en `ca/`. | — |
 | `docker-compose.yml` | Rotación de logs del portal, pin de digests, hardening. | Medio |
 | `portal/nginx.conf` | Restringir `/1.0/`, separar endpoints públicos. | Medio |

@@ -10,7 +10,17 @@
 .\windows\solicitar-certificado.ps1 -Fqdn "siregar.elalto.gob.bo" -IisSiteName "Default Web Site"
 ```
 
-El script genera la clave localmente, importa el certificado en `Cert:\LocalMachine\My`, configura el binding HTTPS en IIS y elimina archivos temporales PFX/contraseña.
+El script genera la clave localmente, importa el certificado en `Cert:\LocalMachine\My`, configura el binding HTTPS en IIS y elimina archivos temporales PFX/contraseña. Requiere PowerShell 5.1 o superior, `step` en `PATH` y una consola elevada.
+
+Opciones útiles:
+
+| Parámetro | Efecto |
+|---|---|
+| `-KeepPrivateKey` | conserva `C:\PKI\certs\<fqdn>.key` para renovaciones |
+| `-SkipIis` | solo emite e importa, sin tocar IIS |
+| `-WorkDir <ruta>` | cambia el directorio temporal (por defecto `C:\PKI\certs`) |
+
+Comportamiento en fallo: el PFX y el archivo de contraseña se borran siempre (`finally`); la clave privada solo se conserva con `-KeepPrivateKey`. Corregido el 2026-12-13: la versión anterior usaba process substitution, que es error de parseo en PowerShell 5.1.
 
 ## 3. Alternativa sin `step`: bootstrap HTTP + huella
 

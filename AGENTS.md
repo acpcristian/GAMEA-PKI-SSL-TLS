@@ -122,7 +122,7 @@ Toda tarea debe reportarse con esta estructura:
 - **Solo existe MCP de Coolify** (sin shell/SSH). Para diagnóstico usar `scripts/auditoria-readonly.sh` o solicitar ejecución manual.
 - El portal actual es **estático y sin autenticación**; no publicar nada nuevo hasta cerrar P0.
 - El respaldo `scripts/backup.sh` incluye PostgreSQL, `/home/step` y, si existe, el estado de Authelia (`users.yml`, `configuration.yml`, `.env`, `secrets/` y la SQLite); aborta si detecta `root_ca_key`; verificar restauración antes de usarlo como DR definitivo.
-- `windows/solicitar-certificado.ps1` usa process substitution incompatible con PowerShell 5.1; corregir antes de usar en Windows Server.
+- `windows/solicitar-certificado.ps1` corregido el 2026-12-13: sin process substitution (PowerShell 5.1), contraseña del PFX en archivo temporal con limpieza garantizada, validación de `step`/raíz/administrador, `-KeepPrivateKey` y `-SkipIis`; falta probarlo en un Windows Server real.
 - `ca/ca-entrypoint.sh` es el entrypoint usado por el compose; la copia `scripts/ca-entrypoint.sh` se eliminó el 2026-12-10 por estar desactualizada.
 - El repositorio es público; no agregar secretos ni topología sensible.
 
