@@ -1,0 +1,166 @@
+# 18. Ventana de kernel y reinicio controlado
+
+> **Clase C.** Reiniciar el host detiene Docker, la CA y el portal durante el
+> arranque. Requiere ventana, respaldo verificado y aprobación expresa.
+> **Estado:** procedimiento preparado, no ejecutado todavía.
+> **Fecha del análisis:** 2026-12-14.
+
+## 1. Objetivo
+
+Pasar del kernel en ejecución `6.8.0-41-generic` al kernel ya instalado
+`6.8.0-155-generic`, aplicar los parches pendientes de `noble-updates`/
+`noble-security` y reiniciar una sola vez para que Docker, la CA, el portal y
+Authelia arranquen con el kernel nuevo. Incluye el reinicio diferido de
+`docker.service` que `needrestart` dejó pendiente.
+
+No cambia firewall, DNS, certificados, configuración de la CA ni el compose. No
+despliega nada nuevo.
+
+## 2. Estado actual (evidencia)
+
+| Elemento | Valor |
+|---|---|
+| SO | Ubuntu Server 24.04 LTS |
+| Kernel en ejecución | `6.8.0-41-generic` |
+| Kernel instalado | `6.8.0-155-generic` |
+| `/var/run/reboot-required` | presente |
+| `needrestart` | difirió `docker.service` |
+| CA / portal / Authelia | `running`, sin cambios pendientes |
+| Respaldo | `backup.sh` incluye CA, PostgreSQL y Authelia; verificación con `verificar-respaldo.sh` |
+| Certificado del portal | vigente hasta 2027-01-09 (renovación automática activa) |
+
+Fuente: `docs/14-analisis-brecha-prompt-vs-produccion.md` (hallazgo 16,
+reconfirmado el 2026-12-13). El estado real se confirma con
+`scripts/preflight-ventana-kernel.sh`.
+
+## 3. Procedimiento
+
+### 3.1 Preflight (solo lectura)
+
+```bash
+cd /root/gamea-pki
+sudo bash scripts/preflight-ventana-kernel.sh
+```
+
+Comprueba kernel en ejecución/instalado, `/boot`, espacio, NTP, Docker y
+contenedores, endpoints (`/`, `/roots.pem`, `/health`, `/1.0/health`, `:9000`,
+`/auth/`), certificado servido, respaldo reciente, passphrase legible y unidades
+fallidas. **No modifica nada.** Si hay `FAIL`, no abrir la ventana.
+
+### 3.2 Preparación (dry-run y respaldo)
+
+```bash
+sudo bash scripts/ventana-kernel.sh            # dry-run: muestra el plan
+sudo bash scripts/ventana-kernel.sh --apply    # respalda y prepara, sin reiniciar
+```
+
+`--apply` ejecuta, en este orden:
+
+1. Preflight y bloqueo contra ventanas simultáneas.
+2. Snapshot en `/var/backups/gamea-pki/ventana-kernel-<fecha>/`: `uname`,
+   `dpkg` de kernels, `docker ps`/`inspect`, unidades fallidas, iptables, `df`,
+   memoria y rutas.
+3. `scripts/backup.sh` con la passphrase del timer.
+4. `sha256sum -c` del respaldo y `scripts/verificar-respaldo.sh`
+   (contenido de CA/PostgreSQL/Authelia). Si falla, aborta.
+5. Validación final de portal, CA y Authelia antes de continuar.
+
+Sin `--upgrade` no se instala nada; solo se prepara el reinicio al kernel que ya
+está en `/boot`.
+
+### 3.3 Parcheo opcional
+
+```bash
+sudo bash scripts/ventana-kernel.sh --apply --upgrade
+```
+
+Ejecuta `apt-get update` y `apt-get -y --with-new-pkgs upgrade` con
+`NEEDRESTART_MODE=l` y `NEEDRESTART_SUSPEND=1`: instala paquetes nuevos
+(incluido el kernel si faltara) y **no reinicia servicios ahora**; el reinicio
+los levanta con el kernel nuevo. No hace `dist-upgrade` ni elimina paquetes.
+Puede haber un corte breve si algún trigger de `dpkg` reinicia `docker`, por eso
+se hace dentro de la ventana.
+
+### 3.4 Reinicio (opt-in explícito)
+
+```bash
+sudo CONFIRM_REBOOT=YES bash scripts/ventana-kernel.sh --apply --reboot
+```
+
+`--apply --reboot` repite preflight y respaldo, valida y recién entonces
+`systemctl reboot`. Sin `CONFIRM_REBOOT=YES` el script se detiene antes. El
+reinicio tarda; la sesión SSH se corta.
+
+### 3.5 Validación posterior
+
+```bash
+sudo bash scripts/ventana-kernel.sh --check
+```
+
+Espera hasta 5 minutos a que portal y CA respondan, y hasta 3 minutos a
+Authelia. Comprueba:
+
+- `uname -r` = kernel objetivo y `/var/run/reboot-required` ausente.
+- `docker.service` activo; `gamea-step-ca`, `gamea-step-db`, `gamea-pki-portal`
+  y (si estaba) `gamea-authelia` en ejecución; mismas imágenes que antes.
+- Endpoints `200/200/200/404/200` y `/auth/` `200`.
+- Traefik sirve el mismo certificado del archivo.
+- NTP sincronizado (TOTP depende de la hora) y Coolify local responde.
+
+La salida queda en `<WORK_DIR>/post-check.log`; `FAIL>0` cierra la ventana como
+fallida.
+
+## 4. Riesgos y mitigaciones
+
+| Riesgo | Mitigación |
+|---|---|
+| Corte de CA/portal durante el arranque | Ventana; el estado es persistente (volúmenes `step_ca_data`, `step_db_data`, `authelia_data`). |
+| El host no vuelve a la red | Consola del hipervisor y arranque del kernel anterior desde GRUB. |
+| `/boot` lleno al instalar kernel | El preflight falla con menos de 100 MB libres. |
+| Fallo de `apt` a mitad | `set -e` aborta antes del reinicio; revisar `apt.log` y `dpkg --audit`. |
+| Certificado vencido tras el reinicio | Preflight falla si vence en ≤7 días; el timer renueva si quedan ≤15. |
+| Authelia no vuelve | `restart: unless-stopped`; la validación reintenta 3 min; break-glass en `docs/17`. |
+| Sesiones TOTP invalidadas por reloj | NTP se comprueba antes y después. |
+| Respaldo no restaurable | `verificar-respaldo.sh` corre antes del reinicio; si falla, no se reinicia. |
+
+Ventana sugerida: fuera de horario de emisión de certificados, con la estación
+de administración conectada y el hipervisor accesible. No coincide con ventanas
+de firewall, TLS o Authelia.
+
+## 5. Reversión
+
+El script no reinstala el kernel antiguo automáticamente. Si el host arranca
+pero algo falla de forma crítica:
+
+1. **Volver al kernel anterior** (preferido): reiniciar y, en GRUB, elegir
+   *Advanced options for Ubuntu* → `6.8.0-41-generic` → arrancar. Docker y los
+   contenedores usan los mismos volúmenes; no se pierde estado.
+2. Confirmar con el post-check: `uname -r`, portal, CA, Authelia y NTP.
+3. Congelar la actualización mientras se diagnostica:
+   `sudo apt-mark hold linux-image-6.8.0-155-generic` (liberar con `unhold`).
+4. No eliminar el kernel antiguo ni el respaldo hasta validar varios días.
+
+Si el arranque nuevo no llega a la red, usar la consola del hipervisor, elegir el
+kernel anterior en GRUB y registrar el incidente.
+
+## 6. Autorización y registro
+
+- [ ] Autorización expresa de la ventana (clase C), fecha y responsable.
+- [ ] Preflight sin `FAIL`.
+- [ ] Respaldo nuevo verificado (`sha256` + `verificar-respaldo.sh`).
+- [ ] Reinicio autorizado con `CONFIRM_REBOOT=YES`.
+- [ ] Post-check con `FAIL=0`; registrar `uname -r` y hora UTC.
+
+| Fecha (UTC) | Responsable | Acción | Resultado | Evidencia |
+|---|---|---|---|---|
+| | | | | |
+
+## 7. Referencias
+
+- `scripts/preflight-ventana-kernel.sh` — preflight de solo lectura.
+- `scripts/ventana-kernel.sh` — respaldo, parcheo opcional y reinicio opt-in.
+- `scripts/post-ventana-kernel.sh` — validación posterior y evidencia.
+- `scripts/backup.sh` y `scripts/verificar-respaldo.sh` — respaldo y verificación.
+- `docs/11-respaldos.md` — custodia y restauración.
+- `docs/17-pruebas-authelia.md` — break-glass y matriz de Authelia.
+- `docs/14-analisis-brecha-prompt-vs-produccion.md` — hallazgo del kernel.

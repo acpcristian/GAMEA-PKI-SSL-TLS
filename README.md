@@ -22,12 +22,18 @@ Infraestructura centralizada de gestión de certificados SSL/TLS para el **Gobie
 - `docs/14-analisis-brecha-prompt-vs-produccion.md`: Análisis de brecha, riesgos P0 y plan de implementación por olas.
 - `docs/15-https-portal.md`: HTTPS del portal, certificado interno, router Traefik y renovación automática.
 - `docs/16-auth-mfa.md`: Diseño de autenticación/MFA para funciones administrativas (Authelia + forward-auth).
-- `auth/`: Scaffold de Authelia para `/admin` (configuración, compose aislado, middleware, rutas de secretos y rollback). **No desplegado.**
+- `docs/17-pruebas-authelia.md`: Matriz de pruebas de `/auth`, evidencias y runbook de sesión/recarga.
+- `docs/18-ventana-kernel.md`: Preflight, ventana y validación del reinicio de kernel (`6.8.0-41` → `6.8.0-155`).
+- `auth/`: Authelia para `/auth` y `/admin` (configuración, compose aislado, middleware, rutas de secretos y rollback). `/auth` desplegado el 2026-12-13; la app administrativa de `/admin` sigue pendiente.
 - `auth/scripts/ventana-authelia.sh`: Activación controlada de `/auth` con preflight, respaldo y rollback; dry-run por defecto.
+- `auth/scripts/prueba-restauracion.sh`: Restauración aislada de Authelia (B2) y control negativo (B3), sin tocar producción.
 - `AGENTS.md`: Protocolo operativo, reglas de seguridad y formato de respuesta para agentes.
 - `scripts/auditoria-readonly.sh`: Auditoría de solo lectura para la Fase 1 (no modifica el sistema).
 - `scripts/preflight-ventana-p0.sh`: Preflight de solo lectura para firewall + renovación TLS.
 - `scripts/ventana-p0.sh`: Ventana P0 con respaldo, firewall etapa 1, timer TLS y rollback generado (dry-run por defecto).
+- `scripts/preflight-ventana-kernel.sh`: Preflight de solo lectura para la ventana de kernel.
+- `scripts/ventana-kernel.sh`: Respaldo verificado, parcheo opcional y reinicio opt-in (`CONFIRM_REBOOT=YES`).
+- `scripts/post-ventana-kernel.sh`: Validación posterior al reinicio con evidencia en `post-check.log`.
 - `backups/`: Política de respaldos externos cifrados.
 
 ## Despliegue en Coolify

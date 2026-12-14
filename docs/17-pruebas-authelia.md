@@ -368,7 +368,7 @@ obligatorios y el respaldo general no se toca en ningún caso.
 | 3 | A12: editar `users.yml` en caliente (con respaldo previo) | operador | recarga sin reinicio + login correcto |
 | 4 | A10/A11: 15 min de inactividad y 1 h absoluta | operador | expiración y redirección a `/auth` |
 | 5 | A17: router temporal `authelia@file` (§2.3.1) o app administrativa | autorización C | `302` sin sesión; `404/200` con sesión |
-| 6 | Ventana de kernel: `6.8.0-41` → `6.8.0-155` + `docker.service` | autorización C | `uname -r`, `needrestart -r l`, CA y portal OK |
+| 6 | Ventana de kernel: `6.8.0-41` → `6.8.0-155` + `docker.service` | autorización C | `uname -r`, `needrestart -r l`, CA y portal OK; procedimiento en `docs/18-ventana-kernel.md` |
 
 Ningún paso de la tabla modifica la CA ni los certificados ya emitidos; los
 pasos 5 y 6 requieren ventana y aprobación expresa por su impacto en TLS y

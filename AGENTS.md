@@ -136,8 +136,10 @@ Toda tarea debe reportarse con esta estructura:
 - `docs/15-https-portal.md` — HTTPS, certificado interno y renovación.
 - `docs/16-auth-mfa.md` — diseño de auth/MFA para funciones administrativas.
 - `docs/17-pruebas-authelia.md` — matriz de pruebas de `/auth` con evidencia.
+- `docs/18-ventana-kernel.md` — preflight, ventana de kernel y validación posterior.
 - `config/ca-policy-template.json` — política de emisión propuesta.
 - `scripts/auditoria-readonly.sh` — auditoría de solo lectura.
+- `scripts/preflight-ventana-kernel.sh`, `scripts/ventana-kernel.sh` y `scripts/post-ventana-kernel.sh` — ventana de kernel (clase C) con respaldo y reinicio opt-in.
 
 ---
 
