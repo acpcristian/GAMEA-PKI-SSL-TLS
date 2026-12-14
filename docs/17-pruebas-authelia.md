@@ -409,32 +409,32 @@ sudo install -d -m 700 /var/backups/gamea-pki
 sudo cp -a users.yml "${BK}"
 sudo test -s "${BK}" || { echo 'respaldo inválido'; exit 1; }
 
-# Cambio inocuo: solo el nombre visible, no el hash ni los grupos.
-sudo sed -i "s/^\( *displayname: *\).*/\1'A12 $(date -u +%H:%M)'/" users.yml
+# Cambio inocuo in-place (sin sed -i ni rename) para conservar el inodo del bind mount:
+sudo sed "s/^\( *displayname: *\).*/\1'A12 $(date -u +%H:%M)'/" "${BK}" | sudo tee users.yml >/dev/null
 if ! sudo python3 -c 'import yaml; yaml.safe_load(open("users.yml"))'; then
-  echo 'YAML inválido: restaurando'
-  sudo cp -a "users.yml.a12-${TS}" users.yml
+  echo 'YAML inválido: restaurando in-place'
+  sudo tee users.yml < "${BK}" >/dev/null
   exit 1
 fi
 echo 'YAML válido'
 
 # No debe haber reinicio del contenedor; sí una recarga del backend de archivos.
-# El watcher vigila el directorio, así que tanto sed -i (rename) como una
-# escritura en sitio disparan la recarga; la evidencia es 'Reloaded successfully'.
+# Como users.yml es un bind mount de archivo único, solo una escritura in-place
+# (tee / cat >) conserva el inodo y dispara la recarga ('Reloaded successfully').
 sudo docker inspect -f '{{.State.StartedAt}}' gamea-authelia
 sudo docker logs --since 3m gamea-authelia 2>&1 \
   | grep -iE 'Watching file|Reloaded successfully|Error occurred during reload|users\.yml' | tail -10
 ```
 
 Validar el login completo una vez (el nombre visible cambia en el portal) y
-revertir de inmediato (si se abrió otra terminal, recuperar el respaldo por
-fecha):
+revertir de inmediato in-place (si se abrió otra terminal, recuperar el respaldo
+por fecha):
 
 ```bash
 cd /root/gamea-pki/auth
 BK="$(ls -t /var/backups/gamea-pki/users.yml.a12-* 2>/dev/null | head -n1)"
 sudo test -s "${BK}" || { echo 'falta el respaldo A12'; exit 1; }
-sudo cp -a "${BK}" users.yml
+sudo tee users.yml < "${BK}" >/dev/null
 sudo python3 -c 'import yaml; yaml.safe_load(open("users.yml"))'
 sudo docker inspect -f '{{.State.StartedAt}}' gamea-authelia   # igual que antes
 ```
