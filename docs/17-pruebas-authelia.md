@@ -188,8 +188,8 @@ Salida esperada: la URL cae en la regla `two_factor` (hoy `default_policy: deny`
 | ID | Prueba | Comando | Resultado esperado |
 |---|---|---|---|
 | B1 | Respaldo programado incluye Authelia | `sudo /usr/local/sbin/…` o `systemctl start gamea-pki-backup.service` y luego `gpg -d <archivo>.gpg \| tar -tzf -` | aparecen `authelia/users.yml`, `authelia/db.sqlite3`, `authelia/secrets/*` |
-| B2 | Restauración en entorno de prueba | copiar `db.sqlite3`, `users.yml` y `secrets/` a un compose aislado | Authelia arranca y acepta el TOTP enrolado |
-| B3 | Sin secretos, sin base | omitir `secrets/` y probar | Authelia falla con error de descifrado (control negativo) |
+| B2 | Restauración aislada | `cd /root/gamea-pki/auth && sudo bash scripts/prueba-restauracion.sh` | arranca con `Startup complete`, `storage encryption check --verbose` sin errores, TOTP de `cponce` presente y política `two_factor` |
+| B3 | Control negativo | incluido en el mismo script (clave de cifrado distinta) | el descifrado falla y el script lo reporta como esperado |
 
 > La copia de `db.sqlite3` se hace en caliente. Para una copia consistente,
 > detener `gamea-authelia` durante el respaldo (solo afecta `/auth`).
@@ -261,5 +261,6 @@ Salida esperada: la URL cae en la regla `two_factor` (hoy `default_policy: deny`
 - `auth/README.md` — operación, secretos, rollback.
 - `auth/scripts/ventana-authelia.sh` — ventana y validaciones automáticas.
 - `auth/scripts/enrolar-totp.sh` — enrolamiento de segundo factor.
+- `auth/scripts/prueba-restauracion.sh` — restauración aislada (B2) y control negativo (B3).
 - CLI oficial: `authelia storage user totp generate`, `authelia storage bans ip`,
   `authelia access-control check-policy`.

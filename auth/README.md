@@ -292,5 +292,5 @@ sudo rm -f /data/coolify/proxy/dynamic/authelia.yml
 - [ ] Cuando exista el router admin, probar forward-auth real en `/admin` (302/401, nunca 200 directo). Antes de esa etapa `/admin/` puede servir el index del portal o `404`.
 - [ ] Enrolar cuentas nominales con TOTP/WebAuthn y entregar códigos offline.
 - [ ] Probar baja de usuario, expiración de sesión, fuerza bruta y break-glass.
-- [ ] Respaldar/restaurar Authelia y documentar el procedimiento.
+- [ ] Respaldar/restaurar Authelia y documentar el procedimiento; la prueba aislada es `scripts/prueba-restauracion.sh` (B2/B3 en `docs/17-pruebas-authelia.md`).
 - [ ] Aprobación expresa para publicar la primera función administrativa.
