@@ -53,7 +53,7 @@ secreto, y corrección del script de PowerShell para Windows Server.
 | A9 | Desbloqueo manual | `… authelia storage bans ip revoke <IP> --config /config/configuration.yml` (o `-i <id>`) | el ban desaparece y un **login con contraseña correcta** vuelve a funcionar |
 | A10 | Expiración por inactividad | login, esperar 15 min sin actividad, recargar `/auth/` | exige credenciales de nuevo |
 | A11 | Expiración absoluta | login, actividad intermitente durante 1 h | sesión cerrada a la hora |
-| A12 | Recarga de `users.yml` | editar `users.yml` (p. ej. `displayname`) y guardar | Authelia recarga (`Watching file for changes`); sin reinicio |
+| A12 | Recarga de `users.yml` | editar `users.yml` (p. ej. `displayname`) y guardar | Authelia recarga (`Reloaded successfully`, `service=watcher watcher=users`); sin reinicio |
 | A13 | Sin puertos publicados | `docker inspect -f '{{range $p, $conf := .NetworkSettings.Ports}}{{range $conf}}{{if .HostPort}}{{$p}} {{end}}{{end}}{{end}}' gamea-authelia` | vacío |
 | A14 | Regresión portal/CA | `curl` a `/`, `/roots.pem`, `/health`, `/1.0/health`, `:9000/health` | `200`, `200`, `200`, `404`, `200` |
 | A15 | Break-glass | `docker stop gamea-authelia` y repetir A14 + A1 | portal y CA intactos; `/auth/` `502`/`503`/`504`; `docker start` restaura |
@@ -410,8 +410,11 @@ fi
 echo 'YAML válido'
 
 # No debe haber reinicio del contenedor; sí una recarga del backend de archivos.
+# El watcher vigila el directorio, así que tanto sed -i (rename) como una
+# escritura en sitio disparan la recarga; la evidencia es 'Reloaded successfully'.
 sudo docker inspect -f '{{.State.StartedAt}}' gamea-authelia
-sudo docker logs --since 3m gamea-authelia 2>&1 | grep -iE 'watch|users\.yml' | tail -10
+sudo docker logs --since 3m gamea-authelia 2>&1 \
+  | grep -iE 'Watching file|Reloaded successfully|Error occurred during reload|users\.yml' | tail -10
 ```
 
 Validar el login completo una vez (el nombre visible cambia en el portal) y
