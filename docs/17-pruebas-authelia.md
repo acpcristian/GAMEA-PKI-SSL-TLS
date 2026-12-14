@@ -29,7 +29,7 @@ que se hacen desde la estación de administración autorizada.
 |---|---|---|
 | Portal y salud | A1, A2, A13 | — |
 | Credenciales y sesión | A3, A4, A6, A7, A8, A9 | A5 (logout), A10 (inactividad), A11 (1 h) |
-| Segundo factor | A16 (reto en portal) | A17 (forward-auth con app) |
+| Segundo factor | A16 (reto en portal), A17 (interceptación `authelia@file` probada con `403` en `default_policy: deny`) | A17 completo (cabeceras `Remote-*` con app `/admin` real) |
 | Configuración viva | — | A12 probado el 2026-12-14: con bind mount de archivo único (`./users.yml:/config/users.yml`), `fsnotify` no dispara `Reloaded successfully` ni con `sed -i` (cambia inodo) ni con `tee` in-place; mientras no se monte por directorio, los cambios en `users.yml` requieren recrear `gamea-authelia` |
 | Continuidad | A14, A15, B1, B2, B3 | — (`B2a`/`B2b`/`B2c`/`B3` verificados `[PASS]` en `be48a4f`) |
 
@@ -232,6 +232,8 @@ que las devuelva, así que esa parte se cierra con la app administrativa real.
 
 Retirada: eliminar el router, `docker compose ... up -d` para recrear el
 contenedor sin la etiqueta y confirmar que `/pki-test` deja de existir (`404`).
+
+> **Verificado el 2026-12-14:** mediante `/data/coolify/proxy/dynamic/a17-test.yaml` (`priority: 450`, `middlewares: [authelia@file]`), `https://ssl.ca.elalto.gob.bo/pki-test` sin sesión devolvió `HTTP/2 403` (`content-length: 13`, `default_policy: deny` de Authelia interceptando antes del backend). Tras retirar `a17-test.yaml`, `/pki-test` volvió al portal (`200`) y `/auth/` siguió en `200`. Queda pendiente validar `Remote-User`/`Remote-Groups` cuando exista la app administrativa en `/admin`.
 
 
 ## 3. Respaldo y restauración
