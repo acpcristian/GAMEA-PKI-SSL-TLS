@@ -85,14 +85,21 @@ if [[ -d "${AUTH_DIR}" ]]; then
   fi
   if [[ -n "${AUTHELIA_CONTAINER}" ]]; then
     echo "==> Copiando estado de Authelia desde ${AUTHELIA_CONTAINER}"
-    # Copia en caliente: suficiente como respaldo de contingencia. Para una
-    # copia consistente, detener gamea-authelia durante el respaldo (solo /auth).
-    if ! docker cp "${AUTHELIA_CONTAINER}:/data/db.sqlite3" "${TMP_DIR}/authelia/db.sqlite3" 2>/dev/null; then
-      echo "ADVERTENCIA: no se pudo copiar /data/db.sqlite3 de ${AUTHELIA_CONTAINER}." >&2
-    fi
+    # La base se copia junto con su WAL y su SHM. Omitirlos descarta las
+    # transacciones aún no consolidadas (por ejemplo, un TOTP recién enrolado
+    # o una sesión nueva) y la restauración devuelve un estado anterior.
+    # Para una copia totalmente consistente, detener gamea-authelia durante el
+    # respaldo (solo afecta /auth); ver docs/11-respaldos.md.
+    for f in db.sqlite3 db.sqlite3-wal db.sqlite3-shm; do
+      if docker cp "${AUTHELIA_CONTAINER}:/data/${f}" "${TMP_DIR}/authelia/${f}" 2>/dev/null; then
+        :
+      elif [[ "${f}" == "db.sqlite3" ]]; then
+        echo "ADVERTENCIA: no se pudo copiar /data/db.sqlite3 de ${AUTHELIA_CONTAINER}." >&2
+      fi
+    done
     docker cp "${AUTHELIA_CONTAINER}:/data/notifications.txt" \
       "${TMP_DIR}/authelia/notifications.txt" 2>/dev/null || true
-    echo "ADVERTENCIA: db.sqlite3 se copió en caliente; si Authelia escribía en ese momento, restaurar puede requerir reiniciar sesiones." >&2
+    echo "ADVERTENCIA: db.sqlite3 se copió en caliente con su WAL/SHM; si Authelia escribía durante la copia, validar con auth/scripts/prueba-restauracion.sh antes de confiar en el respaldo." >&2
   else
     echo "ADVERTENCIA: Authelia no está corriendo; se respaldan solo archivos de configuración." >&2
   fi

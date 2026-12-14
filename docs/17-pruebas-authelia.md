@@ -242,8 +242,16 @@ contenedor sin la etiqueta y confirmar que `/pki-test` deja de existir (`404`).
 | B2 | Restauración aislada | `cd /root/gamea-pki/auth && sudo bash scripts/prueba-restauracion.sh` | arranca con `Startup complete`, `storage encryption check --verbose` sin errores, TOTP de `cponce` presente y política `two_factor` |
 | B3 | Control negativo | incluido en el mismo script (clave de cifrado distinta) | el descifrado falla y el script lo reporta como esperado |
 
-> La copia de `db.sqlite3` se hace en caliente. Para una copia consistente,
-> detener `gamea-authelia` durante el respaldo (solo afecta `/auth`).
+> La copia de `db.sqlite3` se hace en caliente. Desde `scripts/backup.sh` se
+> copian también `db.sqlite3-wal` y `db.sqlite3-shm` (sin ellos se pierden las
+> transacciones pendientes, como el TOTP recién enrolado) y el script de prueba
+> los restaura si están en el archivo. Los respaldos anteriores a este cambio
+> pueden no traer el WAL: la prueba lo advierte. Para una copia totalmente
+> consistente, detener `gamea-authelia` durante el respaldo (solo afecta `/auth`).
+>
+> El respaldo del 2026-12-13 03:22Z es anterior a la rotación del TOTP de
+> `cponce`; B2c valida que el TOTP del respaldo sobrevive, no que coincida con el
+> vigente. Para validar el estado actual usar `--from-live` o un respaldo nuevo.
 
 ## 4. Registro de ejecución
 
@@ -356,7 +364,7 @@ obligatorios y el respaldo general no se toca en ningún caso.
 | Orden | Acción | Responsable | Evidencia a registrar |
 |---|---|---|---|
 | 1 | A5: cerrar sesión en `/auth` y confirmar que la cookie deja de valer | operador | `302` a login y `Set-Cookie` de borrado |
-| 2 | B2/B3: `sudo bash auth/scripts/prueba-restauracion.sh` | operador | líneas `[ OK ]` de B2a/B2b/B2c y B3 |
+| 2 | B2/B3: `sudo bash auth/scripts/prueba-restauracion.sh --from-live` (o un respaldo nuevo con WAL) | operador | líneas `[ OK ]` de B2a/B2b/B2c y B3 |
 | 3 | A12: editar `users.yml` en caliente (con respaldo previo) | operador | recarga sin reinicio + login correcto |
 | 4 | A10/A11: 15 min de inactividad y 1 h absoluta | operador | expiración y redirección a `/auth` |
 | 5 | A17: router temporal `authelia@file` (§2.3.1) o app administrativa | autorización C | `302` sin sesión; `404/200` con sesión |
@@ -365,3 +373,60 @@ obligatorios y el respaldo general no se toca en ningún caso.
 Ningún paso de la tabla modifica la CA ni los certificados ya emitidos; los
 pasos 5 y 6 requieren ventana y aprobación expresa por su impacto en TLS y
 contenedores.
+
+### 8.1 Guion para A5, A12, A10 y A11 (sin tocar la CA)
+
+A5 (logout) y A10/A11 (expiraciones) se hacen desde el navegador de la estación
+autorizada, con la sesión de `cponce` ya autenticada (contraseña + TOTP):
+
+1. A5: abrir las herramientas del navegador en `https://ssl.ca.elalto.gob.bo/auth/`,
+   anotar la cookie `gamea_session`, pulsar **Logout** y comprobar que la cookie
+   desaparece y que al recargar `/auth/` se piden credenciales de nuevo.
+2. A10: iniciar sesión, **no** usar el portal durante 16 minutos y recargar
+   `/auth/`; debe exigir credenciales (inactividad `15m`).
+3. A11: iniciar sesión y mantener actividad intermitente (recargar cada ~10 min)
+   durante 60 minutos; al pasar la hora la sesión debe cerrarse aunque haya
+   actividad reciente.
+
+Evidencia para el registro: hora UTC de inicio/fin, código de redirección y
+estado de la cookie (sin pegar el valor). No hace falta reiniciar nada.
+
+A12 (recarga de `users.yml`, **clase B**: cambio corto, reversible y con
+respaldo) se ejecuta en el servidor:
+
+```bash
+cd /root/gamea-pki/auth
+TS=$(date -u +%Y%m%dT%H%M%SZ)
+sudo cp -a users.yml "users.yml.a12-${TS}"
+sudo test -s "users.yml.a12-${TS}" || { echo 'respaldo inválido'; exit 1; }
+
+# Cambio inocuo: solo el nombre visible, no el hash ni los grupos.
+sudo sed -i "s/^\( *displayname: *\).*/\1'A12 $(date -u +%H:%M)'/" users.yml
+if ! sudo python3 -c 'import yaml; yaml.safe_load(open("users.yml"))'; then
+  echo 'YAML inválido: restaurando'
+  sudo cp -a "users.yml.a12-${TS}" users.yml
+  exit 1
+fi
+echo 'YAML válido'
+
+# No debe haber reinicio del contenedor; sí una recarga del backend de archivos.
+sudo docker inspect -f '{{.State.StartedAt}}' gamea-authelia
+sudo docker logs --since 3m gamea-authelia 2>&1 | grep -iE 'watch|users\.yml' | tail -10
+```
+
+Validar el login completo una vez (el nombre visible cambia en el portal) y
+revertir de inmediato (si se abrió otra terminal, recuperar el respaldo por
+fecha):
+
+```bash
+cd /root/gamea-pki/auth
+BK="$(ls -t users.yml.a12-* 2>/dev/null | head -n1)"
+sudo test -s "${BK}" || { echo 'falta el respaldo A12'; exit 1; }
+sudo cp -a "${BK}" users.yml
+sudo python3 -c 'import yaml; yaml.safe_load(open("users.yml"))'
+sudo docker inspect -f '{{.State.StartedAt}}' gamea-authelia   # igual que antes
+```
+
+Registrar en A12: hora, que `StartedAt` no cambió, la línea de recarga y que el
+login siguió funcionando. Si Authelia reinicia o el YAML falla, restaurar el
+respaldo (ya está en el mismo comando) y detener la prueba.

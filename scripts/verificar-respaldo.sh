@@ -65,6 +65,20 @@ if grep -q 'step/secrets/root_ca_key' "${WORK}/list.txt"; then
   echo "ERROR: el respaldo contiene root_ca_key; no es un respaldo operativo válido." >&2
   exit 1
 fi
+if grep -q '^authelia/' "${WORK}/list.txt"; then
+  for f in authelia/configuration.yml authelia/users.yml \
+           authelia/secrets/storage_encryption_key authelia/db.sqlite3; do
+    if ! grep -qx "${f}" "${WORK}/list.txt"; then
+      echo "ERROR: el respaldo incluye authelia/ pero falta ${f}." >&2
+      exit 1
+    fi
+  done
+  if grep -qx 'authelia/db.sqlite3-wal' "${WORK}/list.txt"; then
+    echo "OK: Authelia incluido (config, usuarios, secretos, base + WAL)."
+  else
+    echo "ADVERTENCIA: Authelia incluido sin db.sqlite3-wal; puede faltar el último estado (TOTP/sesiones)." >&2
+  fi
+fi
 echo "OK: contenido esperado y sin root_ca_key."
 
 tar -C "${WORK}" -xzf "${WORK}/backup.tar.gz" stepca.dump

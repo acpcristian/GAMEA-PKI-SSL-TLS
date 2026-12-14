@@ -279,7 +279,7 @@ sudo rm -f /data/coolify/proxy/dynamic/authelia.yml
 - **URI de enrolamiento TOTP:** es equivalente a la contraseña del segundo factor. El script `scripts/enrolar-totp.sh` lo emite solo en `/dev/tty`; no pegarlo en chat, tickets ni capturas. Si se filtra, rotar de inmediato con `--force`.
 - **Sin SMTP:** `notifier.filesystem`; revisar `/data/notifications.txt` y hacer reset presencial.
 - **Break-glass:** SSH/consola al servidor; retirar temporalmente el middleware del router admin o detener Authelia. El portal y `9000` no dependen de Authelia. Registrar el uso.
-- **Respaldo:** volumen `authelia_data`, `users.yml`, configuración y los tres secretos; probar restauración. Sin los secretos, la base no sirve.
+- **Respaldo:** volumen `authelia_data`, `users.yml`, configuración y los tres secretos; probar restauración. Sin los secretos, la base no sirve. La SQLite se copia junto con `-wal` y `-shm`; si faltan, se pierde el último estado (p. ej. un TOTP recién enrolado).
 - **Restauración:** `scripts/prueba-restauracion.sh` levanta una copia aislada (sin red ni puertos) desde el respaldo cifrado y valida descifrado, TOTP y política; incluye control negativo con clave distinta.
 - **Limpieza de restos:** las copias puntuales `authelia-*` y los `apply-*.log` anteriores al respaldo general son **clase D**; el procedimiento con verificación previa está en `docs/17-pruebas-authelia.md` §7. No borrar sin autorización expresa.
 - **Actualizaciones:** imagen fijada; cambiar tag/digest en ventana, validar y tener rollback.
@@ -290,7 +290,7 @@ sudo rm -f /data/coolify/proxy/dynamic/authelia.yml
 - [x] Ventana automatizada de `/auth` preparada (`scripts/ventana-authelia.sh`) y **ejecutada el 2026-12-13** (§5.4).
 - [x] A1–A4, A6–A9, A13–A16 en verde; A15 (break-glass) verificado sin impacto en portal ni CA (`docs/17-pruebas-authelia.md` §1.1).
 - [ ] A5 (logout), A10 (inactividad), A11 (expiración absoluta) y A12 (recarga de `users.yml`).
-- [ ] B2/B3: ejecutar `scripts/prueba-restauracion.sh` en ventana de lectura.
+- [ ] B2/B3: ejecutar `scripts/prueba-restauracion.sh` en ventana de lectura (`--from-live` o un respaldo nuevo con `db.sqlite3-wal`/`-shm`).
 - [ ] Decidir LDAP/AD o mantener identidad local.
 - [ ] Confirmar SMTP o aceptar reset manual.
 - [ ] Implementar la app administrativa con RBAC, auditoría y token de CA server-side.

@@ -376,7 +376,7 @@ Notas:
 1. [x] Enrolar TOTP para `cponce` (`auth/scripts/enrolar-totp.sh`); el secreto se rotó con `--force` tras el incidente de manejo. Authelia no emite códigos de recuperación: la recuperación es `storage user totp delete` desde el servidor.
 2. [x] Login completo (contraseña + TOTP), regulación de fuerza bruta (A7–A9), no enumeración (A6), break-glass (A15) y regresión portal/CA (A14).
 3. [ ] Logout (A5), expiración por inactividad (A10), expiración absoluta (A11) y recarga en caliente de `users.yml` (A12).
-4. [ ] Restauración aislada (B2/B3) con `auth/scripts/prueba-restauracion.sh`; B1 (alcance del respaldo) ya verificado.
+4. [ ] Restauración aislada (B2/B3) con `auth/scripts/prueba-restauracion.sh`; usar `--from-live` o un respaldo nuevo (con `db.sqlite3-wal`/`-shm`), porque el respaldo del 03:22Z es anterior a la rotación del TOTP. B1 (alcance del respaldo) ya verificado.
 5. [ ] Limpiar restos `authelia-*` y `apply-*.log` previos al respaldo general (clase D, con autorización) — procedimiento en `docs/17-pruebas-authelia.md` §7.
 6. [ ] Solo después: app administrativa con RBAC y forward-auth real en `/admin` (A17).
 

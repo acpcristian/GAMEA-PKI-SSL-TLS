@@ -93,7 +93,16 @@ else
   cp -a "${TMP}/authelia/configuration.yml" "${R}/config/"
   cp -a "${TMP}/authelia/users.yml" "${R}/config/"
   cp -a "${TMP}/authelia/secrets/." "${R}/secrets/"
-  cp -a "${TMP}/authelia/db.sqlite3" "${R}/data/"
+  # Restaurar la base con su WAL/SHM si el respaldo los incluye: sin ellos se
+  # pierden las transacciones pendientes (p. ej. el último TOTP enrolado).
+  for f in db.sqlite3 db.sqlite3-wal db.sqlite3-shm; do
+    if [[ -f "${TMP}/authelia/${f}" ]]; then
+      cp -a "${TMP}/authelia/${f}" "${R}/data/"
+    fi
+  done
+  if [[ ! -f "${TMP}/authelia/db.sqlite3-wal" ]]; then
+    warn "el respaldo no incluye db.sqlite3-wal; puede faltar el último estado (TOTP/sesiones)."
+  fi
 fi
 
 [[ -s "${R}/config/configuration.yml" ]] || die "configuration.yml vacío."
