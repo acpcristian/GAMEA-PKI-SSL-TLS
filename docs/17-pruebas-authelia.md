@@ -23,15 +23,15 @@
 Todas las pruebas se ejecutan como root en el servidor, salvo las de navegador,
 que se hacen desde la estación de administración autorizada.
 
-### 1.1 Estado al 2026-12-13
+### 1.1 Estado al 2026-12-14
 
-| Bloque | Verde | Pendiente |
+| Bloque | Verde | Pendiente / Observación |
 |---|---|---|
 | Portal y salud | A1, A2, A13 | — |
 | Credenciales y sesión | A3, A4, A6, A7, A8, A9 | A5 (logout), A10 (inactividad), A11 (1 h) |
 | Segundo factor | A16 (reto en portal) | A17 (forward-auth con app) |
-| Configuración viva | — | A12 (recarga de `users.yml`) |
-| Continuidad | A14, A15, B1 | B2/B3 (restauración aislada) |
+| Configuración viva | — | A12 probado el 2026-12-14: con bind mount de archivo único (`./users.yml:/config/users.yml`), `fsnotify` no dispara `Reloaded successfully` ni con `sed -i` (cambia inodo) ni con `tee` in-place; mientras no se monte por directorio, los cambios en `users.yml` requieren recrear `gamea-authelia` |
+| Continuidad | A14, A15, B1, B2, B3 | — (`B2a`/`B2b`/`B2c`/`B3` verificados `[PASS]` en `be48a4f`) |
 
 Cerrado fuera de la matriz: rotación del TOTP tras el incidente de manejo del
 secreto, y corrección del script de PowerShell para Windows Server.
