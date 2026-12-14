@@ -397,8 +397,10 @@ respaldo) se ejecuta en el servidor:
 ```bash
 cd /root/gamea-pki/auth
 TS=$(date -u +%Y%m%dT%H%M%SZ)
-sudo cp -a users.yml "users.yml.a12-${TS}"
-sudo test -s "users.yml.a12-${TS}" || { echo 'respaldo inválido'; exit 1; }
+BK="/var/backups/gamea-pki/users.yml.a12-${TS}"
+sudo install -d -m 700 /var/backups/gamea-pki
+sudo cp -a users.yml "${BK}"
+sudo test -s "${BK}" || { echo 'respaldo inválido'; exit 1; }
 
 # Cambio inocuo: solo el nombre visible, no el hash ni los grupos.
 sudo sed -i "s/^\( *displayname: *\).*/\1'A12 $(date -u +%H:%M)'/" users.yml
@@ -423,7 +425,7 @@ fecha):
 
 ```bash
 cd /root/gamea-pki/auth
-BK="$(ls -t users.yml.a12-* 2>/dev/null | head -n1)"
+BK="$(ls -t /var/backups/gamea-pki/users.yml.a12-* 2>/dev/null | head -n1)"
 sudo test -s "${BK}" || { echo 'falta el respaldo A12'; exit 1; }
 sudo cp -a "${BK}" users.yml
 sudo python3 -c 'import yaml; yaml.safe_load(open("users.yml"))'
