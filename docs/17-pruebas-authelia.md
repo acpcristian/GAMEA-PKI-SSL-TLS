@@ -28,7 +28,7 @@ que se hacen desde la estación de administración autorizada.
 | Bloque | Verde | Pendiente / Observación |
 |---|---|---|
 | Portal y salud | A1, A2, A13 | — |
-| Credenciales y sesión | A3, A4, A5, A6, A7, A8, A9 | A10 (inactividad `15m`), A11 (expiración absoluta `1h`) |
+| Credenciales y sesión | A3, A4, A5, A6, A7, A8, A9, A10 | A11 (expiración absoluta `1h`) |
 | Segundo factor | A16 (reto en portal), A17 (interceptación `authelia@file` probada con `403` en `default_policy: deny`) | A17 completo (cabeceras `Remote-*` con app `/admin` real) |
 | Configuración viva | — | A12 probado el 2026-12-14: con bind mount de archivo único (`./users.yml:/config/users.yml`), `fsnotify` no dispara `Reloaded successfully` ni con `sed -i` (cambia inodo) ni con `tee` in-place; mientras no se monte por directorio, los cambios en `users.yml` requieren recrear `gamea-authelia` |
 | Continuidad | A14, A15, B1, B2, B3 | — (`B2a`/`B2b`/`B2c`/`B3` verificados `[PASS]` en `be48a4f`) |
