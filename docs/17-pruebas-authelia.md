@@ -29,7 +29,7 @@ que se hacen desde la estación de administración autorizada.
 |---|---|---|
 | Portal y salud | A1, A2, A13 | — |
 | Credenciales y sesión | A3, A4, A5, A6, A7, A8, A9, A10, A11 | — |
-| Segundo factor | A16 (reto en portal), A17 (interceptación `authelia@file` probada con `403` en `default_policy: deny`) | A17 completo: ejecutar `auth/scripts/prueba-forwardauth.sh` para verificar `Remote-*` en `/admin` (clase C, pendiente de autorización) |
+| Segundo factor | A16 (reto en portal), A17 (interceptación `authelia@file` verificada: `/pki-test` `403` y `/admin` `302`) | A17 completo: capturar `Remote-*` en `/admin` con sesión 2FA y el script de §2.3.2 (clase C, backend ya probado) |
 | Configuración viva | A12 (probado 2026-12-14) | Con bind mount de archivo único (`./users.yml:/config/users.yml`), `fsnotify` no dispara `Reloaded successfully` ni con `sed -i` (cambia inodo) ni con `tee` in-place. Los cambios en `users.yml` se aplican con recreación controlada (`--force-recreate`, §8.1). Montar `users.yml` por directorio queda como mejora clase C. |
 | Continuidad | A14, A15, B1, B2, B3 | — (`B2a`/`B2b`/`B2c`/`B3` verificados `[PASS]` en `be48a4f`) |
 
@@ -265,6 +265,7 @@ sudo CONFIRM_FORWARDAUTH=YES bash auth/scripts/prueba-forwardauth.sh --apply
 # y anotar Remote-User, Remote-Groups, Remote-Name y Remote-Email.
 
 sudo bash auth/scripts/prueba-forwardauth.sh --remove
+# pide confirmar que ya viste las cabeceras; no retirar antes de abrir /admin.
 ```
 
 Evidencia esperada: `--apply` imprime `/admin sin sesión -> 302/401` (interceptado
@@ -276,6 +277,14 @@ Riesgo: publica una ruta `/admin` durante la prueba. Está protegida por
 `authelia@file` y no expone puertos; el rollback es `--remove` (o
 `docker rm -f gamea-pki-authz-echo`). No modifica Authelia, `configuration.yml`,
 la CA ni los certificados.
+
+> **Ejecutado el 2026-12-15T03:14Z:** preflight `[ OK ] política /admin/: two_factor`;
+> `--apply` desplegó `gamea-pki-authz-echo` y `/admin` sin sesión devolvió `302`
+> a `/auth/?rd=https%3A%2F%2Fssl.ca.elalto.gob.bo%2Fadmin&rm=GET`; `--remove`
+> retiró el contenedor y `/admin` volvió al portal (`200`). **Pendiente:** abrir
+> `/admin` en el navegador con sesión 2FA **antes** de retirar, para capturar
+> `Remote-User`, `Remote-Groups`, `Remote-Name` y `Remote-Email`. Sin ese paso
+> A17 queda parcial: el `302` prueba la interceptación, no la inyección.
 
 
 ## 3. Respaldo y restauración
@@ -324,7 +333,7 @@ la CA ni los certificados.
 | A14 | 2026-12-13 | root (consola) | OK — `200/200/200/404/200` | bucle `curl` a portal, `roots.pem`, health y `:9000/health` |
 | A15 | 2026-12-13 | root (consola) | OK — `/auth/` `504` con Authelia detenida; portal y CA sin cambios | `docker stop/start gamea-authelia` |
 | A16 | 2026-12-13 | operador (navegador) | **OK (portal)** — el reto TOTP se exige y se acepta; `/admin` con forward-auth queda en A17 | login completo + política `two_factor` verificada |
-| A17 | 2026-12-14 | root (consola) | **Parcial** — `authelia@file` intercepta `/pki-test` con `403` (`default_policy: deny`); falta verificar `Remote-*` con un backend | `curl` a `/pki-test`; `a17-test.yaml` retirado; §2.3.1 |
+| A17 | 2026-12-15 | root (consola) | **Parcial** — `authelia@file` intercepta `/admin` sin sesión con `302` a `/auth/?rd=.../admin`; backend temporal desplegado y retirado. Falta capturar `Remote-*` con sesión (se retiró antes de abrir el navegador) | `--apply`/`--remove` §2.3.2; `check-policy` `two_factor` |
 | B1 | 2026-12-13 | root (consola) | OK — el archivo contiene `authelia/` | `gamea-stepca-20261213-032253.tar.gz.gpg` |
 | B2 | 2026-12-14 | root (consola) | **OK** — `--from-live`: `Startup complete`, `encryption check` `SUCCESS`, TOTP presente, política `two_factor` | salida `[ OK ]` B2a/B2b/B2c del script |
 | B3 | 2026-12-14 | root (consola) | **OK** — con clave distinta `Storage Encryption Key Validation: FAILURE`; producción `running`, sin contenedores temporales | salida `[ OK ]` B3 del script |
@@ -420,7 +429,7 @@ obligatorios y el respaldo general no se toca en ningún caso.
 | 2 | B2/B3 (`prueba-restauracion.sh --from-live`) | hecho 2026-12-14 (`be48a4f`) | §4 |
 | 3 | A12 (cambio de `users.yml`) | hecho 2026-12-14; procedimiento de recreación | §8.1 |
 | 4 | Ventana de kernel (`6.8.0-41` → `6.8.0-155`) | hecha 2026-12-15T02:55Z | `docs/18-ventana-kernel.md` (`FAIL=0 WARN=0`) |
-| 5 | A17 completo (`Remote-*` con backend) | pendiente de ejecución: script y compose listos (clase C) | `auth/scripts/prueba-forwardauth.sh`; §2.3.2 |
+| 5 | A17 completo (`Remote-*` con backend) | interceptación `/admin` verificada 2026-12-15; falta captura en navegador (repetir `--apply` → abrir `/admin` → `--remove`) | §2.3.2 |
 | 6 | App administrativa (RBAC, auditoría, token CA) | pendiente: decisiones LDAP/AD y SMTP | fase 6 |
 | 7 | Limpieza de restos `authelia-*` y `apply-*.log` | pendiente: autorización expresa (clase D) | §7 |
 

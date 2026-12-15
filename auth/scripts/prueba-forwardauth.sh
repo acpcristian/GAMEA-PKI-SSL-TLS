@@ -45,7 +45,8 @@ Uso:
   sudo bash scripts/prueba-forwardauth.sh --help
 
 --apply  despliega el nginx de eco en /admin (router temporal, clase C).
---remove retira el contenedor y verifica que /admin vuelve al portal.
+--remove retira el contenedor; pide confirmar que ya viste Remote-* (o usar
+         CONFIRM_REMOVE=YES si ya está verificado).
 Sin argumentos: solo lectura (no despliega nada).
 
 Requisitos: red `coolify`, Authelia running, middleware
@@ -191,6 +192,20 @@ case "${MODE}" in
     ;;
 
   remove)
+    if [[ "${container_exists}" -eq 1 && "${CONFIRM_REMOVE:-}" != "YES" ]]; then
+      if [[ -t 0 ]]; then
+        printf 'Antes de retirar: ¿ya abriste https://%s/admin con sesión 2FA\n' "${DOMAIN}"
+        printf 'y viste Remote-User, Remote-Groups, Remote-Name y Remote-Email? [s/N] '
+        read -r respuesta
+        case "${respuesta}" in
+          s|S|si|Si|SI|sí|Sí|SÍ) ;;
+          *) die "No se retira: falta la verificación en el navegador. Repite --remove cuando la tengas." ;;
+        esac
+      else
+        die "Falta confirmar la captura de Remote-*; usar CONFIRM_REMOVE=YES solo si ya la tienes."
+      fi
+    fi
+
     if [[ "${container_exists}" -eq 1 ]]; then
       log "Retirando ${CT}..."
       (cd "${REPO_DIR}" && docker compose -f "${COMPOSE_TEST}" down) \
