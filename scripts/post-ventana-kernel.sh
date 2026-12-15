@@ -93,7 +93,7 @@ else
   ok "Docker responde"
   running_names="$(docker ps --format '{{.Names}}' 2>/dev/null || true)"
   for name in gamea-step-ca gamea-step-db gamea-pki-portal; do
-    if grep -qx "${name}" <<<"${running_names}"; then
+    if grep -Eq "^${name}(-|$)" <<<"${running_names}"; then
       ok "contenedor ${name} en ejecución"
     else
       fail "contenedor ${name} no está en ejecución"

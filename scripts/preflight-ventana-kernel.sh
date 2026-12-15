@@ -129,9 +129,11 @@ fi
 section "Docker y contenedores"
 if have docker && docker info >/dev/null 2>&1; then
   ok "Docker responde"
-  container_by_name() { docker ps --filter "name=$1" --format '{{.Names}}' 2>/dev/null | head -n1 || true; }
+  container_by_name() { docker ps -a --filter "name=^$1" --format '{{.Names}}' 2>/dev/null | head -n1 || true; }
   check_running() {
-    local label="$1" name="$2" critical="$3" state health
+    local label="$1" prefix="$2" critical="$3" name state health
+    name="$(container_by_name "${prefix}")"
+    [[ -z "${name}" ]] && name="${prefix}"
     state="$(docker inspect -f '{{.State.Status}}' "${name}" 2>/dev/null || true)"
     health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}no-health{{end}}' "${name}" 2>/dev/null || true)"
     if [[ -z "${state}" ]]; then
