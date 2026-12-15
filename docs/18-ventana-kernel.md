@@ -2,8 +2,8 @@
 
 > **Clase C.** Reiniciar el host detiene Docker, la CA y el portal durante el
 > arranque. Requiere ventana, respaldo verificado y aprobación expresa.
-> **Estado:** procedimiento preparado, no ejecutado todavía.
-> **Fecha del análisis:** 2026-12-14.
+> **Estado:** ventana ejecutada y validada el 2026-12-15T02:57:24Z (`uname -r` = `6.8.0-155-generic`, `FAIL=0 WARN=0`).
+> **Fecha del análisis:** 2026-12-14 (ejecución: 2026-12-15 UTC).
 
 ## 1. Objetivo
 
@@ -145,15 +145,15 @@ kernel anterior en GRUB y registrar el incidente.
 
 ## 6. Autorización y registro
 
-- [ ] Autorización expresa de la ventana (clase C), fecha y responsable.
-- [ ] Preflight sin `FAIL`.
-- [ ] Respaldo nuevo verificado (`sha256` + `verificar-respaldo.sh`).
-- [ ] Reinicio autorizado con `CONFIRM_REBOOT=YES`.
-- [ ] Post-check con `FAIL=0`; registrar `uname -r` y hora UTC.
+- [x] Autorización expresa de la ventana (clase C), fecha y responsable.
+- [x] Preflight sin `FAIL`.
+- [x] Respaldo nuevo verificado (`sha256` + `verificar-respaldo.sh`).
+- [x] Reinicio autorizado con `CONFIRM_REBOOT=YES`.
+- [x] Post-check con `FAIL=0`; registrar `uname -r` y hora UTC.
 
 | Fecha (UTC) | Responsable | Acción | Resultado | Evidencia |
 |---|---|---|---|---|
-| | | | | |
+| 2026-12-15T02:57:24Z | `cponce` / `root` | Ventana `20261215T025557Z` (`--apply --reboot` + `--check`) | `FAIL=0 WARN=0`; `uname -r` = `6.8.0-155-generic`; CA, DB, Portal, Authelia, Coolify y NTP OK | `/var/backups/gamea-pki/gamea-stepca-20261215-025557.tar.gz.gpg`, `/var/backups/gamea-pki/ventana-kernel-20261215T025557Z/post-check.log` |
 
 ## 7. Referencias
 
