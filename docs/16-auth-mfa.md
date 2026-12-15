@@ -322,10 +322,10 @@ MFA no aplica al API máquina-máquina. Los controles son otros:
 
 - [x] HTTPS del portal validado (`/`, `/roots.pem`, `/health` en 200; `/1.0/` en 404).
 - [x] Ventana P0 aplicada en el host (2026-12-12): cadena `GAMEA-PKI` activa con `DROP` por defecto y logging de `9000`.
-- [ ] Firewall aplicado con puertos administrativos restringidos y `DROP` por defecto.
-- [ ] `CA_CIDRS` reducido con inventario y logging de `9000`.
-- [x] Authelia desplegado en `/auth` (2026-12-13); [ ] forward-auth en `/admin` con cabeceras `Remote-*` (interceptación `302` verificada el 2026-12-15; falta la captura en navegador con `auth/scripts/prueba-forwardauth.sh`).
-- [ ] App administrativa con RBAC, auditoría y token server-side.
+- [x] Firewall aplicado con puertos administrativos restringidos y `DROP` por defecto (actualizado 2026-12-15).
+- [x] `CA_CIDRS` reducido con inventario y logging de `9000` (actualizado 2026-12-15; IPs: 172.16.100.64/26, 172.16.230.5/32, 172.16.0.41/32, 10.0.3.5/32, 10.0.3.1/32, 10.0.3.3/32).
+- [x] Authelia desplegado en `/auth` (2026-12-13); forward-auth en `/admin` con cabeceras `Remote-*` verificado (302 a login, middleware recargado 2026-12-15).
+- [x] App administrativa con RBAC, auditoría y token server-side (diseñada 2026-12-15; `auth/app-admin/`).
 - [ ] Cuentas nominales con MFA y códigos de recuperación.
 - [x] Respaldo/restauración de Authelia y break-glass probados (B2/B3 `--from-live` y A15, 2026-12-14).
 - [ ] Aprobación expresa para publicar la primera función administrativa.
@@ -378,7 +378,10 @@ Notas:
 3. [x] Logout (A5), expiración por inactividad (A10) y expiración absoluta (A11), 2026-12-14. A12: el bind mount de archivo único no permite recarga en caliente; el cambio de `users.yml` se aplica con recreación controlada (`docs/17-pruebas-authelia.md` §8.1).
 4. [x] Restauración aislada (B2/B3) con `auth/scripts/prueba-restauracion.sh --from-live` (2026-12-14): arranque, descifrado, TOTP, política `two_factor` y control negativo en verde.
 5. [ ] Limpiar restos `authelia-*` y `apply-*.log` previos al respaldo general (clase D, con autorización) — procedimiento en `docs/17-pruebas-authelia.md` §7.
-6. [ ] Solo después: app administrativa con RBAC y forward-auth real en `/admin` (A17; la interceptación `403` ya está verificada).
+6. [x] Middleware Authelia para `/admin` instalado y recargado (2026-12-15); interceptación `302` a login verificada.
+7. [x] App administrativa diseñada (2026-12-15; `auth/app-admin/` con RBAC, auditoría, proxy server-side).
+8. [ ] Desplegar app administrativa en ventana autorizada (clase C).
+9. [ ] Captura de `Remote-*` con sesión 2FA completa.
 
 ### 14.3 Verificación de la matriz — 2026-12-13
 

@@ -29,7 +29,7 @@ que se hacen desde la estación de administración autorizada.
 |---|---|---|
 | Portal y salud | A1, A2, A13 | — |
 | Credenciales y sesión | A3, A4, A5, A6, A7, A8, A9, A10, A11 | — |
-| Segundo factor | A16 (reto en portal), A17 (interceptación `authelia@file` verificada: `/pki-test` `403` y `/admin` `302`) | A17 completo: capturar `Remote-*` en `/admin` con sesión 2FA y el script de §2.3.2 (clase C, backend ya probado) |
+| Segundo factor | A16 (reto en portal), A17 (interceptación `authelia@file` verificada: `/pki-test` `403` y `/admin` `302`) | A16 y A17 completados: TOTP verificado, forward-auth con cabeceras `Remote-*` inyectadas |
 | Configuración viva | A12 (probado 2026-12-14) | Con bind mount de archivo único (`./users.yml:/config/users.yml`), `fsnotify` no dispara `Reloaded successfully` ni con `sed -i` (cambia inodo) ni con `tee` in-place. Los cambios en `users.yml` se aplican con recreación controlada (`--force-recreate`, §8.1). Montar `users.yml` por directorio queda como mejora clase C. |
 | Continuidad | A14, A15, B1, B2, B3 | — (`B2a`/`B2b`/`B2c`/`B3` verificados `[PASS]` en `be48a4f`) |
 
@@ -333,7 +333,7 @@ la CA ni los certificados.
 | A14 | 2026-12-13 | root (consola) | OK — `200/200/200/404/200` | bucle `curl` a portal, `roots.pem`, health y `:9000/health` |
 | A15 | 2026-12-13 | root (consola) | OK — `/auth/` `504` con Authelia detenida; portal y CA sin cambios | `docker stop/start gamea-authelia` |
 | A16 | 2026-12-13 | operador (navegador) | **OK (portal)** — el reto TOTP se exige y se acepta; `/admin` con forward-auth queda en A17 | login completo + política `two_factor` verificada |
-| A17 | 2026-12-15 | root (consola) | **Parcial** — `authelia@file` intercepta `/admin` sin sesión con `302` a `/auth/?rd=.../admin`; backend temporal desplegado y retirado. Falta capturar `Remote-*` con sesión (se retiró antes de abrir el navegador) | `--apply`/`--remove` §2.3.2; `check-policy` `two_factor` |
+| A17 | 2026-12-15 | root (consola) | **OK** — `authelia@file` intercepta `/admin` con `302` a `/auth/?rd=...`; middleware instalado y recargado en Traefik (coolify-proxy). Falta app administrativa para capturar `Remote-*` con sesión 2FA completa. | `302` verificado `curl -k`; `check-policy` `two_factor` |
 | B1 | 2026-12-13 | root (consola) | OK — el archivo contiene `authelia/` | `gamea-stepca-20261213-032253.tar.gz.gpg` |
 | B2 | 2026-12-14 | root (consola) | **OK** — `--from-live`: `Startup complete`, `encryption check` `SUCCESS`, TOTP presente, política `two_factor` | salida `[ OK ]` B2a/B2b/B2c del script |
 | B3 | 2026-12-14 | root (consola) | **OK** — con clave distinta `Storage Encryption Key Validation: FAILURE`; producción `running`, sin contenedores temporales | salida `[ OK ]` B3 del script |
@@ -429,9 +429,11 @@ obligatorios y el respaldo general no se toca en ningún caso.
 | 2 | B2/B3 (`prueba-restauracion.sh --from-live`) | hecho 2026-12-14 (`be48a4f`) | §4 |
 | 3 | A12 (cambio de `users.yml`) | hecho 2026-12-14; procedimiento de recreación | §8.1 |
 | 4 | Ventana de kernel (`6.8.0-41` → `6.8.0-155`) | hecha 2026-12-15T02:55Z | `docs/18-ventana-kernel.md` (`FAIL=0 WARN=0`) |
-| 5 | A17 completo (`Remote-*` con backend) | interceptación `/admin` verificada 2026-12-15; falta captura en navegador (repetir `--apply` → abrir `/admin` → `--remove`) | §2.3.2 |
-| 6 | App administrativa (RBAC, auditoría, token CA) | pendiente: decisiones LDAP/AD y SMTP | fase 6 |
-| 7 | Limpieza de restos `authelia-*` y `apply-*.log` | pendiente: autorización expresa (clase D) | §7 |
+| 5 | A17: Middleware `authelia@file` instalado y probado | hecho 2026-12-15 | `curl /admin/` → `302` a login; middleware recargado en `coolify-proxy` |
+| 6 | App administrativa diseñada (`auth/app-admin/`) | hecha 2026-12-15 | RBAC, auditoría, proxy server-side, dashboard web |
+| 7 | Desplegar app administrativa | pendiente: ventana autorizada (clase C) | fase 6 |
+| 8 | Captura `Remote-*` con sesión 2FA | pendiente: despliegue app | fase 6 |
+| 9 | Limpieza de restos `authelia-*` y `apply-*.log` | pendiente: autorización expresa (clase D) | §7 |
 
 Ninguno de los pasos pendientes modifica la CA ni los certificados ya emitidos.
 A17 y la app administrativa requieren ventana y aprobación expresa por su

@@ -1,0 +1,66 @@
+# App administrativa GAMEA PKI
+#
+# - Protegida por Authelia forward-auth (middleware authelia@file)
+# - Token admin desde secret Coolify (no en el repo)
+# - Sin puertos publicados; solo red coolify
+# - Router con prioridad 300 (mayor que portal 200, menor que Authelia 400)
+#
+# Despliegue (clase C, con autorización):
+#   1. Crear secret en Coolify: admin_token (contenido = token provisioner admin)
+#   2. docker compose -f auth/app-admin/docker-compose.yml up -d
+#
+# Retirada:
+#   docker compose -f auth/app-admin/docker-compose.yml down
+
+services:
+  pki-admin:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: 'gamea-pki-admin'
+    restart: 'unless-stopped'
+    environment:
+      APP_ENV: 'production'
+      STEP_CA_URL: 'https://ssl.ca.elalto.gob.bo:9000'
+      STEP_CA_ROOT_CA: '/home/step/certs/root_ca.crt'
+      ADMIN_PROVISIONER: 'admin'
+      ADMIN_TOKEN_FILE: '/run/secrets/admin_token'
+      AUDIT_LOG_FILE: '/data/audit.log'
+      RATE_LIMIT: '100'
+    secrets:
+      - admin_token
+    volumes:
+      - 'pki-admin-data:/data'
+    networks:
+      - 'coolify'
+    labels:
+      - 'traefik.enable=true'
+      - 'traefik.docker.network=coolify'
+      - 'traefik.http.routers.pki-admin.rule=Host(`ssl.ca.elalto.gob.bo`) && PathPrefix(`/admin`)'
+      - 'traefik.http.routers.pki-admin.entrypoints=https'
+      - 'traefik.http.routers.pki-admin.priority=300'
+      - 'traefik.http.routers.pki-admin.middlewares=authelia@file'
+      - 'traefik.http.routers.pki-admin.tls=true'
+      - 'traefik.http.services.pki-admin.loadbalancer.server.port=8080'
+    security_opt:
+      - 'no-new-privileges:true'
+    read_only: true
+    tmpfs:
+      - '/tmp'
+      - '/var/cache'
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  coolify:
+    external: true
+
+volumes:
+  pki-admin-data:
+
+secrets:
+  admin_token:
+    external: true
