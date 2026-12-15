@@ -327,7 +327,7 @@ MFA no aplica al API máquina-máquina. Los controles son otros:
 - [x] Authelia desplegado en `/auth` (2026-12-13); [ ] forward-auth probado en `/admin` (requiere la app administrativa).
 - [ ] App administrativa con RBAC, auditoría y token server-side.
 - [ ] Cuentas nominales con MFA y códigos de recuperación.
-- [ ] Respaldo/restauración de Authelia y break-glass probados.
+- [x] Respaldo/restauración de Authelia y break-glass probados (B2/B3 `--from-live` y A15, 2026-12-14).
 - [ ] Aprobación expresa para publicar la primera función administrativa.
 
 ## 13. Referencias
@@ -371,14 +371,14 @@ Notas:
 - `chown: /config/configuration.yml: Read-only file system` es ruido esperado del entrypoint por el montaje `:ro`.
 - Incidente operativo: pegar bloques de comandos dentro de `users.yml` dejó el YAML inválido. Escribir el archivo solo desde terminal y respaldar fuera del repositorio.
 
-### 14.2 Estado de la etapa (actualizado 2026-12-13)
+### 14.2 Estado de la etapa (actualizado 2026-12-14)
 
 1. [x] Enrolar TOTP para `cponce` (`auth/scripts/enrolar-totp.sh`); el secreto se rotó con `--force` tras el incidente de manejo. Authelia no emite códigos de recuperación: la recuperación es `storage user totp delete` desde el servidor.
 2. [x] Login completo (contraseña + TOTP), regulación de fuerza bruta (A7–A9), no enumeración (A6), break-glass (A15) y regresión portal/CA (A14).
-3. [ ] Logout (A5), expiración por inactividad (A10), expiración absoluta (A11) y recarga en caliente de `users.yml` (A12).
-4. [ ] Restauración aislada (B2/B3) con `auth/scripts/prueba-restauracion.sh`; usar `--from-live` o un respaldo nuevo (con `db.sqlite3-wal`/`-shm`), porque el respaldo del 03:22Z es anterior a la rotación del TOTP. B1 (alcance del respaldo) ya verificado.
+3. [x] Logout (A5), expiración por inactividad (A10) y expiración absoluta (A11), 2026-12-14. A12: el bind mount de archivo único no permite recarga en caliente; el cambio de `users.yml` se aplica con recreación controlada (`docs/17-pruebas-authelia.md` §8.1).
+4. [x] Restauración aislada (B2/B3) con `auth/scripts/prueba-restauracion.sh --from-live` (2026-12-14): arranque, descifrado, TOTP, política `two_factor` y control negativo en verde.
 5. [ ] Limpiar restos `authelia-*` y `apply-*.log` previos al respaldo general (clase D, con autorización) — procedimiento en `docs/17-pruebas-authelia.md` §7.
-6. [ ] Solo después: app administrativa con RBAC y forward-auth real en `/admin` (A17).
+6. [ ] Solo después: app administrativa con RBAC y forward-auth real en `/admin` (A17; la interceptación `403` ya está verificada).
 
 ### 14.3 Verificación de la matriz — 2026-12-13
 

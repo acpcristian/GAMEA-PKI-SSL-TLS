@@ -288,14 +288,14 @@ sudo rm -f /data/coolify/proxy/dynamic/authelia.yml
 ## 8. Pendientes antes de abrir el gate P0
 
 - [x] Ventana automatizada de `/auth` preparada (`scripts/ventana-authelia.sh`) y **ejecutada el 2026-12-13** (§5.4).
-- [x] A1–A4, A6–A9, A13–A16 en verde; A15 (break-glass) verificado sin impacto en portal ni CA (`docs/17-pruebas-authelia.md` §1.1).
-- [ ] A5 (logout), A10 (inactividad), A11 (expiración absoluta) y A12 (recarga de `users.yml`).
-- [ ] B2/B3: ejecutar `scripts/prueba-restauracion.sh` en ventana de lectura (`--from-live` o un respaldo nuevo con `db.sqlite3-wal`/`-shm`).
+- [x] A1–A11, A13–A16 en verde; A15 (break-glass) verificado sin impacto en portal ni CA (`docs/17-pruebas-authelia.md` §1.1).
+- [x] A5 (logout), A10 (inactividad) y A11 (expiración absoluta), 2026-12-14. A12: sin recarga en caliente por el mount actual; el cambio de `users.yml` se aplica recreando el contenedor (`docs/17-pruebas-authelia.md` §8.1).
+- [x] B2/B3: `scripts/prueba-restauracion.sh --from-live` en verde el 2026-12-14 (arranque, descifrado, TOTP, política y control negativo).
 - [ ] Decidir LDAP/AD o mantener identidad local.
 - [ ] Confirmar SMTP o aceptar reset manual.
 - [ ] Implementar la app administrativa con RBAC, auditoría y token de CA server-side.
 - [ ] Cuando exista el router admin, probar forward-auth real en `/admin` (302/401, nunca 200 directo). Antes de esa etapa `/admin/` puede servir el index del portal o `404`.
 - [ ] Enrolar cuentas nominales con TOTP/WebAuthn y entregar códigos offline.
 - [ ] Probar baja de usuario, expiración de sesión, fuerza bruta y break-glass.
-- [x] Procedimiento de respaldo/restauración de Authelia documentado (`docs/17-pruebas-authelia.md` §3) con script de prueba aislada; falta la ejecución real (B2/B3).
+- [x] Procedimiento de respaldo/restauración de Authelia documentado (`docs/17-pruebas-authelia.md` §3) y probado con `scripts/prueba-restauracion.sh --from-live` (B2/B3, 2026-12-14).
 - [ ] Aprobación expresa para publicar la primera función administrativa.

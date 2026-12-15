@@ -30,7 +30,7 @@ que se hacen desde la estación de administración autorizada.
 | Portal y salud | A1, A2, A13 | — |
 | Credenciales y sesión | A3, A4, A5, A6, A7, A8, A9, A10, A11 | — |
 | Segundo factor | A16 (reto en portal), A17 (interceptación `authelia@file` probada con `403` en `default_policy: deny`) | A17 completo (cabeceras `Remote-*` con app `/admin` real) |
-| Configuración viva | — | A12 probado el 2026-12-14: con bind mount de archivo único (`./users.yml:/config/users.yml`), `fsnotify` no dispara `Reloaded successfully` ni con `sed -i` (cambia inodo) ni con `tee` in-place; mientras no se monte por directorio, los cambios en `users.yml` requieren recrear `gamea-authelia` |
+| Configuración viva | A12 (probado 2026-12-14) | Con bind mount de archivo único (`./users.yml:/config/users.yml`), `fsnotify` no dispara `Reloaded successfully` ni con `sed -i` (cambia inodo) ni con `tee` in-place. Los cambios en `users.yml` se aplican con recreación controlada (`--force-recreate`, §8.1). Montar `users.yml` por directorio queda como mejora clase C. |
 | Continuidad | A14, A15, B1, B2, B3 | — (`B2a`/`B2b`/`B2c`/`B3` verificados `[PASS]` en `be48a4f`) |
 
 Cerrado fuera de la matriz: rotación del TOTP tras el incidente de manejo del
@@ -53,7 +53,7 @@ secreto, y corrección del script de PowerShell para Windows Server.
 | A9 | Desbloqueo manual | `… authelia storage bans ip revoke <IP> --config /config/configuration.yml` (o `-i <id>`) | el ban desaparece y un **login con contraseña correcta** vuelve a funcionar |
 | A10 | Expiración por inactividad | login, esperar 15 min sin actividad, recargar `/auth/` | exige credenciales de nuevo |
 | A11 | Expiración absoluta | login, actividad intermitente durante 1 h | sesión cerrada a la hora |
-| A12 | Recarga de `users.yml` | editar `users.yml` (p. ej. `displayname`) y guardar | Authelia recarga (`Reloaded successfully`, `service=watcher watcher=users`); sin reinicio |
+| A12 | Cambio de `users.yml` | editar `users.yml` (p. ej. `displayname`) con respaldo y validar el YAML | con el mount actual no hay recarga: recrear `gamea-authelia` (§8.1); el login refleja el cambio |
 | A13 | Sin puertos publicados | `docker inspect -f '{{range $p, $conf := .NetworkSettings.Ports}}{{range $conf}}{{if .HostPort}}{{$p}} {{end}}{{end}}{{end}}' gamea-authelia` | vacío |
 | A14 | Regresión portal/CA | `curl` a `/`, `/roots.pem`, `/health`, `/1.0/health`, `:9000/health` | `200`, `200`, `200`, `404`, `200` |
 | A15 | Break-glass | `docker stop gamea-authelia` y repetir A14 + A1 | portal y CA intactos; `/auth/` `502`/`503`/`504`; `docker start` restaura |
@@ -235,6 +235,14 @@ contenedor sin la etiqueta y confirmar que `/pki-test` deja de existir (`404`).
 
 > **Verificado el 2026-12-14:** mediante `/data/coolify/proxy/dynamic/a17-test.yaml` (`priority: 450`, `middlewares: [authelia@file]`), `https://ssl.ca.elalto.gob.bo/pki-test` sin sesión devolvió `HTTP/2 403` (`content-length: 13`, `default_policy: deny` de Authelia interceptando antes del backend). Tras retirar `a17-test.yaml`, `/pki-test` volvió al portal (`200`) y `/auth/` siguió en `200`. Queda pendiente validar `Remote-User`/`Remote-Groups` cuando exista la app administrativa en `/admin`.
 
+> Alternativa para cerrar A17 sin esperar la app: un backend temporal que
+> devuelva las cabeceras recibidas (`traefik/whoami`) detrás de `authelia@file`,
+> más una regla `access_control` que permita `^/pki-test` con
+> `policy: two_factor` (hoy `default_policy: deny` bloquea incluso con sesión).
+> Implica editar `configuration.yml`, recrear `gamea-authelia` y publicar un
+> router temporal: **clase C**, con respaldo, `config validate` y rollback
+> probados. No se ejecutó; la vía normal es la app administrativa real.
+
 
 ## 3. Respaldo y restauración
 
@@ -270,22 +278,22 @@ contenedor sin la etiqueta y confirmar que `/pki-test` deja de existir (`404`).
 | A2 | 2026-12-13 | root (consola) | OK — `{"status":"OK"}` | `curl` |
 | A3 | 2026-12-13 | root (consola) | OK — `401` `Authentication failed. Check your credentials.` | `curl` a `/auth/api/firstfactor` |
 | A4 | 2026-12-13 | operador (navegador) | **OK** — login completo: contraseña + TOTP aceptado | `authentication_logs` (`1FA` y `TOTP` con `successful=1`) |
-| A5 | | | | |
+| A5 | 2026-12-14 | operador (navegador) | **OK** — el logout invalida la sesión; al recargar, `/auth/` vuelve a pedir credenciales | confirmación del operador (sin captura) |
 | A6 | 2026-12-13 | root (consola) | OK — `401` con mensaje idéntico a A3 (sin enumeración) | `curl` con usuario inexistente |
 | A7 | 2026-12-13 | root (consola) | **OK** — 5 fallos → ban `ID 2` (`Expires 00:29:52-04:00`); el 6.º intento queda `banned=1` | `authentication_logs` + fila en `banned_ip` |
 | A8 | 2026-12-13 | root (consola) | **OK** — `bans ip list`: `172.16.100.120`, `Source=regulation`, `Reason=Exceeding Maximum Retries` | salida del CLI en la consola |
 | A9 | 2026-12-13 | root (consola) | **OK** — `revoke` `SUCCESS` sobre el ban `ID 2`; nuevo ciclo creó `ID 3`, revocado también; listado final `No results` | `bans ip list` + `bans ip revoke` |
-| A10 | | | | |
-| A11 | | | | |
-| A12 | | | | |
+| A10 | 2026-12-14 | operador (navegador) | **OK** — tras 15 min sin actividad la sesión expira y `/auth/` pide credenciales | confirmación del operador (sin captura) |
+| A11 | 2026-12-14 | operador (navegador) | **OK** — la sesión se cierra al cumplirse 1 h, aun con actividad intermitente | confirmación del operador (sin captura) |
+| A12 | 2026-12-14 | root (consola) | **Hallazgo** — con bind mount de archivo único no se dispara `Reloaded successfully` (ni `sed -i` ni `tee` in-place); se adopta recreación controlada del contenedor | `docker logs` sin línea de recarga; §1.1 y §8.1 |
 | A13 | 2026-12-13 | root (consola) | OK — sin `HostPort` | `docker inspect` vacío |
 | A14 | 2026-12-13 | root (consola) | OK — `200/200/200/404/200` | bucle `curl` a portal, `roots.pem`, health y `:9000/health` |
 | A15 | 2026-12-13 | root (consola) | OK — `/auth/` `504` con Authelia detenida; portal y CA sin cambios | `docker stop/start gamea-authelia` |
 | A16 | 2026-12-13 | operador (navegador) | **OK (portal)** — el reto TOTP se exige y se acepta; `/admin` con forward-auth queda en A17 | login completo + política `two_factor` verificada |
-| A17 | | | | |
+| A17 | 2026-12-14 | root (consola) | **Parcial** — `authelia@file` intercepta `/pki-test` con `403` (`default_policy: deny`); falta verificar `Remote-*` con un backend | `curl` a `/pki-test`; `a17-test.yaml` retirado; §2.3.1 |
 | B1 | 2026-12-13 | root (consola) | OK — el archivo contiene `authelia/` | `gamea-stepca-20261213-032253.tar.gz.gpg` |
-| B2 | | | | |
-| B3 | | | | |
+| B2 | 2026-12-14 | root (consola) | **OK** — `--from-live`: `Startup complete`, `encryption check` `SUCCESS`, TOTP presente, política `two_factor` | salida `[ OK ]` B2a/B2b/B2c del script |
+| B3 | 2026-12-14 | root (consola) | **OK** — con clave distinta `Storage Encryption Key Validation: FAILURE`; producción `running`, sin contenedores temporales | salida `[ OK ]` B3 del script |
 
 > 2026-12-13: al intentar enrolar `cponce` el CLI respondió
 > `cponce already has a TOTP configuration`. El origen de ese TOTP es anterior a
@@ -317,7 +325,7 @@ contenedor sin la etiqueta y confirmar que `/pki-test` deja de existir (`404`).
 
 ## 5. Criterios de aceptación
 
-- A1–A15 y B1 en verde antes de considerar cerrada la etapa de Authelia.
+- A1–A15 y B1–B3 en verde antes de considerar cerrada la etapa de Authelia.
 - A16/A17 en verde **antes** de exponer cualquier función administrativa.
 - Cualquier desviación se documenta con salida real (sin secretos) y se corrige
   antes de avanzar de fase.
@@ -370,38 +378,30 @@ obligatorios y el respaldo general no se toca en ningún caso.
 
 ## 8. Próximos pasos operativos
 
-| Orden | Acción | Responsable | Evidencia a registrar |
+| Orden | Acción | Estado | Evidencia |
 |---|---|---|---|
-| 1 | A5: cerrar sesión en `/auth` y confirmar que la cookie deja de valer | operador | `302` a login y `Set-Cookie` de borrado |
-| 2 | B2/B3: `sudo bash auth/scripts/prueba-restauracion.sh --from-live` (o un respaldo nuevo con WAL) | operador | líneas `[ OK ]` de B2a/B2b/B2c y B3 |
-| 3 | A12: editar `users.yml` en caliente (con respaldo previo) | operador | recarga sin reinicio + login correcto |
-| 4 | A10/A11: 15 min de inactividad y 1 h absoluta | operador | expiración y redirección a `/auth` |
-| 5 | A17: router temporal `authelia@file` (§2.3.1) o app administrativa | autorización C | `302` sin sesión; `404/200` con sesión |
-| 6 | Ventana de kernel: `6.8.0-41` → `6.8.0-155` + `docker.service` | autorización C | `uname -r`, `needrestart -r l`, CA y portal OK; procedimiento en `docs/18-ventana-kernel.md` |
+| 1 | A5, A10, A11 (logout y expiraciones) | hecho 2026-12-14 | §4 |
+| 2 | B2/B3 (`prueba-restauracion.sh --from-live`) | hecho 2026-12-14 (`be48a4f`) | §4 |
+| 3 | A12 (cambio de `users.yml`) | hecho 2026-12-14; procedimiento de recreación | §8.1 |
+| 4 | Ventana de kernel (`6.8.0-41` → `6.8.0-155`) | hecha 2026-12-15T02:55Z | `docs/18-ventana-kernel.md` (`FAIL=0 WARN=0`) |
+| 5 | A17 completo (`Remote-*` con backend) | pendiente: backend temporal o app admin (clase C) | `403` sin sesión ya verificado; §2.3.1 |
+| 6 | App administrativa (RBAC, auditoría, token CA) | pendiente: decisiones LDAP/AD y SMTP | fase 6 |
+| 7 | Limpieza de restos `authelia-*` y `apply-*.log` | pendiente: autorización expresa (clase D) | §7 |
 
-Ningún paso de la tabla modifica la CA ni los certificados ya emitidos; los
-pasos 5 y 6 requieren ventana y aprobación expresa por su impacto en TLS y
-contenedores.
+Ninguno de los pasos pendientes modifica la CA ni los certificados ya emitidos.
+A17 y la app administrativa requieren ventana y aprobación expresa por su
+impacto en la autenticación y la exposición de rutas.
 
-### 8.1 Guion para A5, A12, A10 y A11 (sin tocar la CA)
+### 8.1 A12: cambio de `users.yml` con recreación controlada
 
-A5 (logout) y A10/A11 (expiraciones) se hacen desde el navegador de la estación
-autorizada, con la sesión de `cponce` ya autenticada (contraseña + TOTP):
+Hallazgo del 2026-12-14: con `./users.yml:/config/users.yml` (bind mount de
+archivo único) `fsnotify` no detecta cambios ni con `sed -i` (nuevo inodo) ni con
+`tee` in-place. Authelia solo recarga cuando el archivo está dentro de un
+directorio montado; cambiar el mount es una mejora **clase C** para otra ventana.
 
-1. A5: abrir las herramientas del navegador en `https://ssl.ca.elalto.gob.bo/auth/`,
-   anotar la cookie `gamea_session`, pulsar **Logout** y comprobar que la cookie
-   desaparece y que al recargar `/auth/` se piden credenciales de nuevo.
-2. A10: iniciar sesión, **no** usar el portal durante 16 minutos y recargar
-   `/auth/`; debe exigir credenciales (inactividad `15m`).
-3. A11: iniciar sesión y mantener actividad intermitente (recargar cada ~10 min)
-   durante 60 minutos; al pasar la hora la sesión debe cerrarse aunque haya
-   actividad reciente.
-
-Evidencia para el registro: hora UTC de inicio/fin, código de redirección y
-estado de la cookie (sin pegar el valor). No hace falta reiniciar nada.
-
-A12 (recarga de `users.yml`, **clase B**: cambio corto, reversible y con
-respaldo) se ejecuta en el servidor:
+Mientras tanto, el procedimiento es editar, validar el YAML y recrear el
+contenedor. Recrear interrumpe `/auth` unos segundos; el portal, `/roots.pem`,
+`/health` y `:9000` no dependen de Authelia. No toca la CA ni los certificados.
 
 ```bash
 cd /root/gamea-pki/auth
@@ -411,26 +411,20 @@ sudo install -d -m 700 /var/backups/gamea-pki
 sudo cp -a users.yml "${BK}"
 sudo test -s "${BK}" || { echo 'respaldo inválido'; exit 1; }
 
-# Cambio inocuo in-place (sin sed -i ni rename) para conservar el inodo del bind mount:
-sudo sed "s/^\( *displayname: *\).*/\1'A12 $(date -u +%H:%M)'/" "${BK}" | sudo tee users.yml >/dev/null
-if ! sudo python3 -c 'import yaml; yaml.safe_load(open("users.yml"))'; then
-  echo 'YAML inválido: restaurando in-place'
-  sudo tee users.yml < "${BK}" >/dev/null
-  exit 1
-fi
-echo 'YAML válido'
+# Cambio inocuo in-place (conserva permisos) y validación antes de recrear.
+sudo sed "s/^\( *displayname: *\).*/\1'A12 $(date -u +%H:%M)'/" "${BK}" \
+  | sudo tee users.yml >/dev/null
+sudo python3 -c 'import yaml; yaml.safe_load(open("users.yml"))' \
+  || { echo 'YAML inválido: restaurando'; sudo tee users.yml < "${BK}" >/dev/null; exit 1; }
 
-# No debe haber reinicio del contenedor; sí una recarga del backend de archivos.
-# Como users.yml es un bind mount de archivo único, solo una escritura in-place
-# (tee / cat >) conserva el inodo y dispara la recarga ('Reloaded successfully').
-sudo docker inspect -f '{{.State.StartedAt}}' gamea-authelia
-sudo docker logs --since 3m gamea-authelia 2>&1 \
-  | grep -iE 'Watching file|Reloaded successfully|Error occurred during reload|users\.yml' | tail -10
+sudo docker inspect -f '{{.State.StartedAt}}' gamea-authelia   # anotar
+sudo docker compose -f docker-compose.authelia.yml \
+  -f docker-compose.authelia.traefik.yml up -d --force-recreate gamea-authelia
+sudo docker inspect -f '{{.State.StartedAt}}' gamea-authelia   # debe cambiar
+curl -k -sS -o /dev/null -w '%{http_code}\n' https://ssl.ca.elalto.gob.bo/auth/
 ```
 
-Validar el login completo una vez (el nombre visible cambia en el portal) y
-revertir de inmediato in-place (si se abrió otra terminal, recuperar el respaldo
-por fecha):
+Validar el login (el nombre visible cambia en el portal) y revertir:
 
 ```bash
 cd /root/gamea-pki/auth
@@ -438,9 +432,12 @@ BK="$(ls -t /var/backups/gamea-pki/users.yml.a12-* 2>/dev/null | head -n1)"
 sudo test -s "${BK}" || { echo 'falta el respaldo A12'; exit 1; }
 sudo tee users.yml < "${BK}" >/dev/null
 sudo python3 -c 'import yaml; yaml.safe_load(open("users.yml"))'
-sudo docker inspect -f '{{.State.StartedAt}}' gamea-authelia   # igual que antes
+sudo docker compose -f docker-compose.authelia.yml \
+  -f docker-compose.authelia.traefik.yml up -d --force-recreate gamea-authelia
+curl -k -sS -o /dev/null -w '%{http_code}\n' https://ssl.ca.elalto.gob.bo/auth/
 ```
 
-Registrar en A12: hora, que `StartedAt` no cambió, la línea de recarga y que el
-login siguió funcionando. Si Authelia reinicia o el YAML falla, restaurar el
-respaldo (ya está en el mismo comando) y detener la prueba.
+Registrar: hora, `StartedAt` antes/después, código de `/auth/` y login correcto.
+Si el YAML falla o Authelia no arranca, restaurar `${BK}` y recrear; el volumen
+`authelia_data` no se toca. La reversión completa es restaurar `${BK}` y recrear
+de nuevo (ya incluido en el bloque anterior).
