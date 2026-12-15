@@ -1,0 +1,48 @@
+# Backend temporal para cerrar A17 (forward-auth).
+#
+# Verifica que el middleware `authelia@file` intercepta /admin y que, con una
+# sesión 2FA válida, Traefik inyecta Remote-User/Remote-Groups/Remote-Name/
+# Remote-Email. NO es la app administrativa: es un nginx desechable que solo
+# devuelve esas cuatro cabeceras (nunca la cookie ni otros secretos).
+#
+# - Sin puertos publicados; solo en la red `coolify`.
+# - Router temporal `pki-admin-test` con prioridad 300 (admin > portal 200 y
+#   menor que Authelia 400). La regla `access_control` `^/admin(/.*)?$` con
+#   `policy: two_factor` ya está en configuration.yml: no se toca Authelia.
+# - Se retira con `docker compose ... down`; no deja volúmenes.
+#
+# Uso (clase C, con autorización):
+#   docker compose -f auth/test/forwardauth/docker-compose.yml up -d
+#   # abrir https://ssl.ca.elalto.gob.bo/admin con sesión 2FA
+#   docker compose -f auth/test/forwardauth/docker-compose.yml down
+
+services:
+  echo:
+    image: 'nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8'
+    container_name: 'gamea-pki-authz-echo'
+    restart: 'no'
+    read_only: true
+    tmpfs:
+      - '/var/cache/nginx'
+      - '/var/run'
+      - '/tmp'
+    security_opt:
+      - 'no-new-privileges:true'
+    volumes:
+      - './nginx.conf:/etc/nginx/conf.d/default.conf:ro'
+    networks:
+      - 'coolify'
+    labels:
+      - 'traefik.enable=true'
+      - 'traefik.docker.network=coolify'
+      - 'traefik.http.routers.pki-admin-test.rule=Host(`ssl.ca.elalto.gob.bo`) && PathPrefix(`/admin`)'
+      - 'traefik.http.routers.pki-admin-test.entrypoints=https'
+      - 'traefik.http.routers.pki-admin-test.priority=300'
+      - 'traefik.http.routers.pki-admin-test.middlewares=authelia@file'
+      - 'traefik.http.routers.pki-admin-test.tls=true'
+      - 'traefik.http.routers.pki-admin-test.service=pki-admin-test'
+      - 'traefik.http.services.pki-admin-test.loadbalancer.server.port=80'
+
+networks:
+  coolify:
+    external: true

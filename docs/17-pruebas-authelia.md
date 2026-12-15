@@ -29,7 +29,7 @@ que se hacen desde la estación de administración autorizada.
 |---|---|---|
 | Portal y salud | A1, A2, A13 | — |
 | Credenciales y sesión | A3, A4, A5, A6, A7, A8, A9, A10, A11 | — |
-| Segundo factor | A16 (reto en portal), A17 (interceptación `authelia@file` probada con `403` en `default_policy: deny`) | A17 completo (cabeceras `Remote-*` con app `/admin` real) |
+| Segundo factor | A16 (reto en portal), A17 (interceptación `authelia@file` probada con `403` en `default_policy: deny`) | A17 completo: ejecutar `auth/scripts/prueba-forwardauth.sh` para verificar `Remote-*` en `/admin` (clase C, pendiente de autorización) |
 | Configuración viva | A12 (probado 2026-12-14) | Con bind mount de archivo único (`./users.yml:/config/users.yml`), `fsnotify` no dispara `Reloaded successfully` ni con `sed -i` (cambia inodo) ni con `tee` in-place. Los cambios en `users.yml` se aplican con recreación controlada (`--force-recreate`, §8.1). Montar `users.yml` por directorio queda como mejora clase C. |
 | Continuidad | A14, A15, B1, B2, B3 | — (`B2a`/`B2b`/`B2c`/`B3` verificados `[PASS]` en `be48a4f`) |
 
@@ -235,13 +235,47 @@ contenedor sin la etiqueta y confirmar que `/pki-test` deja de existir (`404`).
 
 > **Verificado el 2026-12-14:** mediante `/data/coolify/proxy/dynamic/a17-test.yaml` (`priority: 450`, `middlewares: [authelia@file]`), `https://ssl.ca.elalto.gob.bo/pki-test` sin sesión devolvió `HTTP/2 403` (`content-length: 13`, `default_policy: deny` de Authelia interceptando antes del backend). Tras retirar `a17-test.yaml`, `/pki-test` volvió al portal (`200`) y `/auth/` siguió en `200`. Queda pendiente validar `Remote-User`/`Remote-Groups` cuando exista la app administrativa en `/admin`.
 
-> Alternativa para cerrar A17 sin esperar la app: un backend temporal que
-> devuelva las cabeceras recibidas (`traefik/whoami`) detrás de `authelia@file`,
-> más una regla `access_control` que permita `^/pki-test` con
-> `policy: two_factor` (hoy `default_policy: deny` bloquea incluso con sesión).
-> Implica editar `configuration.yml`, recrear `gamea-authelia` y publicar un
-> router temporal: **clase C**, con respaldo, `config validate` y rollback
-> probados. No se ejecutó; la vía normal es la app administrativa real.
+### 2.3.2 Cierre de A17 con backend temporal en `/admin` (clase C)
+
+La regla `access_control` de `configuration.yml` ya declara `^/admin(/.*)?$`
+con `policy: two_factor`, así que **no** hace falta editar Authelia ni
+reiniciarla. Basta con publicar un backend desechable en `/admin` detrás de
+`authelia@file` y comprobar las cabeceras.
+
+Archivos preparados (no ejecutados):
+
+- `auth/test/forwardauth/docker-compose.yml` — `nginx:1.31.11-alpine` fijado por
+  tag y digest, sin puertos, solo red `coolify`, router temporal
+  `pki-admin-test` con prioridad 300 y middleware `authelia@file`. El
+  `nginx.conf` devuelve solo las cuatro cabeceras `Remote-*` (nunca la cookie).
+- `auth/scripts/prueba-forwardauth.sh` — solo lectura por defecto; `--apply`
+  exige `CONFIRM_FORWARDAUTH=YES`, verifica con `check-policy` que `/admin`
+  evalúa `two_factor` y retira el contenedor si el router no redirige;
+  `--remove` restaura `/admin` y valida `/auth/`.
+
+Secuencia autorizada:
+
+```bash
+cd /root/gamea-pki
+sudo git pull --ff-only
+sudo bash auth/scripts/prueba-forwardauth.sh              # solo lectura
+
+sudo CONFIRM_FORWARDAUTH=YES bash auth/scripts/prueba-forwardauth.sh --apply
+# Abrir https://ssl.ca.elalto.gob.bo/admin con sesión 2FA (cponce + TOTP)
+# y anotar Remote-User, Remote-Groups, Remote-Name y Remote-Email.
+
+sudo bash auth/scripts/prueba-forwardauth.sh --remove
+```
+
+Evidencia esperada: `--apply` imprime `/admin sin sesión -> 302/401` (interceptado
+por `authelia@file`); el navegador autenticado muestra las cuatro cabeceras;
+`--remove` deja `/admin` en el index del portal o `404` y `/auth/` en `200/302`.
+No se registran cookies ni secretos.
+
+Riesgo: publica una ruta `/admin` durante la prueba. Está protegida por
+`authelia@file` y no expone puertos; el rollback es `--remove` (o
+`docker rm -f gamea-pki-authz-echo`). No modifica Authelia, `configuration.yml`,
+la CA ni los certificados.
 
 
 ## 3. Respaldo y restauración
@@ -338,6 +372,8 @@ contenedor sin la etiqueta y confirmar que `/pki-test` deja de existir (`404`).
 - `auth/scripts/ventana-authelia.sh` — ventana y validaciones automáticas.
 - `auth/scripts/enrolar-totp.sh` — enrolamiento de segundo factor.
 - `auth/scripts/prueba-restauracion.sh` — restauración aislada (B2) y control negativo (B3).
+- `auth/scripts/prueba-forwardauth.sh` — A17: backend temporal en `/admin` y cabeceras `Remote-*` (clase C).
+- `auth/test/forwardauth/docker-compose.yml` — nginx desechable para A17.
 - CLI oficial: `authelia storage user totp generate`, `authelia storage bans ip`,
   `authelia access-control check-policy`.
 
@@ -384,7 +420,7 @@ obligatorios y el respaldo general no se toca en ningún caso.
 | 2 | B2/B3 (`prueba-restauracion.sh --from-live`) | hecho 2026-12-14 (`be48a4f`) | §4 |
 | 3 | A12 (cambio de `users.yml`) | hecho 2026-12-14; procedimiento de recreación | §8.1 |
 | 4 | Ventana de kernel (`6.8.0-41` → `6.8.0-155`) | hecha 2026-12-15T02:55Z | `docs/18-ventana-kernel.md` (`FAIL=0 WARN=0`) |
-| 5 | A17 completo (`Remote-*` con backend) | pendiente: backend temporal o app admin (clase C) | `403` sin sesión ya verificado; §2.3.1 |
+| 5 | A17 completo (`Remote-*` con backend) | pendiente de ejecución: script y compose listos (clase C) | `auth/scripts/prueba-forwardauth.sh`; §2.3.2 |
 | 6 | App administrativa (RBAC, auditoría, token CA) | pendiente: decisiones LDAP/AD y SMTP | fase 6 |
 | 7 | Limpieza de restos `authelia-*` y `apply-*.log` | pendiente: autorización expresa (clase D) | §7 |
 

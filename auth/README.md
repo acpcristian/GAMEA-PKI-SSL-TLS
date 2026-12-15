@@ -294,7 +294,7 @@ sudo rm -f /data/coolify/proxy/dynamic/authelia.yml
 - [ ] Decidir LDAP/AD o mantener identidad local.
 - [ ] Confirmar SMTP o aceptar reset manual.
 - [ ] Implementar la app administrativa con RBAC, auditoría y token de CA server-side.
-- [ ] Cuando exista el router admin, probar forward-auth real en `/admin` (302/401, nunca 200 directo). Antes de esa etapa `/admin/` puede servir el index del portal o `404`.
+- [ ] Cuando exista el router admin, probar forward-auth real en `/admin` (302/401, nunca 200 directo). Antes de esa etapa `/admin/` puede servir el index del portal o `404`. Script preparado: `scripts/prueba-forwardauth.sh` (clase C, sin ejecutar).
 - [ ] Enrolar cuentas nominales con TOTP/WebAuthn y entregar códigos offline.
 - [ ] Probar baja de usuario, expiración de sesión, fuerza bruta y break-glass.
 - [x] Procedimiento de respaldo/restauración de Authelia documentado (`docs/17-pruebas-authelia.md` §3) y probado con `scripts/prueba-restauracion.sh --from-live` (B2/B3, 2026-12-14).

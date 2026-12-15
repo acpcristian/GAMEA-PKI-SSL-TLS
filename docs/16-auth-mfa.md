@@ -324,7 +324,7 @@ MFA no aplica al API máquina-máquina. Los controles son otros:
 - [x] Ventana P0 aplicada en el host (2026-12-12): cadena `GAMEA-PKI` activa con `DROP` por defecto y logging de `9000`.
 - [ ] Firewall aplicado con puertos administrativos restringidos y `DROP` por defecto.
 - [ ] `CA_CIDRS` reducido con inventario y logging de `9000`.
-- [x] Authelia desplegado en `/auth` (2026-12-13); [ ] forward-auth probado en `/admin` (requiere la app administrativa).
+- [x] Authelia desplegado en `/auth` (2026-12-13); [ ] forward-auth en `/admin` con cabeceras `Remote-*` (script `auth/scripts/prueba-forwardauth.sh` listo; clase C).
 - [ ] App administrativa con RBAC, auditoría y token server-side.
 - [ ] Cuentas nominales con MFA y códigos de recuperación.
 - [x] Respaldo/restauración de Authelia y break-glass probados (B2/B3 `--from-live` y A15, 2026-12-14).
