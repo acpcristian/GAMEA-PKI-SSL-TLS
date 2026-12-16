@@ -56,6 +56,37 @@ check_running() {
   return 1
 }
 
+# Un router con PathPrefix(/admin) sin barra final captura también
+# /administrator y /adminX; authelia@file los deniega con 403 (default deny).
+# El único origen conocido es el backend temporal A17 (gamea-pki-authz-echo).
+check_admin_router_conflicts() {
+  local conflicts=0 c rules dyn echo_state
+  local re='PathPrefix\(.?/admin.?\)'
+  if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx 'gamea-pki-authz-echo'; then
+    echo_state="$(docker inspect -f '{{.State.Status}}' gamea-pki-authz-echo 2>/dev/null || echo '?')"
+    warn "Backend temporal A17 presente: gamea-pki-authz-echo (${echo_state})"
+    warn "Retirar: sudo docker compose -f ${AUTH_DIR}/test/forwardauth/docker-compose.yml down"
+    conflicts=$((conflicts + 1))
+  fi
+  for c in $(docker ps --format '{{.Names}}' 2>/dev/null); do
+    [[ "${c}" == "${APP_CONTAINER}" || "${c}" == "gamea-pki-authz-echo" ]] && continue
+    rules="$(docker inspect -f '{{range $k, $v := .Config.Labels}}{{printf "%s=%s\n" $k $v}}{{end}}' "${c}" 2>/dev/null \
+      | grep -E "^traefik\\.http\\.routers\\..*\\.rule=.*${re}" || true)"
+    if [[ -n "${rules}" ]]; then
+      warn "Router en conflicto en ${c}: ${rules}"
+      conflicts=$((conflicts + 1))
+    fi
+  done
+  if [[ -d /data/coolify/proxy/dynamic ]]; then
+    dyn="$(grep -RlE "${re}" /data/coolify/proxy/dynamic 2>/dev/null || true)"
+    if [[ -n "${dyn}" ]]; then
+      warn "Archivo dinámico con PathPrefix(/admin): $(printf '%s' "${dyn}" | tr '\n' ' ')"
+      conflicts=$((conflicts + 1))
+    fi
+  fi
+  [[ "${conflicts}" -eq 0 ]]
+}
+
 check_middleware() {
   if [[ ! -f "${MIDDLEWARE_FILE}" ]]; then
     fail "No existe ${MIDDLEWARE_FILE} (middleware authelia@file)"
@@ -107,6 +138,12 @@ check_prereqs() {
 
   docker compose -f "${COMPOSE_FILE}" config -q || fail "Compose inválido"
   ok "Compose válido"
+
+  if check_admin_router_conflicts; then
+    ok "Sin routers en conflicto con PathPrefix(/admin)"
+  else
+    warn "Hay routers en conflicto con PathPrefix(/admin); --apply se rechazará hasta retirarlos"
+  fi
 }
 
 prepare_root_cert() {
@@ -185,8 +222,9 @@ except urllib.error.HTTPError as e:
 }
 
 external_code() {
+  local path="${1:-/admin/}"
   curl -k -sS -o /dev/null -w '%{http_code}' --max-time 10 \
-    https://ssl.ca.elalto.gob.bo/admin/ 2>/dev/null || echo "000"
+    "https://ssl.ca.elalto.gob.bo${path}" 2>/dev/null || echo "000"
 }
 
 abort_deploy() {
@@ -197,6 +235,8 @@ abort_deploy() {
 
 apply() {
   section "Aplicando despliegue (clase C)"
+  check_admin_router_conflicts \
+    || fail "Router en conflicto con PathPrefix(/admin); retirar el backend temporal A17 antes de desplegar"
   prepare_root_cert
   backup_state
 
@@ -225,6 +265,17 @@ apply() {
       ;;
     *)
       abort_deploy "/admin/ respondió ${code} (se esperaba 302/401): router/middleware no operativo; despliegue retirado"
+      ;;
+  esac
+
+  local prefix_code
+  prefix_code="$(external_code '/adminX')"
+  case "${prefix_code}" in
+    200|404)
+      ok "/adminX sin sesión responde ${prefix_code} (portal; sin conflicto de prefijo /admin)"
+      ;;
+    *)
+      abort_deploy "/adminX respondió ${prefix_code}: router en conflicto con PathPrefix(/admin); despliegue retirado"
       ;;
   esac
 
