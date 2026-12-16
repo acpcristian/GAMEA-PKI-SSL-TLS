@@ -164,9 +164,9 @@ if docker ps --format '{{.Names}}' | grep -qx "${APP_CONTAINER}"; then
 import sys, urllib.request, urllib.error
 try:
     with urllib.request.urlopen("http://127.0.0.1:8080/admin/readyz", timeout=10) as r:
-        print(r.status, r.read().decode("utf-8"))
+        print(r.status, r.read().decode("utf-8").strip())
 except urllib.error.HTTPError as e:
-    print(e.code, e.read().decode("utf-8"))
+    print(e.code, e.read().decode("utf-8").strip())
 ' 2>&1 | tail -n1 || true)"
   if [[ "${ready}" == 200* ]]; then
     ok "readyz interno: ${ready}"
