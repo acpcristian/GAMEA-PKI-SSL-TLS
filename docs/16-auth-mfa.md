@@ -245,7 +245,7 @@ El scaffold usa el proveedor de archivos para el middleware y el proveedor Docke
 | Router | Regla | Prioridad | Middleware |
 |---|---|---:|---|
 | Authelia | `Host(...) && PathPrefix('/auth')` | 400 | Ninguno; es el portal de login |
-| Admin (futuro) | `Host(...) && PathPrefix('/admin')` | 300 | `authelia@file` |
+| Admin | `Host(...) && (Path('/admin') || PathPrefix('/admin/'))` | 300 | `authelia@file` |
 | Portal | `Host(...)` | 200 | Ninguno |
 
 Middleware dinámico (`/data/coolify/proxy/dynamic/authelia.yml`):
@@ -380,7 +380,7 @@ Notas:
 5. [ ] Limpiar restos `authelia-*` y `apply-*.log` previos al respaldo general (clase D, con autorización) — procedimiento en `docs/17-pruebas-authelia.md` §7.
 6. [x] Middleware Authelia para `/admin` instalado y recargado (2026-12-15); interceptación `302` a login verificada.
 7. [x] App administrativa v1 de solo lectura corregida (2026-12-15; `auth/app-admin/` con RBAC, auditoría y proxy a endpoints públicos de la CA; sin secretos). Ver §14.4.
-8. [x] Desplegar app administrativa en ventana autorizada (clase C): `auth/scripts/desplegar-app-admin.sh` (2026-12-16T02:29Z: contenedor `healthy`, `readyz` 200 contra la CA, `/admin/` sin sesión 302). Evidencia en §14.5.
+8. [x] Desplegar app administrativa en ventana autorizada (clase C): `auth/scripts/desplegar-app-admin.sh` (2026-12-16T02:29Z: contenedor `healthy`, `readyz` 200 contra la CA, `/admin/` sin sesión 302). Evidencia en §14.5; validación en host y retirada del backend temporal A17 en §14.6.
 9. [ ] Captura de `Remote-*` con sesión 2FA completa (abrir `/admin/` y `/admin/api/me` en el navegador tras el despliegue).
 
 ### 14.3 Verificación de la matriz — 2026-12-13
@@ -458,3 +458,33 @@ Notas:
 - Queda pendiente la captura de `Remote-*` con sesión 2FA (§14.2 ítem 9):
   abrir `https://ssl.ca.elalto.gob.bo/admin/` y `/admin/api/me` en el navegador
   autenticado. No pegar cookies ni códigos TOTP en logs ni en documentos.
+
+### 14.6 Validación en host tras el despliegue — 2026-12-16T02:47Z (clase A)
+
+Script de solo lectura: `auth/scripts/validar-app-admin.sh` (`d8e3236`; ajuste
+de salida `readyz` en `7489571`). Resultado final: **`OK=25 WARN=1 FAIL=0`**.
+
+- **Hallazgo y corrección**: el backend temporal A17 `gamea-pki-authz-echo`
+  seguía `running` con el router `pki-admin-test` (`PathPrefix(`/admin`)`,
+  prioridad 300, `authelia@file`). Interceptaba `/administrator` y `/adminX`
+  con `403` (*default deny* de Authelia). Se retiró con
+  `sudo docker compose -f auth/test/forwardauth/docker-compose.yml down`
+  (`Stopped` → `Removed`); `/administrator` y `/adminX` pasan a `200` (portal).
+- **Externas anónimas**: `/admin`, `/admin/`, `/admin/healthz`, `/admin/readyz`,
+  `/admin/api/me`, `/admin/api/ca/health`, `/admin/api/audit` → `302`;
+  `/`, `/roots.pem`, `/health`, `/pki-test`, `/auth/` → `200`.
+- **Contenedor**: `running/healthy`; `Config.User=appuser` (`uid=10001`);
+  `ExposedPorts` `8080/tcp` sin publicación; `ReadonlyRootfs=true`;
+  `CapDrop=["ALL"]`; `SecurityOpt=["no-new-privileges:true"]`; red `coolify`;
+  router `pki-admin` priority `300`, middleware `authelia@file`, regla
+  `Host(`ssl.ca.elalto.gob.bo`) && (Path(`/admin`) || PathPrefix(`/admin/`))`.
+- **CA**: `readyz` interno `200 {"ca":"ok","status":"ready","upstream_status":200}`;
+  `:9000/health` `{"status":"ok"}`; `:9000/version` `0.30.2`.
+- **`WARN` único**: `/data/audit.log` aún no existe (volumen vacío hasta el
+  primer acceso autenticado).
+- **Endurecimiento** (`d8e3236`): `desplegar-app-admin.sh` rechaza routers o
+  archivos dinámicos con `PathPrefix(/admin)` sin barra final y valida `/adminX`
+  tras aplicar.
+- **Pendiente**: captura de `Remote-*` con sesión 2FA (§14.2 ítem 9). Tras el
+  primer acceso autenticado, repetir `validar-app-admin.sh` para ver las
+  entradas de `/data/audit.log`.

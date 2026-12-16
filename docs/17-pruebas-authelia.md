@@ -29,7 +29,7 @@ que se hacen desde la estación de administración autorizada.
 |---|---|---|
 | Portal y salud | A1, A2, A13 | — |
 | Credenciales y sesión | A3, A4, A5, A6, A7, A8, A9, A10, A11 | — |
-| Segundo factor | A16 (reto en portal), A17 (interceptación `authelia@file` verificada: `/pki-test` `403` y `/admin` `302`) | A16 y A17 completados: TOTP verificado, forward-auth con cabeceras `Remote-*` inyectadas |
+| Segundo factor | A16 (reto en portal) | A17 parcial: interceptación `authelia@file` verificada (`/admin` `302` sin sesión); falta capturar `Remote-*` con sesión 2FA en el navegador |
 | Configuración viva | A12 (probado 2026-12-14) | Con bind mount de archivo único (`./users.yml:/config/users.yml`), `fsnotify` no dispara `Reloaded successfully` ni con `sed -i` (cambia inodo) ni con `tee` in-place. Los cambios en `users.yml` se aplican con recreación controlada (`--force-recreate`, §8.1). Montar `users.yml` por directorio queda como mejora clase C. |
 | Continuidad | A14, A15, B1, B2, B3 | — (`B2a`/`B2b`/`B2c`/`B3` verificados `[PASS]` en `be48a4f`) |
 
@@ -292,6 +292,16 @@ la CA ni los certificados.
 > y `https://ssl.ca.elalto.gob.bo/admin/api/me` con la sesión 2FA activa: el
 > dashboard y el JSON muestran `Remote-User`, `Remote-Groups`, `Remote-Name` y
 > `Remote-Email` tal como los inyecta Traefik. No pegar cookies ni TOTP.
+>
+> **Verificado el 2026-12-16T02:47Z:** la validación en host
+> (`auth/scripts/validar-app-admin.sh`) encontró el backend temporal
+> `gamea-pki-authz-echo` aún `running` (router `pki-admin-test` con
+> `PathPrefix(`/admin`)`, prioridad 300), que interceptaba `/administrator` y
+> `/adminX` con `403` de Authelia. Se retiró con `docker compose -f
+> auth/test/forwardauth/docker-compose.yml down` y ambas rutas pasan a `200` del
+> portal. Resultado final `OK=25 WARN=1 FAIL=0` (`docs/16` §14.6); el único
+> `WARN` es `/data/audit.log` aún sin crear hasta el primer acceso autenticado.
+> La captura `Remote-*` con sesión 2FA sigue pendiente.
 
 
 ## 3. Respaldo y restauración
@@ -439,7 +449,7 @@ obligatorios y el respaldo general no se toca en ningún caso.
 | 5 | A17: Middleware `authelia@file` instalado y probado | hecho 2026-12-15 | `curl /admin/` → `302` a login; middleware recargado en `coolify-proxy` |
 | 6 | App administrativa v1 de solo lectura corregida (`auth/app-admin/`) | hecha 2026-12-15 (clase B) | RBAC, auditoría, sin secretos; auditoría de hallazgos en `docs/16` §14.4 |
 | 7 | Desplegar app administrativa | hecho 2026-12-16T02:29Z (clase C) | `healthy`, `readyz` 200 contra la CA, `/admin/` sin sesión `302` (`docs/16` §14.5) |
-| 8 | Captura `Remote-*` con sesión 2FA | pendiente: abrir `/admin/` y `/admin/api/me` en el navegador autenticado | fase 6; cerrar A17 (§2.3.2) |
+| 8 | Captura `Remote-*` con sesión 2FA | pendiente: abrir `/admin/` y `/admin/api/me` en el navegador autenticado (host validado 2026-12-16T02:47Z, `docs/16` §14.6) | fase 6; cerrar A17 (§2.3.2) |
 | 9 | Limpieza de restos `authelia-*` y `apply-*.log` | pendiente: autorización expresa (clase D) | §7 |
 
 Ninguno de los pasos pendientes modifica la CA ni los certificados ya emitidos.
