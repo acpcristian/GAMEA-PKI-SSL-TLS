@@ -29,7 +29,7 @@ que se hacen desde la estación de administración autorizada.
 |---|---|---|
 | Portal y salud | A1, A2, A13 | — |
 | Credenciales y sesión | A3, A4, A5, A6, A7, A8, A9, A10, A11 | — |
-| Segundo factor | A16 (reto en portal) | A17 parcial: interceptación `authelia@file` verificada (`/admin` `302` sin sesión); falta capturar `Remote-*` con sesión 2FA en el navegador |
+| Segundo factor | A16 (reto en portal) | **Revisión 2026-12-16:** el TOTP de `cponce` existe (creado 2026-12-13 04:16Z) pero `last_used_at=NULL` y no hay `TOTP successful=1`; pendiente que el operador complete el código en el portal. A17 parcial: interceptación `authelia@file` verificada (`/admin` `302` sin sesión); falta capturar `Remote-*` con sesión 2FA en el navegador |
 | Configuración viva | A12 (probado 2026-12-14) | Con bind mount de archivo único (`./users.yml:/config/users.yml`), `fsnotify` no dispara `Reloaded successfully` ni con `sed -i` (cambia inodo) ni con `tee` in-place. Los cambios en `users.yml` se aplican con recreación controlada (`--force-recreate`, §8.1). Montar `users.yml` por directorio queda como mejora clase C. |
 | Continuidad | A14, A15, B1, B2, B3 | — (`B2a`/`B2b`/`B2c`/`B3` verificados `[PASS]` en `be48a4f`) |
 
@@ -172,9 +172,16 @@ print(c.execute("select id, expires, ip, source, reason from banned_ip").fetchal
 | A16 | Reto TOTP | **Ejecutable hoy en `/auth`**: con un dispositivo enrolado el portal pide el código; la ruta con policy `two_factor` (`/admin`) sigue pendiente |
 | A17 | WebAuthn y forward-auth (`Remote-User`, `Remote-Groups`) | requiere la app administrativa detrás del middleware `authelia@file` |
 
-**Verificado el 2026-12-13:** el login completo del portal (contraseña + TOTP)
-funciona; la política `two_factor` se aplica a `/admin` pero esa ruta aún no
-está publicada, así que la prueba de forward-auth queda para A17.
+**Estado verificado el 2026-12-16:** la credencial TOTP de `cponce` existe
+(`totp_configurations.created_at=2026-12-13 00:16:43-04:00`, `last_used_at=NULL`;
+`user_preferences.second_factor_method=totp`), pero `authentication_logs` solo
+tiene 2 intentos TOTP fallidos (2026-12-13 04:02-04:03Z), `totp_history` está
+vacía y no hay ningún TOTP `successful=1`; los logs de Authelia no muestran
+ningún `POST /api/secondfactor`. La contraseña (1FA) sí se acepta y el primer
+factor registra el aviso normal `requires 2FA, cannot be redirected yet`; queda
+pendiente que el operador escriba el código TOTP vigente en el portal
+(`/auth/2fa/one-time-password`). La ruta con policy `two_factor` (`/admin`) se
+prueba en A17.
 
 Mientras A16/A17 esperan, la evidencia de enrolamiento es:
 
@@ -337,7 +344,7 @@ la CA ni los certificados.
 | A1 | 2026-12-13 | root (consola) | OK — `200`, contenido propio | `curl`; log `apply-authelia-20261213T030321Z.log` |
 | A2 | 2026-12-13 | root (consola) | OK — `{"status":"OK"}` | `curl` |
 | A3 | 2026-12-13 | root (consola) | OK — `401` `Authentication failed. Check your credentials.` | `curl` a `/auth/api/firstfactor` |
-| A4 | 2026-12-13 | operador (navegador) | **OK** — login completo: contraseña + TOTP aceptado | `authentication_logs` (`1FA` y `TOTP` con `successful=1`) |
+| A4 | 2026-12-13 | operador (navegador) | **Sin evidencia (revisado 2026-12-16)** — no hay fila TOTP `successful=1`, `totp_history` vacía y `last_used_at=NULL`; pendiente completar 2FA | `authentication_logs` solo muestra 2 TOTP fallidos |
 | A5 | 2026-12-14 | operador (navegador) | **OK** — el logout invalida la sesión; al recargar, `/auth/` vuelve a pedir credenciales | confirmación del operador (sin captura) |
 | A6 | 2026-12-13 | root (consola) | OK — `401` con mensaje idéntico a A3 (sin enumeración) | `curl` con usuario inexistente |
 | A7 | 2026-12-13 | root (consola) | **OK** — 5 fallos → ban `ID 2` (`Expires 00:29:52-04:00`); el 6.º intento queda `banned=1` | `authentication_logs` + fila en `banned_ip` |
@@ -349,7 +356,7 @@ la CA ni los certificados.
 | A13 | 2026-12-13 | root (consola) | OK — sin `HostPort` | `docker inspect` vacío |
 | A14 | 2026-12-13 | root (consola) | OK — `200/200/200/404/200` | bucle `curl` a portal, `roots.pem`, health y `:9000/health` |
 | A15 | 2026-12-13 | root (consola) | OK — `/auth/` `504` con Authelia detenida; portal y CA sin cambios | `docker stop/start gamea-authelia` |
-| A16 | 2026-12-13 | operador (navegador) | **OK (portal)** — el reto TOTP se exige y se acepta; `/admin` con forward-auth queda en A17 | login completo + política `two_factor` verificada |
+| A16 | 2026-12-13 | operador (navegador) | **Pendiente (revisado 2026-12-16)** — TOTP existe pero nunca se usó; 1FA aceptada, falta ingresar el código en el portal | base viva (`last_used_at=NULL`, 0 `POST /api/secondfactor`); log `requires 2FA, cannot be redirected yet` normal |
 | A17 | 2026-12-15 | root (consola) | **OK** — `authelia@file` intercepta `/admin` con `302` a `/auth/?rd=...`; middleware instalado y recargado en Traefik (coolify-proxy). Falta app administrativa para capturar `Remote-*` con sesión 2FA completa. | `302` verificado `curl -k`; `check-policy` `two_factor` |
 | B1 | 2026-12-13 | root (consola) | OK — el archivo contiene `authelia/` | `gamea-stepca-20261213-032253.tar.gz.gpg` |
 | B2 | 2026-12-14 | root (consola) | **OK** — `--from-live`: `Startup complete`, `encryption check` `SUCCESS`, TOTP presente, política `two_factor` | salida `[ OK ]` B2a/B2b/B2c del script |
@@ -377,11 +384,18 @@ la CA ni los certificados.
 > `timedatectl` (`NTPSynchronized=yes`) y volver a enrolar escaneando el URI
 > vigente. Los fallos de TOTP no alimentan la regulación (solo cuenta `1FA`).
 >
-> **Resuelto el 2026-12-13:** el reloj del host y del contenedor estaba en UTC y
-> sincronizado, así que la causa era el secreto anterior en la app. Tras reenrolar
-> con `--force` y escanear el secreto vigente, el login completo (contraseña +
-> TOTP) funcionó. Authelia no emite códigos de recuperación: la recuperación de un
-> dispositivo perdido es `storage user totp delete` desde el servidor.
+> **Corrección 2026-12-16:** la afirmación anterior de que el login completo
+> (contraseña + TOTP) había funcionado no está respaldada por la base viva:
+> `totp_configurations.last_used_at` es `NULL`, `totp_history` está vacía y
+> `authentication_logs` no tiene ningún `auth_type='TOTP' AND successful=1`.
+> La credencial vigente se creó el 2026-12-13 00:16:43-04:00; el operador debe
+> completar el código TOTP que muestra la app en `/auth/2fa/one-time-password`.
+> Si el autenticador conserva una generación anterior, hay que reenrolar/rotar
+> con autorización (clase C) y sin pegar el secreto. La página
+> `/auth/settings/two-factor-authentication` solo gestiona dispositivos, no
+> completa el segundo factor. Authelia no emite códigos de recuperación: la
+> recuperación de un dispositivo perdido es `storage user totp delete` desde el
+> servidor.
 
 ## 5. Criterios de aceptación
 

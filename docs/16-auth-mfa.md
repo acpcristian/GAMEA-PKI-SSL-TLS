@@ -374,7 +374,7 @@ Notas:
 ### 14.2 Estado de la etapa (actualizado 2026-12-15)
 
 1. [x] Enrolar TOTP para `cponce` (`auth/scripts/enrolar-totp.sh`); el secreto se rotó con `--force` tras el incidente de manejo. Authelia no emite códigos de recuperación: la recuperación es `storage user totp delete` desde el servidor.
-2. [x] Login completo (contraseña + TOTP), regulación de fuerza bruta (A7–A9), no enumeración (A6), break-glass (A15) y regresión portal/CA (A14).
+2. [!] Login completo (contraseña + TOTP): revisión 2026-12-16 — la 1FA se acepta, pero el TOTP vigente nunca se usó (`last_used_at=NULL`, sin `TOTP successful=1`); falta que el operador complete el código en el portal. Sí están verificados regulación de fuerza bruta (A7–A9), no enumeración (A6), break-glass (A15) y regresión portal/CA (A14).
 3. [x] Logout (A5), expiración por inactividad (A10) y expiración absoluta (A11), 2026-12-14. A12: el bind mount de archivo único no permite recarga en caliente; el cambio de `users.yml` se aplica con recreación controlada (`docs/17-pruebas-authelia.md` §8.1).
 4. [x] Restauración aislada (B2/B3) con `auth/scripts/prueba-restauracion.sh --from-live` (2026-12-14): arranque, descifrado, TOTP, política `two_factor` y control negativo en verde.
 5. [ ] Limpiar restos `authelia-*` y `apply-*.log` previos al respaldo general (clase D, con autorización) — procedimiento en `docs/17-pruebas-authelia.md` §7.
@@ -389,13 +389,13 @@ Notas:
 |---|---|
 | A1, A2 | `/auth/` `200`; `/auth/api/health` `{"status":"OK"}` |
 | A3, A6 | `401` idéntico con contraseña errónea y con usuario inexistente (sin enumeración) |
-| A4 | sesión creada con contraseña + TOTP; cookie `gamea_session` |
+| A4 | revisado 2026-12-16: sin evidencia — no hay TOTP `successful=1` ni `last_used_at`; pendiente completar 2FA |
 | A7, A8 | 5 fallos registran ban (`banned_ip`, `source=regulation`, `reason=Exceeding Maximum Retries`) y el 6.º intento queda `banned=1` |
 | A9 | `bans ip revoke` correcto y login posterior con contraseña válida |
 | A13 | contenedor `running` sin `HostPort` |
 | A14 | `/`, `/roots.pem`, `/health` `200`; `/1.0/health` `404`; `:9000/health` `200` |
 | A15 | con Authelia detenido el portal y la CA siguen sirviendo; `/auth/` responde `504`; `docker start` restaura |
-| A16 | el portal exige TOTP tras la contraseña |
+| A16 | revisado 2026-12-16: pendiente — TOTP existe pero nunca se usó; la 1FA se acepta y falta ingresar el código |
 | B1 | `gamea-stepca-20261213-032253.tar.gz.gpg` contiene `authelia/configuration.yml`, `users.yml`, `.env`, `secrets/`, `db.sqlite3` y `notifications.txt` |
 
 Detalle, comandos y tabla de evidencia en `docs/17-pruebas-authelia.md`.
@@ -488,3 +488,10 @@ de salida `readyz` en `7489571`). Resultado final: **`OK=25 WARN=1 FAIL=0`**.
 - **Pendiente**: captura de `Remote-*` con sesión 2FA (§14.2 ítem 9). Tras el
   primer acceso autenticado, repetir `validar-app-admin.sh` para ver las
   entradas de `/data/audit.log`.
+- **Acceso del operador (2026-12-16T02:51Z)**: la 1FA con `cponce` fue aceptada
+  (`POST /api/firstfactor`); el aviso `requires 2FA, cannot be redirected yet`
+  es el paso normal antes del segundo factor. El navegador terminó en
+  `/auth/settings/two-factor-authentication?rd=...` con el TOTP `GAMEA PKI`
+  creado el 2026-12-13 00:16:43-04:00 y `last_used_at=NULL` ("Nunca usado").
+  No hubo ningún `POST /api/secondfactor`. La página de Ajustes solo gestiona
+  dispositivos; el código se ingresa en `/auth/2fa/one-time-password`.
