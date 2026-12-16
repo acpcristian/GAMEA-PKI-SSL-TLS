@@ -74,13 +74,19 @@ Un usuario autenticado sin grupo reconocido recibe `403`.
 | GET | `/admin/api/ca/health` | `ca:read` | Proxy a `GET /health` de la CA |
 | GET | `/admin/api/ca/version` | `ca:read` | Proxy a `GET /1.0/version` |
 | GET | `/admin/api/ca/roots` | `ca:read` | Proxy a `GET /1.0/roots` |
-| GET | `/admin/api/ca/crl` | `ca:read` | Proxy a `GET /1.0/crl` |
+| GET | `/admin/api/ca/crl` | `ca:read` | Proxy a `GET /1.0/crl`; si la CA no tiene CRL habilitada (`404`), devuelve `200 {ok:true, enabled:false, ...}` |
 | GET | `/admin/api/ca/provisioners` | `provisioners:read` | Proxy a `GET /1.0/provisioners` |
 | GET | `/admin/api/audit` | `audit:read` | Log del panel (`limit` 1-200, `offset`, `user`, `action`, `success`, `since`) |
 
 Todas las respuestas de API son `{ "ok": true|false, ... }`. Si la CA deniega
-un endpoint público (por ejemplo `/1.0/crl`), se devuelve `502` con
-`error: ca_requires_auth` o `ca_error`; el cuerpo del error no se reenvía.
+un endpoint público (`401/403`), se devuelve `502` con
+`error: ca_requires_auth`; otros fallos usan `error: ca_error`. El cuerpo del
+error upstream no se reenvía.
+
+Excepción informativa: si `GET /1.0/crl` responde `404` porque la CRL no está
+habilitada en `ca.json`, el panel devuelve `200` con
+`{"ok":true,"enabled":false,"upstream_status":404,"message":"CRL no habilitada
+en step-ca"}`. No es una caída de la CA y no se muestra como error rojo.
 
 ## Despliegue (clase C — ventana y autorización)
 
@@ -137,7 +143,8 @@ app verifique TLS. Antes de desplegar se registra el estado previo en
 3. **RBAC**: `/admin/api/me` devuelve los permisos esperados; un grupo no
    reconocido recibe `403` (registrado como `ACCESS_DENIED`).
 4. **CA**: botones de health/version/roots y, solo `pki-admins`, provisioners.
-   `/api/audit` devuelve el log; las escrituras (`POST`) dan `405`.
+   **CRL** debe informar `enabled:false` (sin error rojo) mientras la CA tenga
+   `"crl": null`. `/api/audit` devuelve el log; las escrituras (`POST`) dan `405`.
 5. **Auditoría**: `docker exec gamea-pki-admin tail -n 5 /data/audit.log`
    (JSONL con usuario, grupos, IP real, acción y resultado).
 6. **Sin puertos publicados**: `docker inspect -f '{{json .NetworkSettings.Ports}}' gamea-pki-admin` → `null`.
@@ -155,9 +162,13 @@ app verifique TLS. Antes de desplegar se registra el estado previo en
 - **Confianza en el borde**: si alguien retirara el middleware `authelia@file`
   del router, las cabeceras `Remote-*` podrían falsificarse. Mitigación: la
   verificación externa del despliegue y las pruebas periódicas `302/401`.
-- **`/1.0/crl` y `/1.0/provisioners`** pueden requerir autenticación según la
-  configuración de la CA; el panel lo reporta como `ca_requires_auth` sin
-  romperse.
+- **CRL deshabilitada en la CA**: `ca.json` tiene `"crl": null`; por eso
+  `/1.0/crl` responde `404`. El panel lo reporta como estado informativo
+  (`enabled:false`), no como error. Habilitar la CRL y añadir
+  `crlDistributionPoints` a los certificados es un cambio de CA (clase C/D),
+  fuera de la v1; no se hace desde el panel.
+- **`/1.0/provisioners`** puede requerir autenticación según la configuración de
+  la CA; el panel lo reporta como `ca_requires_auth` sin romperse.
 - **Rate limit en memoria** de un solo worker de gunicorn (suficiente para un
   panel interno; no es un control perimetral).
 

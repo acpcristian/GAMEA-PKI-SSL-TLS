@@ -10,6 +10,7 @@ Panel administrativo GAMEA PKI — v1 (solo lectura).
 - Solo consulta endpoints públicos de la CA (`/health`, `/1.0/version`,
   `/1.0/roots`, `/1.0/crl`, `/1.0/provisioners`) con TLS verificado contra la
   raíz montada en solo lectura. Si falta la raíz, la app no arranca.
+  Un `404` en `/1.0/crl` se informa como CRL deshabilitada, no como error.
 - RBAC por grupos, auditoría JSONL con rotación y rate limit por IP real.
 - Se sirve con gunicorn (no usar app.run / `flask run` en producción).
 """
@@ -489,9 +490,21 @@ def api_me():
     })
 
 
-def _ca_endpoint(path: str, action: str):
+def _ca_endpoint(path: str, action: str, not_found_message: Optional[str] = None):
     result, error = ca_client.get(path)
     if error:
+        if not_found_message and error.get('upstream_status') == 404:
+            audit(action, path, {
+                'endpoint': path,
+                'upstream_status': 404,
+                'state': 'not_enabled',
+            }, success=True)
+            return jsonify({
+                'ok': True,
+                'enabled': False,
+                'upstream_status': 404,
+                'message': not_found_message,
+            })
         audit(action, path, {'endpoint': path, 'error': error.get('error')}, success=False)
         payload = {'ok': False, **error}
         resp = jsonify(payload)
@@ -533,7 +546,11 @@ def api_ca_roots():
 @bp.route('/api/ca/crl')
 @require_auth('ca:read')
 def api_ca_crl():
-    return _ca_endpoint('/1.0/crl', 'CA_CRL')
+    return _ca_endpoint(
+        '/1.0/crl',
+        'CA_CRL',
+        not_found_message='CRL no habilitada en step-ca',
+    )
 
 
 @bp.route('/api/ca/provisioners')
