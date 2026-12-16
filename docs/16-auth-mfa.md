@@ -325,7 +325,7 @@ MFA no aplica al API máquina-máquina. Los controles son otros:
 - [x] Firewall aplicado con puertos administrativos restringidos y `DROP` por defecto (actualizado 2026-12-15).
 - [x] `CA_CIDRS` reducido con inventario y logging de `9000` (actualizado 2026-12-15; IPs: 172.16.100.64/26, 172.16.230.5/32, 172.16.0.41/32, 10.0.3.5/32, 10.0.3.1/32, 10.0.3.3/32).
 - [x] Authelia desplegado en `/auth` (2026-12-13); forward-auth en `/admin` con cabeceras `Remote-*` verificado (302 a login, middleware recargado 2026-12-15).
-- [x] App administrativa con RBAC, auditoría y token server-side (diseñada 2026-12-15; `auth/app-admin/`).
+- [x] App administrativa v1 de solo lectura con RBAC, auditoría y consulta a la CA con TLS verificado (`auth/app-admin/`, corregida 2026-12-15: sin token ni clave en el contenedor; pendiente despliegue en ventana).
 - [ ] Cuentas nominales con MFA y códigos de recuperación.
 - [x] Respaldo/restauración de Authelia y break-glass probados (B2/B3 `--from-live` y A15, 2026-12-14).
 - [ ] Aprobación expresa para publicar la primera función administrativa.
@@ -371,7 +371,7 @@ Notas:
 - `chown: /config/configuration.yml: Read-only file system` es ruido esperado del entrypoint por el montaje `:ro`.
 - Incidente operativo: pegar bloques de comandos dentro de `users.yml` dejó el YAML inválido. Escribir el archivo solo desde terminal y respaldar fuera del repositorio.
 
-### 14.2 Estado de la etapa (actualizado 2026-12-14)
+### 14.2 Estado de la etapa (actualizado 2026-12-15)
 
 1. [x] Enrolar TOTP para `cponce` (`auth/scripts/enrolar-totp.sh`); el secreto se rotó con `--force` tras el incidente de manejo. Authelia no emite códigos de recuperación: la recuperación es `storage user totp delete` desde el servidor.
 2. [x] Login completo (contraseña + TOTP), regulación de fuerza bruta (A7–A9), no enumeración (A6), break-glass (A15) y regresión portal/CA (A14).
@@ -379,9 +379,9 @@ Notas:
 4. [x] Restauración aislada (B2/B3) con `auth/scripts/prueba-restauracion.sh --from-live` (2026-12-14): arranque, descifrado, TOTP, política `two_factor` y control negativo en verde.
 5. [ ] Limpiar restos `authelia-*` y `apply-*.log` previos al respaldo general (clase D, con autorización) — procedimiento en `docs/17-pruebas-authelia.md` §7.
 6. [x] Middleware Authelia para `/admin` instalado y recargado (2026-12-15); interceptación `302` a login verificada.
-7. [x] App administrativa diseñada (2026-12-15; `auth/app-admin/` con RBAC, auditoría, proxy server-side).
-8. [ ] Desplegar app administrativa en ventana autorizada (clase C).
-9. [ ] Captura de `Remote-*` con sesión 2FA completa.
+7. [x] App administrativa v1 de solo lectura corregida (2026-12-15; `auth/app-admin/` con RBAC, auditoría y proxy a endpoints públicos de la CA; sin secretos). Ver §14.4.
+8. [ ] Desplegar app administrativa en ventana autorizada (clase C): `auth/scripts/desplegar-app-admin.sh` (preflight / `CONFIRM_DEPLOY=YES --apply`).
+9. [ ] Captura de `Remote-*` con sesión 2FA completa (se cierra al abrir `/admin/` en el navegador tras el despliegue).
 
 ### 14.3 Verificación de la matriz — 2026-12-13
 
@@ -399,3 +399,35 @@ Notas:
 | B1 | `gamea-stepca-20261213-032253.tar.gz.gpg` contiene `authelia/configuration.yml`, `users.yml`, `.env`, `secrets/`, `db.sqlite3` y `notifications.txt` |
 
 Detalle, comandos y tabla de evidencia en `docs/17-pruebas-authelia.md`.
+
+### 14.4 Auditoría y corrección de la app administrativa — 2026-12-15 (clase B)
+
+El primer borrador (`a67a8a7`) no era desplegable. Hallazgos verificados contra
+las fuentes oficiales de step-ca (`smallstep/certificates`, `api/api.go`,
+`api/sign.go`, `api/revoke.go`), `docs/05-provisioners.md` y prueba local:
+
+| Hallazgo | Evidencia | Resolución en v1 |
+|---|---|---|
+| `/1.0/certificates` y `/1.0/certificates/<serial>` no existen en step-ca | `api/api.go` `Route()` | Eliminados; el panel no inventa inventario |
+| `/1.0/sign` exige `csr` + `ott` (las SAN van en los claims del token) | `api/sign.go` `Validate()` | Emisión fuera de v1 (requiere provisioner dedicado, clase C) |
+| Éxito de `/1.0/sign` es `201`, no `200` | `render.JSONStatus(..., StatusCreated)` | Sin emisión; el proxy acepta cualquier 2xx |
+| `/1.0/revoke` exige `ott`, `reasonCode` y `passive:true` | `api/revoke.go` | Revocación fuera de v1 |
+| El provisioner real es `Admin JWK`, no `admin` | `docs/05-provisioners.md` | Se eliminó `ADMIN_PROVISIONER` |
+| Un token estático no autoriza a un provisioner JWK (OTT por solicitud) | `docs/05-provisioners.md` §59–63 | Se eliminó `ADMIN_TOKEN_FILE`; la app no tiene secretos |
+| `PathPrefix('/admin')` sin `StripPrefix` y rutas en `/` | compose + `app.py` | Blueprint bajo `/admin`; regla estricta `/admin` o `/admin/` |
+| `docker secret` es exclusivo de Swarm | script + `external: true` | Eliminado; la raíz pública se monta como archivo `:ro` |
+| Digest de imagen inventado en el Dockerfile | `sha256:8b4b0f5f…` repetido | Digest real de `python:3.12-slim-bookworm` (Docker Hub) |
+| `verify=False` si faltaba la raíz | `app.py` anterior | La app no arranca sin raíz; `CA_URL` debe ser `https://` |
+| POST sin control de origen sobre cookie de Authelia | `app.py` anterior | Panel solo lectura: todo método no-GET responde `405` |
+| `remote_addr` era la IP del proxy | `app.py` anterior | `ProxyFix(x_for=1)`: IP real en rate limit y auditoría |
+| `gunicorn` instalado pero se ejecutaba `python app.py` | Dockerfile anterior | `CMD` usa gunicorn (`gthread`, 1 worker) |
+| `SESSION_TIMEOUT` sin uso y `users:manage` placeholder | `app.py` anterior | Eliminados; RBAC solo con permisos efectivos |
+| `audit.log` sin rotación | `app.py` anterior | Rotación a `.1` con umbral configurable |
+| Rutas en `/admin` con healthcheck externo | README anterior | `healthz` interno; `readyz` verifica la CA desde el contenedor |
+
+Validación local (clase A, sin producción): 26/26 pruebas con el cliente de
+pruebas de Flask (401/403/405/429, RBAC, CSP con nonce, autoescape, IP real,
+rotación, configuración inválida falla cerrado) y 7/7 contra un servidor HTTPS
+de prueba con TLS verificado (health, version, roots `201`, provisioners,
+`401` upstream sin filtrar cuerpo, raíz distinta → fallo cerrado). El script
+de despliegue pasa `bash -n` y el compose `yaml.safe_load`.

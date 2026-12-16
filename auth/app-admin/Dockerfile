@@ -1,41 +1,33 @@
-# App administrativa GAMEA PKI
-# - Imagen base Python slim
-# - Usuario no root
-# - Solo dependencias necesarias
+# App administrativa GAMEA PKI — panel de solo lectura (v1)
+# - Imagen base fijada por tag y digest (Docker Hub, verificado 2026-12-15)
+# - Usuario no root, sin paquetes extra (healthcheck con Python stdlib)
+# - Sin secretos: no monta token ni clave de provisioner
 
-FROM python:3.12-slim@sha256:8b4b0f5f7c8c5e2f5b8f5b8f5b8f5b8f5b8f5b8f5b8f5b8f5b8f5b8f5b8f5b8f
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 
-# Instalar dependencias del sistema
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# Crear usuario no root
-RUN groupadd -r appuser && useradd -r -g appuser -d /app -s /sbin/nologin appuser
+RUN groupadd --system --gid 10001 appuser \
+ && useradd --system --uid 10001 --gid appuser --home-dir /app --shell /usr/sbin/nologin appuser \
+ && mkdir -p /data /etc/gamea-pki \
+ && chown appuser:appuser /data
 
-# Directorio de trabajo
 WORKDIR /app
 
-# Copiar requirements primero (cache layer)
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copiar aplicación
 COPY app.py .
 
-# Crear directorio para auditoría
-RUN mkdir -p /data && chown appuser:appuser /data
-
-# Cambiar a usuario no root
 USER appuser
 
-# Puerto
 EXPOSE 8080
 
-# Health check
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -f http://localhost:8080/healthz || exit 1
+    CMD python -c "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/admin/healthz', timeout=3).status == 200 else 1)"
 
-# Entry point
-CMD ["python", "app.py"]
+# Un solo worker con hilos para que el rate limit en memoria sea consistente.
+CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--worker-class", "gthread", "--workers", "1", "--threads", "8", "--timeout", "30", "--graceful-timeout", "10", "--access-logfile", "-", "--error-logfile", "-", "app:app"]

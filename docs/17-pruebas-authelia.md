@@ -430,8 +430,8 @@ obligatorios y el respaldo general no se toca en ningún caso.
 | 3 | A12 (cambio de `users.yml`) | hecho 2026-12-14; procedimiento de recreación | §8.1 |
 | 4 | Ventana de kernel (`6.8.0-41` → `6.8.0-155`) | hecha 2026-12-15T02:55Z | `docs/18-ventana-kernel.md` (`FAIL=0 WARN=0`) |
 | 5 | A17: Middleware `authelia@file` instalado y probado | hecho 2026-12-15 | `curl /admin/` → `302` a login; middleware recargado en `coolify-proxy` |
-| 6 | App administrativa diseñada (`auth/app-admin/`) | hecha 2026-12-15 | RBAC, auditoría, proxy server-side, dashboard web |
-| 7 | Desplegar app administrativa | pendiente: ventana autorizada (clase C) | fase 6 |
+| 6 | App administrativa v1 de solo lectura corregida (`auth/app-admin/`) | hecha 2026-12-15 (clase B) | RBAC, auditoría, sin secretos; auditoría de hallazgos en `docs/16` §14.4 |
+| 7 | Desplegar app administrativa | pendiente: ventana autorizada (clase C) | fase 6; `auth/scripts/desplegar-app-admin.sh` (preflight / `CONFIRM_DEPLOY=YES --apply` / `--remove`) |
 | 8 | Captura `Remote-*` con sesión 2FA | pendiente: despliegue app | fase 6 |
 | 9 | Limpieza de restos `authelia-*` y `apply-*.log` | pendiente: autorización expresa (clase D) | §7 |
 

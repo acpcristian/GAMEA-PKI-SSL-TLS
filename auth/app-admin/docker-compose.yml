@@ -1,58 +1,78 @@
-# App administrativa GAMEA PKI
+# App administrativa GAMEA PKI — panel de solo lectura (v1)
 #
-# - Protegida por Authelia forward-auth (middleware authelia@file)
-# - Token admin desde secret Coolify (no en el repo)
-# - Sin puertos publicados; solo red coolify
-# - Router con prioridad 300 (mayor que portal 200, menor que Authelia 400)
+# - Protegida por Authelia forward-auth (middleware authelia@file en Traefik).
+# - Sin secretos ni credenciales de step-ca: no emite, renueva ni revoca.
+# - Sin puertos publicados; solo red `coolify`.
+# - TLS hacia la CA verificado contra la raíz pública montada en solo lectura
+#   (/etc/gamea-pki/root_ca.crt, la prepara auth/scripts/desplegar-app-admin.sh).
+# - Router con prioridad 300 (mayor que el portal 200, menor que Authelia 400).
 #
-# Despliegue (clase C, con autorización):
-#   1. Crear secret en Coolify: admin_token (contenido = token provisioner admin)
-#   2. docker compose -f auth/app-admin/docker-compose.yml up -d
+# Despliegue (clase C, ventana y autorización):
+#   sudo bash auth/scripts/desplegar-app-admin.sh            # preflight (lectura)
+#   sudo CONFIRM_DEPLOY=YES bash auth/scripts/desplegar-app-admin.sh --apply
 #
 # Retirada:
-#   docker compose -f auth/app-admin/docker-compose.yml down
+#   sudo bash auth/scripts/desplegar-app-admin.sh --remove
 
 services:
   pki-admin:
     build:
       context: .
       dockerfile: Dockerfile
+    image: 'gamea-pki-admin:local'
     container_name: 'gamea-pki-admin'
     restart: 'unless-stopped'
     environment:
       APP_ENV: 'production'
-      STEP_CA_URL: 'https://ssl.ca.elalto.gob.bo:9000'
-      STEP_CA_ROOT_CA: '/home/step/certs/root_ca.crt'
-      ADMIN_PROVISIONER: 'admin'
-      ADMIN_TOKEN_FILE: '/run/secrets/admin_token'
+      APP_PORT: '8080'
+      CA_URL: 'https://ssl.ca.elalto.gob.bo:9000'
+      CA_ROOT_CERT: '/etc/gamea-pki/root_ca.crt'
+      CA_TIMEOUT_SECONDS: '5'
+      CA_MAX_RESPONSE_BYTES: '262144'
       AUDIT_LOG_FILE: '/data/audit.log'
-      RATE_LIMIT: '100'
-    secrets:
-      - admin_token
+      AUDIT_MAX_BYTES: '5242880'
+      RATE_LIMIT_PER_MINUTE: '60'
+      TRUSTED_PROXY_HOPS: '1'
+    extra_hosts:
+      # La CA se publica en el host (172.16.100.120:9000). Desde la red `coolify`
+      # se resuelve el nombre a la IP del servidor; el preflight de la ventana
+      # valida el camino real con /admin/readyz antes de dar el despliegue por bueno.
+      - 'ssl.ca.elalto.gob.bo:172.16.100.120'
     volumes:
       - 'pki-admin-data:/data'
+      - '/etc/gamea-pki/root_ca.crt:/etc/gamea-pki/root_ca.crt:ro'
     networks:
       - 'coolify'
     labels:
       - 'traefik.enable=true'
       - 'traefik.docker.network=coolify'
-      - 'traefik.http.routers.pki-admin.rule=Host(`ssl.ca.elalto.gob.bo`) && PathPrefix(`/admin`)'
+      - 'traefik.http.routers.pki-admin.rule=Host(`ssl.ca.elalto.gob.bo`) && (Path(`/admin`) || PathPrefix(`/admin/`))'
       - 'traefik.http.routers.pki-admin.entrypoints=https'
       - 'traefik.http.routers.pki-admin.priority=300'
       - 'traefik.http.routers.pki-admin.middlewares=authelia@file'
       - 'traefik.http.routers.pki-admin.tls=true'
+      - 'traefik.http.routers.pki-admin.service=pki-admin'
       - 'traefik.http.services.pki-admin.loadbalancer.server.port=8080'
     security_opt:
       - 'no-new-privileges:true'
+    cap_drop:
+      - 'ALL'
     read_only: true
     tmpfs:
       - '/tmp'
-      - '/var/cache'
+    pids_limit: 128
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/admin/healthz', timeout=3).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     logging:
-      driver: "json-file"
+      driver: 'json-file'
       options:
-        max-size: "10m"
-        max-file: "3"
+        max-size: '10m'
+        max-file: '3'
 
 networks:
   coolify:
@@ -60,7 +80,3 @@ networks:
 
 volumes:
   pki-admin-data:
-
-secrets:
-  admin_token:
-    external: true

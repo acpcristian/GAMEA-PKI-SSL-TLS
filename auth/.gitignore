@@ -7,3 +7,5 @@ users.yml.a12-*
 configuration.yml.bak.*
 secrets/
 data/
+__pycache__/
+*.pyc

@@ -1,176 +1,181 @@
-# App Administrativa GAMEA PKI
+# App Administrativa GAMEA PKI — Panel de solo lectura (v1)
 
-Panel de gestión de certificados protegido por Authelia (MFA obligatorio).
+Panel de consulta y auditoría protegido por Authelia (MFA obligatorio).
+**No emite, renueva ni revoca certificados y no contiene secretos ni
+credenciales de step-ca.** La emisión sigue siendo por CLI con aprobación
+humana (`docs/05-provisioners.md`).
+
+> Reescrita el 2026-12-15 tras la auditoría del primer borrador (clase B):
+> se eliminaron el token estático, los endpoints inexistentes en step-ca
+> (`/1.0/certificates`), el `verify=False` de respaldo y el secret de Swarm.
+> Detalle en `docs/16-auth-mfa.md` §14.4.
 
 ## Arquitectura
 
 ```
-Navegador admin (MFA: contraseña + TOTP/WebAuthn)
+Navegador admin (MFA: contraseña + TOTP)
        |
        | HTTPS 443
        v
 Traefik (Coolify) -- middleware authelia@file --> Authelia (valida sesión 2FA)
        |
-       | Inyecta Remote-User, Remote-Groups, Remote-Name, Remote-Email
+       | authResponseHeaders: Remote-User, Remote-Groups, Remote-Name, Remote-Email
        v
-App Administrativa (Flask + Gunicorn)
+gamea-pki-admin (gunicorn + Flask, solo lectura, sin secretos)
        |
-       | Proxy server-side con token provisioner admin
+       | GET con TLS verificado contra /etc/gamea-pki/root_ca.crt (0644, solo lectura)
        v
-step-ca API (9000)
+step-ca :9000 (endpoints públicos: /health, /1.0/version, /1.0/roots, /1.0/crl, /1.0/provisioners)
 ```
 
-## Características
+## Seguridad
 
-- **RBAC**: Tres roles (pki-admins, pki-operators, pki-auditors) con permisos granulares
-- **Auditoría**: Log JSON estructurado (quién, qué, cuándo, resultado, IP)
-- **Proxy seguro**: Token de la CA NUNCA en el navegador; solo en secret Coolify
-- **Rate limiting**: 100 req/min por IP
-- **Health check**: `/healthz` para Traefik (sin autenticación)
-- **Dashboard web**: Interfaz para listar, emitir, revocar, renovar certificados
-- **API REST**: Para integración programática
+- **Sin credenciales**: no hay token ni clave de provisioner en el contenedor;
+  no puede firmar ni revocar.
+- **TLS obligatorio y falla cerrado**: `CA_URL` debe ser `https://`; la app no
+  arranca si falta la raíz montada. Nunca usa `verify=False`.
+- **Identidad**: solo cabeceras `Remote-*` que Traefik inyecta desde Authelia.
+  El panel no lee cookies. Si el middleware no está aplicado, el despliegue se
+  retira automáticamente (verificación externa `302/401`).
+- **Solo lectura**: cualquier método distinto de `GET/HEAD/OPTIONS` bajo
+  `/admin` responde `405 read_only_panel`.
+- **Respuestas de la CA acotadas**: timeout, tope de tamaño (256 KiB) y sin
+  reenviar cuerpos de error del upstream (solo estado y código corto).
+- **Cabeceras**: CSP con nonce por petición, `X-Frame-Options: DENY`,
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
+  `Cache-Control: no-store`, HSTS. La plantilla no usa recursos externos ni
+  estilos inline.
+- **Contenedor**: usuario no root (uid 10001), `read_only`, `cap_drop: ALL`,
+  `no-new-privileges`, sin puertos publicados, red `coolify` únicamente.
+- **Rate limit**: 60 req/min por IP real (`X-Forwarded-For` con `ProxyFix`,
+  un salto de confianza: ignora valores inyectados a la izquierda).
+- **Auditoría**: JSONL en `/data/audit.log` (volumen `pki-admin-data`) con
+  rotación acotada a 5 MiB (un respaldo `.1`).
 
 ## Permisos (RBAC)
 
 | Permiso | pki-admins | pki-operators | pki-auditors |
 |---|---|---|---|
-| `certificates:read` | ✓ | ✓ | ✓ |
-| `certificates:issue` | ✓ | ✓ | ✗ |
-| `certificates:revoke` | ✓ | ✗ | ✗ |
-| `certificates:renew` | ✓ | ✓ | ✗ |
-| `audit:read` | ✓ | ✓ | ✓ |
-| `users:manage` | ✓ | ✗ | ✗ |
+| `ca:read` (health, version, roots, CRL) | ✓ | ✓ | ✓ |
+| `provisioners:read` (lista de provisioners) | ✓ | ✗ | ✗ |
+| `audit:read` (log local del panel) | ✓ | ✓ | ✓ |
 
-Los grupos se definen en Authelia (`users.yml`) y se pasan via `Remote-Groups`.
+Los grupos se definen en Authelia (`users.yml`) y llegan en `Remote-Groups`.
+Un usuario autenticado sin grupo reconocido recibe `403`.
 
-## Despliegue
+## Endpoints
 
-### Prerrequisitos
+| Método | Ruta | Permiso | Descripción |
+|---|---|---|---|
+| GET | `/admin/healthz` | (interno) | Health check de Docker; sin datos sensibles |
+| GET | `/admin/readyz` | (interno) | Comprueba la CA desde el contenedor; `503` si no responde |
+| GET | `/admin/` | autenticado | Dashboard web |
+| GET | `/admin/api/me` | autenticado | Identidad, grupos y permisos efectivos |
+| GET | `/admin/api/ca/health` | `ca:read` | Proxy a `GET /health` de la CA |
+| GET | `/admin/api/ca/version` | `ca:read` | Proxy a `GET /1.0/version` |
+| GET | `/admin/api/ca/roots` | `ca:read` | Proxy a `GET /1.0/roots` |
+| GET | `/admin/api/ca/crl` | `ca:read` | Proxy a `GET /1.0/crl` |
+| GET | `/admin/api/ca/provisioners` | `provisioners:read` | Proxy a `GET /1.0/provisioners` |
+| GET | `/admin/api/audit` | `audit:read` | Log del panel (`limit` 1-200, `offset`, `user`, `action`, `success`, `since`) |
 
-1. **Secret Coolify**: `admin_token` con el token del provisioner `admin` de step-ca
-2. **Middleware Authelia**: `/data/coolify/proxy/dynamic/authelia.yml` instalado
-3. **Traefik recargado**: `docker kill -s HUP coolify-proxy`
-4. **Authelia corriendo**: `gamea-authelia` healthy
+Todas las respuestas de API son `{ "ok": true|false, ... }`. Si la CA deniega
+un endpoint público (por ejemplo `/1.0/crl`), se devuelve `502` con
+`error: ca_requires_auth` o `ca_error`; el cuerpo del error no se reenvía.
 
-### Comandos
+## Despliegue (clase C — ventana y autorización)
 
 ```bash
 cd /root/gamea-pki
 
-# Dry-run
+# 1) Preflight (solo lectura): middleware, CA en ejecución, compose válido
 sudo bash auth/scripts/desplegar-app-admin.sh
 
-# Desplegar (requiere CONFIRM_DEPLOY=YES)
+# 2) Aplicar en ventana
 sudo CONFIRM_DEPLOY=YES bash auth/scripts/desplegar-app-admin.sh --apply
 
-# Verificar
-curl -k https://ssl.ca.elalto.gob.bo/admin/healthz
-# Abrir https://ssl.ca.elalto.gob.bo/admin/ en navegador con sesión 2FA
+# 3) Estado
+sudo bash auth/scripts/desplegar-app-admin.sh --status
 
-# Retirar
+# 4) Retirar (el volumen de auditoría se conserva)
 sudo bash auth/scripts/desplegar-app-admin.sh --remove
 ```
 
-### Variables de entorno
+El preflight (y `--apply`) copia la raíz **pública** de la CA desde el
+contenedor `gamea-step-ca` a `/etc/gamea-pki/root_ca.crt` (0644) para que la
+app verifique TLS. Antes de desplegar se registra el estado previo en
+`/var/backups/gamea-pki/app-admin-<UTC>/pre-state.txt` (sin secretos).
 
-| Variable | Descripción | Default |
+`--apply` verifica al final:
+1. contenedor `healthy`;
+2. `readyz` interno contra la CA (si la CA no es alcanzable avisa y sigue en
+   modo degradado; revisar `extra_hosts` y el camino de red);
+3. `https://ssl.ca.elalto.gob.bo/admin/` **sin sesión** debe responder
+   `302` o `401`. Si respondiera `200` (o `404`), el middleware/router no está
+   operativo y el despliegue **se retira automáticamente**.
+
+## Variables de entorno
+
+| Variable | Default | Descripción |
 |---|---|---|
-| `STEP_CA_URL` | URL de step-ca | `https://ssl.ca.elalto.gob.bo:9000` |
-| `STEP_CA_ROOT_CA` | Certificado raíz para verificar TLS | `/home/step/certs/root_ca.crt` |
-| `ADMIN_PROVISIONER` | Nombre del provisioner admin | `admin` |
-| `ADMIN_TOKEN_FILE` | Archivo con token (secret Coolify) | `/run/secrets/admin_token` |
-| `AUDIT_LOG_FILE` | Archivo de log de auditoría | `/data/audit.log` |
-| `RATE_LIMIT` | Requests por minuto por IP | `100` |
+| `APP_ENV` | `production` | `production` no permite `python app.py` (usar gunicorn) |
+| `APP_PORT` | `8080` | Puerto interno |
+| `CA_URL` | `https://ssl.ca.elalto.gob.bo:9000` | Debe ser `https://` |
+| `CA_ROOT_CERT` | `/etc/gamea-pki/root_ca.crt` | Raíz pública montada `:ro`; obligatoria |
+| `CA_TIMEOUT_SECONDS` | `5` | Timeout por consulta a la CA |
+| `CA_MAX_RESPONSE_BYTES` | `262144` | Tope de respuesta upstream |
+| `AUDIT_LOG_FILE` | `/data/audit.log` | Log JSONL en el volumen |
+| `AUDIT_MAX_BYTES` | `5242880` | Umbral de rotación (`.1`) |
+| `RATE_LIMIT_PER_MINUTE` | `60` | Límite por IP real |
+| `TRUSTED_PROXY_HOPS` | `1` | Saltos de proxy confiados (`ProxyFix`) |
 
-## API Endpoints
+## Validación en ventana
 
-| Método | Ruta | Permiso | Descripción |
-|---|---|---|---|
-| GET | `/healthz` | (público) | Health check |
-| GET | `/` | `certificates:read` | Dashboard web |
-| GET | `/api/certificates` | `certificates:read` | Listar certificados |
-| GET | `/api/certificates/<serial>` | `certificates:read` | Detalle certificado |
-| POST | `/api/certificates` | `certificates:issue` | Emitir certificado |
-| POST | `/api/certificates/<serial>/revoke` | `certificates:revoke` | Revocar certificado |
-| POST | `/api/certificates/<serial>/renew` | `certificates:renew` | Renovar certificado |
-| GET | `/api/audit` | `audit:read` | Log de auditoría (con filtros) |
+1. **Sin sesión**: `curl -k -sS -o /dev/null -w '%{http_code}\n' https://ssl.ca.elalto.gob.bo/admin/` → `302` (o `401`).
+2. **Con sesión 2FA** (navegador): abrir `https://ssl.ca.elalto.gob.bo/admin/` y
+   anotar `Remote-User`, `Remote-Groups`, `Remote-Name`, `Remote-Email`
+   (cierra la captura pendiente de A17, `docs/17-pruebas-authelia.md` §2.3.2).
+3. **RBAC**: `/admin/api/me` devuelve los permisos esperados; un grupo no
+   reconocido recibe `403` (registrado como `ACCESS_DENIED`).
+4. **CA**: botones de health/version/roots y, solo `pki-admins`, provisioners.
+   `/api/audit` devuelve el log; las escrituras (`POST`) dan `405`.
+5. **Auditoría**: `docker exec gamea-pki-admin tail -n 5 /data/audit.log`
+   (JSONL con usuario, grupos, IP real, acción y resultado).
+6. **Sin puertos publicados**: `docker inspect -f '{{json .NetworkSettings.Ports}}' gamea-pki-admin` → `null`.
+7. **Regresión**: `/`, `/roots.pem`, `/health` del portal y `:9000/health` de
+   la CA sin cambios; `/auth/` sigue respondiendo.
 
-### Ejemplo: Emitir certificado
+## Limitaciones conocidas (v1)
 
-```bash
-curl -k -X POST https://ssl.ca.elalto.gob.bo/admin/api/certificates \
-  -H "Content-Type: application/json" \
-  -d '{
-    "sans": ["server1.elalto.gob.bo", "server2.elalto.gob.bo"],
-    "not_after": "2027-12-31T23:59:59Z",
-    "key_type": "ECDSA",
-    "key_size": "P-256"
-  }'
-```
-
-### Ejemplo: Consultar auditoría
-
-```bash
-curl -k "https://ssl.ca.elalto.gob.bo/admin/api/audit?limit=50&action=ISSUE_CERTIFICATE&success=true"
-```
-
-## Auditoría
-
-Formato JSON Lines en `/data/audit.log`:
-
-```json
-{
-  "timestamp": "2026-12-15T20:30:00.123456+00:00",
-  "action": "ISSUE_CERTIFICATE",
-  "resource": "certificates",
-  "user": "cponce",
-  "ip": "172.16.230.5",
-  "success": true,
-  "details": {
-    "sans": ["server1.elalto.gob.bo"],
-    "provisioner": "admin",
-    "result": "success"
-  }
-}
-```
-
-## Seguridad
-
-- **Sin token en navegador**: El token del provisioner `admin` vive solo en secret Coolify
-- **Validación de entrada**: Sanitización de SANs, validación de fechas RFC3339
-- **TLS a step-ca**: Verificación con certificado raíz
-- **Usuario no root**: Contenedor corre como `appuser`
-- **Read-only filesystem**: Sistema de archivos de solo lectura
-- **No new privileges**: `security_opt: no-new-privileges:true`
+- **Sin inventario de certificados**: step-ca no expone listado de emitidos
+  (`api/api.go` solo tiene `/sign`, `/renew`, `/rekey`, `/revoke`, `/crl`,
+  `/provisioners`, `/roots`, `/health`, `/version`). El inventario debe seguir
+  en el registro institucional.
+- **Sin emisión**: requiere un provisioner JWK dedicado y decidir la custodia
+  de su clave en el contenedor (decisión de clase C sobre la CA, no tomada).
+- **Confianza en el borde**: si alguien retirara el middleware `authelia@file`
+  del router, las cabeceras `Remote-*` podrían falsificarse. Mitigación: la
+  verificación externa del despliegue y las pruebas periódicas `302/401`.
+- **`/1.0/crl` y `/1.0/provisioners`** pueden requerir autenticación según la
+  configuración de la CA; el panel lo reporta como `ca_requires_auth` sin
+  romperse.
+- **Rate limit en memoria** de un solo worker de gunicorn (suficiente para un
+  panel interno; no es un control perimetral).
 
 ## Rollback
 
 ```bash
-# Detener app
-docker compose -f auth/app-admin/docker-compose.yml down
-
-# Verificar que /admin vuelve a dar 302/404
-curl -k -I https://ssl.ca.elalto.gob.bo/admin/
+sudo bash auth/scripts/desplegar-app-admin.sh --remove
+curl -k -sS -o /dev/null -w '%{http_code}\n' https://ssl.ca.elalto.gob.bo/admin/
+# debe volver al portal (200/404)
 ```
+
+La app no modifica Authelia, `configuration.yml`, la CA ni los certificados.
+El cambio en el repo se revierte con `git revert <commit>`.
 
 ## Logs
 
 ```bash
-# Logs de la app
-docker logs gamea-pki-admin
-
-# Logs de auditoría
-docker exec gamea-pki-admin cat /data/audit.log
-
-# Logs de Traefik (verificar middleware)
-docker logs coolify-proxy | grep authelia
+docker logs gamea-pki-admin              # acceso y auditoría (json-file 10m x3)
+docker exec gamea-pki-admin tail -n 50 /data/audit.log
+docker logs coolify-proxy | grep pki-admin
 ```
-
-## Pruebas de validación
-
-1. **Sin sesión**: `GET /admin/` → `302` a `/auth/?rd=...`
-2. **Con sesión 2FA**: `GET /admin/` → `200` dashboard con permisos
-3. **Permisos**: Usuario en `pki-auditors` no ve botón "Emitir"
-4. **Auditoría**: Cada acción genera entrada en `/data/audit.log`
-5. **Rate limit**: >100 req/min → `429`
-6. **step-ca down**: Respuesta `502` con error claro

@@ -1,160 +1,304 @@
 #!/usr/bin/env bash
-# Despliega la app administrativa GAMEA PKI.
+# App administrativa GAMEA PKI — panel de solo lectura (v1).
 #
-# Requisitos:
-# - Secret Coolify 'admin_token' creado con el token del provisioner admin
-# - Middleware Authelia instalado en /data/coolify/proxy/dynamic/authelia.yml
-# - Traefik recargado
-# - Ventana de mantenimiento autorizada (clase C)
+# Clase C: publicar /admin exige ventana y autorización expresa.
+# No contiene secretos: no hay token de step-ca ni clave de provisioner.
 #
 # Uso:
-#   sudo bash auth/scripts/desplegar-app-admin.sh           # dry-run
+#   sudo bash auth/scripts/desplegar-app-admin.sh               # preflight (solo lectura)
 #   sudo CONFIRM_DEPLOY=YES bash auth/scripts/desplegar-app-admin.sh --apply
-#   sudo bash auth/scripts/desplegar-app-admin.sh --remove  # retirar
+#   sudo bash auth/scripts/desplegar-app-admin.sh --status
+#   sudo bash auth/scripts/desplegar-app-admin.sh --remove
+#
+# Requisitos:
+# - Middleware Authelia en /data/coolify/proxy/dynamic/authelia.yml con
+#   authResponseHeaders Remote-User/Groups/Name/Email
+# - Contenedor de la CA en ejecución (para copiar su raíz pública)
+# - Red externa `coolify`, `coolify-proxy` y `gamea-authelia` activos
 
 set -uo pipefail
 
-COMPOSE_FILE="/root/gamea-pki/auth/app-admin/docker-compose.yml"
-BACKUP_DIR="/var/backups/gamea-pki/app-admin-$(date -u +%Y%m%dT%H%M%SZ)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+AUTH_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+APP_DIR="${AUTH_DIR}/app-admin"
+COMPOSE_FILE="${APP_DIR}/docker-compose.yml"
+APP_CONTAINER="gamea-pki-admin"
+MIDDLEWARE_FILE="/data/coolify/proxy/dynamic/authelia.yml"
+ROOT_CERT_DIR="/etc/gamea-pki"
+ROOT_CERT_FILE="${ROOT_CERT_DIR}/root_ca.crt"
+BACKUP_ROOT="/var/backups/gamea-pki"
+BACKUP_DIR="${BACKUP_ROOT}/app-admin-$(date -u +%Y%m%dT%H%M%SZ)"
+CA_CONTAINER=""
 
 section() { printf '\n== %s ==\n' "$*"; }
-ok() { printf '[OK]   %s\n' "$*"; }
-warn() { printf '[WARN] %s\n' "$*"; }
-fail() { printf '[FAIL] %s\n' "$*"; exit 1; }
-
+ok()   { printf '[ OK ]   %s\n' "$*"; }
+warn() { printf '[WARN]   %s\n' "$*"; }
+fail() { printf '[FAIL]   %s\n' "$*"; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
 check_root() {
-    if [[ "${EUID}" -ne 0 ]]; then
-        fail "Ejecutar como root"
+  if [[ "${EUID}" -ne 0 ]]; then
+    fail "Ejecutar como root"
+  fi
+}
+
+find_ca_container() {
+  CA_CONTAINER="$(docker ps --filter 'name=gamea-step-ca' --filter 'status=running' \
+    --format '{{.Names}}' 2>/dev/null | head -n1 || true)"
+}
+
+check_running() {
+  local name="$1"
+  if docker ps --filter "name=^/${name}$" --format '{{.Names}}' 2>/dev/null | grep -qx "${name}"; then
+    ok "${name} en ejecución"
+    return 0
+  fi
+  return 1
+}
+
+check_middleware() {
+  if [[ ! -f "${MIDDLEWARE_FILE}" ]]; then
+    fail "No existe ${MIDDLEWARE_FILE} (middleware authelia@file)"
+  fi
+  if ! grep -q 'forwardAuth' "${MIDDLEWARE_FILE}"; then
+    fail "${MIDDLEWARE_FILE} no define forwardAuth"
+  fi
+  local header
+  for header in Remote-User Remote-Groups Remote-Name Remote-Email; do
+    if ! grep -q "${header}" "${MIDDLEWARE_FILE}"; then
+      fail "${MIDDLEWARE_FILE} no declara authResponseHeaders ${header}"
     fi
+  done
+  ok "Middleware Authelia con Remote-User/Groups/Name/Email"
 }
 
 check_prereqs() {
-    section "Verificando prerrequisitos"
+  section "Preflight (solo lectura)"
+  have docker || fail "Docker no disponible"
+  docker compose version >/dev/null 2>&1 || fail "docker compose no disponible"
+  ok "Docker y docker compose disponibles"
 
-    # Docker compose
-    if ! have docker; then
-        fail "Docker no disponible"
-    fi
-    if ! docker compose version >/dev/null 2>&1; then
-        fail "docker compose no disponible"
-    fi
-    ok "Docker compose disponible"
+  [[ -f "${COMPOSE_FILE}" ]] || fail "No existe ${COMPOSE_FILE}"
+  [[ -f "${APP_DIR}/Dockerfile" ]] || fail "No existe ${APP_DIR}/Dockerfile"
+  [[ -f "${APP_DIR}/app.py" ]] || fail "No existe ${APP_DIR}/app.py"
+  ok "Archivos de la app presentes"
 
-    # Archivo compose
-    if [[ ! -f "${COMPOSE_FILE}" ]]; then
-        fail "No existe ${COMPOSE_FILE}"
-    fi
-    ok "Compose file existe"
+  check_middleware
 
-    # Middleware Authelia
-    if [[ ! -f /data/coolify/proxy/dynamic/authelia.yml ]]; then
-        fail "Middleware Authelia no instalado en /data/coolify/proxy/dynamic/authelia.yml"
-    fi
-    if ! grep -q 'authelia@file' /data/coolify/proxy/dynamic/authelia.yml; then
-        warn "Middleware puede no tener 'authelia@file'"
-    fi
-    ok "Middleware Authelia presente"
+  find_ca_container
+  if [[ -z "${CA_CONTAINER}" ]]; then
+    fail "Contenedor de la CA no está en ejecución (gamea-step-ca)"
+  fi
+  ok "Contenedor de la CA: ${CA_CONTAINER}"
+  if docker exec "${CA_CONTAINER}" test -s /home/step/certs/root_ca.crt; then
+    ok "Raíz pública disponible dentro de la CA"
+  else
+    fail "No se encontró /home/step/certs/root_ca.crt en ${CA_CONTAINER}"
+  fi
 
-    # Secret Coolify (verificar que existe en Docker)
-    if ! docker secret ls --format '{{.Name}}' | grep -q '^admin_token$'; then
-        warn "Secret 'admin_token' no encontrado en Docker; créalo en Coolify antes de --apply"
-    else
-        ok "Secret 'admin_token' existe"
-    fi
+  if [[ -s "${ROOT_CERT_FILE}" ]] && head -n1 "${ROOT_CERT_FILE}" | grep -q 'BEGIN CERTIFICATE'; then
+    ok "Raíz de la CA instalada en ${ROOT_CERT_FILE}"
+  else
+    warn "Raíz de la CA ausente en ${ROOT_CERT_FILE}; --apply la prepara desde la CA"
+  fi
 
-    # Authelia corriendo
-    if ! docker ps --filter "name=gamea-authelia" --format '{{.Status}}' | grep -q "Up"; then
-        warn "Authelia no está corriendo"
-    else
-        ok "Authelia corriendo"
-    fi
+  check_running 'coolify-proxy' || warn "coolify-proxy no está en ejecución"
+  check_running 'gamea-authelia' || warn "gamea-authelia no está en ejecución"
 
-    # Traefik/Coolify proxy
-    if ! docker ps --filter "name=coolify-proxy" --format '{{.Status}}' | grep -q "Up"; then
-        warn "coolify-proxy no está corriendo"
-    else
-        ok "coolify-proxy corriendo"
-    fi
+  docker compose -f "${COMPOSE_FILE}" config -q || fail "Compose inválido"
+  ok "Compose válido"
 }
 
-dry_run() {
-    section "DRY-RUN: Plan de despliegue"
-    echo "1. Validar compose: docker compose -f ${COMPOSE_FILE} config"
-    echo "2. Construir imagen: docker compose -f ${COMPOSE_FILE} build"
-    echo "3. Desplegar: docker compose -f ${COMPOSE_FILE} up -d"
-    echo "4. Verificar healthz: curl -k https://ssl.ca.elalto.gob.bo/admin/healthz"
-    echo "5. Verificar dashboard: curl -k https://ssl.ca.elalto.gob.bo/admin/"
-    echo ""
-    echo "Rollback: docker compose -f ${COMPOSE_FILE} down"
+prepare_root_cert() {
+  section "Preparando raíz pública de la CA"
+  install -d -m 755 "${ROOT_CERT_DIR}"
+  local tmp
+  tmp="$(mktemp)"
+  if ! docker cp "${CA_CONTAINER}:/home/step/certs/root_ca.crt" "${tmp}" >/dev/null 2>&1; then
+    rm -f "${tmp}"
+    fail "No se pudo copiar root_ca.crt desde ${CA_CONTAINER}"
+  fi
+  if ! head -n1 "${tmp}" | grep -q 'BEGIN CERTIFICATE'; then
+    rm -f "${tmp}"
+    fail "El archivo copiado no es un certificado PEM"
+  fi
+  install -m 644 "${tmp}" "${ROOT_CERT_FILE}"
+  rm -f "${tmp}"
+  if have openssl; then
+    openssl x509 -in "${ROOT_CERT_FILE}" -noout -subject -enddate \
+      | sed 's/^/         /'
+  fi
+  ok "Raíz pública instalada en ${ROOT_CERT_FILE} (0644)"
+}
+
+backup_state() {
+  section "Registro previo (sin secretos)"
+  install -d -m 700 "${BACKUP_DIR}"
+  {
+    echo "fecha_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    if [[ -d /root/gamea-pki/.git ]]; then
+      echo "git_head=$(git -C /root/gamea-pki rev-parse HEAD 2>/dev/null || echo desconocido)"
+    fi
+    echo "ca_container=${CA_CONTAINER}"
+    docker inspect -f 'contenedor_previo={{.Name}} imagen={{.Image}} estado={{.State.Status}}' \
+      "${APP_CONTAINER}" 2>/dev/null || echo "contenedor_previo=ausente"
+  } > "${BACKUP_DIR}/pre-state.txt"
+  chmod 600 "${BACKUP_DIR}/pre-state.txt"
+  ok "Estado previo en ${BACKUP_DIR}/pre-state.txt"
+}
+
+wait_healthy() {
+  local i status
+  for i in $(seq 1 30); do
+    status="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
+      "${APP_CONTAINER}" 2>/dev/null || echo missing)"
+    case "${status}" in
+      healthy) ok "Contenedor healthy"; return 0 ;;
+      unhealthy|exited|dead) break ;;
+    esac
+    sleep 2
+  done
+  warn "Estado del contenedor: ${status}"
+  docker logs --tail 25 "${APP_CONTAINER}" 2>&1 | sed 's/^/         /' || true
+  return 1
+}
+
+check_internal_ready() {
+  local out
+  if out="$(docker exec "${APP_CONTAINER}" python -c '
+import sys, urllib.request, urllib.error
+try:
+    with urllib.request.urlopen("http://127.0.0.1:8080/admin/readyz", timeout=10) as r:
+        print(r.status, r.read().decode("utf-8"))
+except urllib.error.HTTPError as e:
+    print(e.code, e.read().decode("utf-8"))
+' 2>&1)"; then
+    if [[ "${out}" == 200* ]]; then
+      ok "readyz interno: ${out}"
+    else
+      warn "readyz interno degradado: ${out}"
+      warn "Revisar extra_hosts (IP del servidor) y alcanzabilidad de la CA; el panel sigue disponible en modo degradado"
+    fi
+  else
+    warn "No se pudo ejecutar readyz dentro del contenedor: ${out}"
+  fi
+}
+
+external_code() {
+  curl -k -sS -o /dev/null -w '%{http_code}' --max-time 10 \
+    https://ssl.ca.elalto.gob.bo/admin/ 2>/dev/null || echo "000"
+}
+
+abort_deploy() {
+  warn "Retirando el despliegue para no dejar un estado parcial"
+  docker compose -f "${COMPOSE_FILE}" down >/dev/null 2>&1 || true
+  fail "$1"
 }
 
 apply() {
-    section "Aplicando despliegue"
+  section "Aplicando despliegue (clase C)"
+  prepare_root_cert
+  backup_state
 
-    # Validar compose
-    ok "Validando compose..."
-    docker compose -f "${COMPOSE_FILE}" config >/dev/null || fail "Compose inválido"
+  docker compose -f "${COMPOSE_FILE}" config -q || fail "Compose inválido"
+  ok "Compose validado"
 
-    # Construir
-    ok "Construyendo imagen..."
-    docker compose -f "${COMPOSE_FILE}" build || fail "Build falló"
+  section "Construyendo imagen"
+  docker compose -f "${COMPOSE_FILE}" build || fail "Build falló"
+  ok "Imagen construida"
 
-    # Desplegar
-    ok "Desplegando contenedor..."
-    docker compose -f "${COMPOSE_FILE}" up -d || fail "Up falló"
+  section "Desplegando contenedor"
+  docker compose -f "${COMPOSE_FILE}" up -d || fail "Up falló"
+  wait_healthy || fail "El contenedor no quedó healthy"
 
-    # Esperar health
-    ok "Esperando health check..."
-    for i in {1..30}; do
-        if curl -k -sS -o /dev/null -w '%{http_code}' https://ssl.ca.elalto.gob.bo/admin/healthz 2>/dev/null | grep -q '^200$'; then
-            ok "Health check OK"
-            break
-        fi
-        sleep 2
-        if [[ $i -eq 30 ]]; then
-            fail "Health check timeout"
-        fi
-    done
+  check_internal_ready
 
-    # Verificar dashboard (debe dar 302 sin sesión, 200 con sesión)
-    code=$(curl -k -sS -o /dev/null -w '%{http_code}' https://ssl.ca.elalto.gob.bo/admin/ 2>/dev/null || echo "000")
-    if [[ "${code}" == "302" || "${code}" == "200" ]]; then
-        ok "Dashboard responde (${code})"
-    else
-        warn "Dashboard código inesperado: ${code}"
-    fi
+  section "Validación externa (sin sesión)"
+  local code
+  code="$(external_code)"
+  case "${code}" in
+    302|401)
+      ok "/admin/ sin sesión responde ${code} (interceptado por Authelia)"
+      ;;
+    200)
+      abort_deploy "/admin/ respondió 200 sin sesión: middleware no aplicado; despliegue retirado"
+      ;;
+    *)
+      abort_deploy "/admin/ respondió ${code} (se esperaba 302/401): router/middleware no operativo; despliegue retirado"
+      ;;
+  esac
 
-    ok "Despliegue completado"
+  section "Resultado"
+  docker ps --filter "name=^/${APP_CONTAINER}$" \
+    --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
+  echo ""
+  ok "Despliegue completado"
+  echo "Siguiente paso: abrir https://ssl.ca.elalto.gob.bo/admin/ con sesión 2FA y"
+  echo "capturar Remote-User/Remote-Groups/Remote-Name/Remote-Email (A17, docs/17 §2.3.2)."
 }
 
-remove() {
-    section "Retirando app administrativa"
+show_status() {
+  section "Estado de la app administrativa"
+  if docker ps -a --filter "name=^/${APP_CONTAINER}$" --format '{{.Names}}' | grep -qx "${APP_CONTAINER}"; then
+    docker inspect -f 'estado={{.State.Status}} salud={{if .State.Health}}{{.State.Health.Status}}{{else}}n/a{{end}} imagen={{.Image}}' "${APP_CONTAINER}"
+    docker inspect -f 'redes={{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' "${APP_CONTAINER}"
+    docker inspect -f 'puertos_publicados={{json .NetworkSettings.Ports}}' "${APP_CONTAINER}"
+    local code
+    code="$(external_code)"
+    echo "https://ssl.ca.elalto.gob.bo/admin/ sin sesión -> ${code} (esperado 302/401 si está desplegada)"
+  else
+    echo "Contenedor ${APP_CONTAINER} ausente"
+  fi
+}
+
+remove_app() {
+  section "Retirando app administrativa"
+  if [[ -f "${COMPOSE_FILE}" ]]; then
     docker compose -f "${COMPOSE_FILE}" down || fail "Down falló"
-    ok "App retirada"
+    ok "Contenedor retirado (volumen pki-admin-data conservado)"
+  else
+    warn "No existe ${COMPOSE_FILE}; nada que retirar"
+  fi
+  local code
+  code="$(external_code)"
+  echo "/admin/ tras retirar -> ${code} (esperado 200/404 del portal)"
 }
 
-# =============================================================================
-# Main
-# =============================================================================
+ACTION="${1:---preflight}"
 
-ACTION="${1:-dry-run}"
+case "${ACTION}" in
+  --preflight|--apply|--status|--remove) ;;
+  -h|--help)
+    sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+  *) fail "Acción desconocida: ${ACTION} (use --preflight, --apply, --status o --remove)" ;;
+esac
 
 check_root
 check_prereqs
 
 case "${ACTION}" in
-    --apply)
-        if [[ "${CONFIRM_DEPLOY:-}" != "YES" ]]; then
-            fail "Requiere CONFIRM_DEPLOY=YES"
-        fi
-        apply
-        ;;
-    --remove)
-        remove
-        ;;
-    *)
-        dry_run
-        ;;
+  --preflight)
+    echo ""
+    echo "Preflight OK. Plan (--apply):"
+    echo "  1. Copiar la raíz pública de la CA a ${ROOT_CERT_FILE} (0644)"
+    echo "  2. docker compose -f ${COMPOSE_FILE} build"
+    echo "  3. docker compose -f ${COMPOSE_FILE} up -d"
+    echo "  4. Verificar /admin/healthz y /admin/readyz dentro del contenedor"
+    echo "  5. Verificar /admin/ sin sesión -> 302/401 (si no, se retira automáticamente)"
+    echo "Reversión: sudo bash ${BASH_SOURCE[0]} --remove"
+    ;;
+  --status)
+    show_status
+    ;;
+  --remove)
+    remove_app
+    ;;
+  --apply)
+    if [[ "${CONFIRM_DEPLOY:-}" != "YES" ]]; then
+      fail "Requiere CONFIRM_DEPLOY=YES (clase C)"
+    fi
+    apply
+    ;;
 esac
