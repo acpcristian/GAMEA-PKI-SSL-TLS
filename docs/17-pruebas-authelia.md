@@ -285,6 +285,13 @@ la CA ni los certificados.
 > `/admin` en el navegador con sesión 2FA **antes** de retirar, para capturar
 > `Remote-User`, `Remote-Groups`, `Remote-Name` y `Remote-Email`. Sin ese paso
 > A17 queda parcial: el `302` prueba la interceptación, no la inyección.
+>
+> **Actualizado el 2026-12-16T02:29Z:** el panel real (`gamea-pki-admin`, v1 de
+> solo lectura) está desplegado detrás de `authelia@file` (`docs/16` §14.5).
+> La captura pendiente se obtiene abriendo `https://ssl.ca.elalto.gob.bo/admin/`
+> y `https://ssl.ca.elalto.gob.bo/admin/api/me` con la sesión 2FA activa: el
+> dashboard y el JSON muestran `Remote-User`, `Remote-Groups`, `Remote-Name` y
+> `Remote-Email` tal como los inyecta Traefik. No pegar cookies ni TOTP.
 
 
 ## 3. Respaldo y restauración
@@ -431,8 +438,8 @@ obligatorios y el respaldo general no se toca en ningún caso.
 | 4 | Ventana de kernel (`6.8.0-41` → `6.8.0-155`) | hecha 2026-12-15T02:55Z | `docs/18-ventana-kernel.md` (`FAIL=0 WARN=0`) |
 | 5 | A17: Middleware `authelia@file` instalado y probado | hecho 2026-12-15 | `curl /admin/` → `302` a login; middleware recargado en `coolify-proxy` |
 | 6 | App administrativa v1 de solo lectura corregida (`auth/app-admin/`) | hecha 2026-12-15 (clase B) | RBAC, auditoría, sin secretos; auditoría de hallazgos en `docs/16` §14.4 |
-| 7 | Desplegar app administrativa | pendiente: ventana autorizada (clase C) | fase 6; `auth/scripts/desplegar-app-admin.sh` (preflight / `CONFIRM_DEPLOY=YES --apply` / `--remove`) |
-| 8 | Captura `Remote-*` con sesión 2FA | pendiente: despliegue app | fase 6 |
+| 7 | Desplegar app administrativa | hecho 2026-12-16T02:29Z (clase C) | `healthy`, `readyz` 200 contra la CA, `/admin/` sin sesión `302` (`docs/16` §14.5) |
+| 8 | Captura `Remote-*` con sesión 2FA | pendiente: abrir `/admin/` y `/admin/api/me` en el navegador autenticado | fase 6; cerrar A17 (§2.3.2) |
 | 9 | Limpieza de restos `authelia-*` y `apply-*.log` | pendiente: autorización expresa (clase D) | §7 |
 
 Ninguno de los pasos pendientes modifica la CA ni los certificados ya emitidos.

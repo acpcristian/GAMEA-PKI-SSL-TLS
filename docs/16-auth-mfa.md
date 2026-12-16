@@ -380,8 +380,8 @@ Notas:
 5. [ ] Limpiar restos `authelia-*` y `apply-*.log` previos al respaldo general (clase D, con autorización) — procedimiento en `docs/17-pruebas-authelia.md` §7.
 6. [x] Middleware Authelia para `/admin` instalado y recargado (2026-12-15); interceptación `302` a login verificada.
 7. [x] App administrativa v1 de solo lectura corregida (2026-12-15; `auth/app-admin/` con RBAC, auditoría y proxy a endpoints públicos de la CA; sin secretos). Ver §14.4.
-8. [ ] Desplegar app administrativa en ventana autorizada (clase C): `auth/scripts/desplegar-app-admin.sh` (preflight / `CONFIRM_DEPLOY=YES --apply`).
-9. [ ] Captura de `Remote-*` con sesión 2FA completa (se cierra al abrir `/admin/` en el navegador tras el despliegue).
+8. [x] Desplegar app administrativa en ventana autorizada (clase C): `auth/scripts/desplegar-app-admin.sh` (2026-12-16T02:29Z: contenedor `healthy`, `readyz` 200 contra la CA, `/admin/` sin sesión 302). Evidencia en §14.5.
+9. [ ] Captura de `Remote-*` con sesión 2FA completa (abrir `/admin/` y `/admin/api/me` en el navegador tras el despliegue).
 
 ### 14.3 Verificación de la matriz — 2026-12-13
 
@@ -431,3 +431,30 @@ rotación, configuración inválida falla cerrado) y 7/7 contra un servidor HTTP
 de prueba con TLS verificado (health, version, roots `201`, provisioners,
 `401` upstream sin filtrar cuerpo, raíz distinta → fallo cerrado). El script
 de despliegue pasa `bash -n` y el compose `yaml.safe_load`.
+
+### 14.5 Despliegue del panel de solo lectura — 2026-12-16T02:29Z (clase C)
+
+| Dato | Valor |
+|---|---|
+| Commit | `9568ae0` (`main` limpio tras `git pull --ff-only`) |
+| Script | `auth/scripts/desplegar-app-admin.sh --apply` (con `CONFIRM_DEPLOY=YES`) |
+| Preflight | OK: middleware con `Remote-*`, CA en ejecución, compose válido |
+| Contenedor CA usado | `gamea-step-ca-j68uqracufs0utok9sompah0-20261215T204420` |
+| Raíz pública | `/etc/gamea-pki/root_ca.crt` (0644); CN `GAMEA Autoridad Certificadora Institucional Root CA`; `notAfter` 2036-12-05 |
+| Estado previo | `/var/backups/gamea-pki/app-admin-20261216T022921Z/pre-state.txt` (sin secretos) |
+| Imagen | `gamea-pki-admin:local` (base `python:3.12-slim-bookworm@sha256:44cf1793…`) |
+| Contenedor | `gamea-pki-admin` `Up (healthy)`, `8080/tcp` sin publicación de puerto |
+| Red | `coolify` (según compose) |
+| Volumen | `app-admin_pki-admin-data` → `/data/audit.log` |
+| `readyz` interno | `200 {"ca":"ok","status":"ready","upstream_status":200}` |
+| `/admin/` sin sesión | `302` (Authelia intercepta antes del backend) |
+
+Notas:
+
+- El preflight mostró `[WARN] Raíz de la CA ausente en /etc/gamea-pki/root_ca.crt`;
+  es lo esperado: `--apply` la copia del contenedor de la CA antes del build.
+- El script habría retirado el despliegue si `/admin/` sin sesión no hubiera
+  respondido `302/401`; no fue necesario.
+- Queda pendiente la captura de `Remote-*` con sesión 2FA (§14.2 ítem 9):
+  abrir `https://ssl.ca.elalto.gob.bo/admin/` y `/admin/api/me` en el navegador
+  autenticado. No pegar cookies ni códigos TOTP en logs ni en documentos.
