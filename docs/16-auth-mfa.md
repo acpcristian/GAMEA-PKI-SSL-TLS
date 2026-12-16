@@ -374,14 +374,14 @@ Notas:
 ### 14.2 Estado de la etapa (actualizado 2026-12-15)
 
 1. [x] Enrolar TOTP para `cponce` (`auth/scripts/enrolar-totp.sh`); el secreto se rotó con `--force` tras el incidente de manejo. Authelia no emite códigos de recuperación: la recuperación es `storage user totp delete` desde el servidor.
-2. [!] Login completo (contraseña + TOTP): revisión 2026-12-16 — la 1FA se acepta, pero el TOTP vigente nunca se usó (`last_used_at=NULL`, sin `TOTP successful=1`); falta que el operador complete el código en el portal. Sí están verificados regulación de fuerza bruta (A7–A9), no enumeración (A6), break-glass (A15) y regresión portal/CA (A14).
+2. [x] Login completo (contraseña + TOTP): **cerrado 2026-12-16T03:33:55Z**. `authentication_logs` registra `TOTP successful=1` para `cponce` desde `172.16.230.5` y `totp_configurations.last_used_at=2026-12-15 23:33:55-04:00`. El panel registró `PANEL_VIEW` con `Remote-User=cponce` y `Remote-Groups=["pki-admins"]`. También están verificados regulación de fuerza bruta (A7–A9), no enumeración (A6), break-glass (A15) y regresión portal/CA (A14).
 3. [x] Logout (A5), expiración por inactividad (A10) y expiración absoluta (A11), 2026-12-14. A12: el bind mount de archivo único no permite recarga en caliente; el cambio de `users.yml` se aplica con recreación controlada (`docs/17-pruebas-authelia.md` §8.1).
 4. [x] Restauración aislada (B2/B3) con `auth/scripts/prueba-restauracion.sh --from-live` (2026-12-14): arranque, descifrado, TOTP, política `two_factor` y control negativo en verde.
 5. [ ] Limpiar restos `authelia-*` y `apply-*.log` previos al respaldo general (clase D, con autorización) — procedimiento en `docs/17-pruebas-authelia.md` §7.
 6. [x] Middleware Authelia para `/admin` instalado y recargado (2026-12-15); interceptación `302` a login verificada.
 7. [x] App administrativa v1 de solo lectura corregida (2026-12-15; `auth/app-admin/` con RBAC, auditoría y proxy a endpoints públicos de la CA; sin secretos). Ver §14.4.
 8. [x] Desplegar app administrativa en ventana autorizada (clase C): `auth/scripts/desplegar-app-admin.sh` (2026-12-16T02:29Z: contenedor `healthy`, `readyz` 200 contra la CA, `/admin/` sin sesión 302). Evidencia en §14.5; validación en host y retirada del backend temporal A17 en §14.6.
-9. [ ] Captura de `Remote-*` con sesión 2FA completa (abrir `/admin/` y `/admin/api/me` en el navegador tras el despliegue).
+9. [x] Captura de `Remote-*` con sesión 2FA: **A17 forward-auth cerrado para usuario/grupos el 2026-12-16T03:33:55Z**. El acceso real al dashboard dejó en `/data/audit.log` `user=cponce` y `groups=["pki-admins"]` (IP de estación `172.16.230.5`), inyectados por `authelia@file`; `Remote-Name`/`Remote-Email` no se registraron en esa entrada. WebAuthn no se usa: el segundo factor es TOTP. Para completar la matriz visual, abrir `/admin/api/me` con la sesión activa y verificar los cuatro valores.
 
 ### 14.3 Verificación de la matriz — 2026-12-13
 
@@ -389,13 +389,13 @@ Notas:
 |---|---|
 | A1, A2 | `/auth/` `200`; `/auth/api/health` `{"status":"OK"}` |
 | A3, A6 | `401` idéntico con contraseña errónea y con usuario inexistente (sin enumeración) |
-| A4 | revisado 2026-12-16: sin evidencia — no hay TOTP `successful=1` ni `last_used_at`; pendiente completar 2FA |
+| A4 | **cerrado 2026-12-16T03:33:55Z**: `TOTP successful=1` para `cponce`; `last_used_at` actualizado; dashboard del panel accesible |
 | A7, A8 | 5 fallos registran ban (`banned_ip`, `source=regulation`, `reason=Exceeding Maximum Retries`) y el 6.º intento queda `banned=1` |
 | A9 | `bans ip revoke` correcto y login posterior con contraseña válida |
 | A13 | contenedor `running` sin `HostPort` |
 | A14 | `/`, `/roots.pem`, `/health` `200`; `/1.0/health` `404`; `:9000/health` `200` |
 | A15 | con Authelia detenido el portal y la CA siguen sirviendo; `/auth/` responde `504`; `docker start` restaura |
-| A16 | revisado 2026-12-16: pendiente — TOTP existe pero nunca se usó; la 1FA se acepta y falta ingresar el código |
+| A16 | **cerrado 2026-12-16T03:33:55Z**: reto TOTP superado (`TOTP successful=1`) y `last_used_at` actualizado |
 | B1 | `gamea-stepca-20261213-032253.tar.gz.gpg` contiene `authelia/configuration.yml`, `users.yml`, `.env`, `secrets/`, `db.sqlite3` y `notifications.txt` |
 
 Detalle, comandos y tabla de evidencia en `docs/17-pruebas-authelia.md`.
@@ -485,9 +485,9 @@ de salida `readyz` en `7489571`). Resultado final: **`OK=25 WARN=1 FAIL=0`**.
 - **Endurecimiento** (`d8e3236`): `desplegar-app-admin.sh` rechaza routers o
   archivos dinámicos con `PathPrefix(/admin)` sin barra final y valida `/adminX`
   tras aplicar.
-- **Pendiente**: captura de `Remote-*` con sesión 2FA (§14.2 ítem 9). Tras el
-  primer acceso autenticado, repetir `validar-app-admin.sh` para ver las
-  entradas de `/data/audit.log`.
+- **Pendiente entonces**: captura de `Remote-*` con sesión 2FA (§14.2 ítem 9),
+  resuelta en §14.7. Tras el primer acceso autenticado, repetir
+  `validar-app-admin.sh` para ver las entradas de `/data/audit.log`.
 - **Acceso del operador (2026-12-16T02:51Z)**: la 1FA con `cponce` fue aceptada
   (`POST /api/firstfactor`); el aviso `requires 2FA, cannot be redirected yet`
   es el paso normal antes del segundo factor. El navegador terminó en
@@ -495,3 +495,45 @@ de salida `readyz` en `7489571`). Resultado final: **`OK=25 WARN=1 FAIL=0`**.
   creado el 2026-12-13 00:16:43-04:00 y `last_used_at=NULL` ("Nunca usado").
   No hubo ningún `POST /api/secondfactor`. La página de Ajustes solo gestiona
   dispositivos; el código se ingresa en `/auth/2fa/one-time-password`.
+
+### 14.7 CRL deshabilitada sin error rojo y cierre de 2FA/A17 — 2026-12-16T03:40Z (clase C)
+
+**Causa:** la CA tiene `"crl": null`; `GET /1.0/crl` responde `404` de forma
+esperada. El panel v1 lo convertía en `502 {"error":"ca_error"}` y el navegador
+lo mostraba en rojo, como si la CA hubiera fallado.
+
+**Cambio (commit `cbfd2c6`):** `_ca_endpoint()` acepta `not_found_message` y
+`api_ca_crl()` trata el `404` como estado informativo:
+
+```json
+{"ok":true,"enabled":false,"upstream_status":404,"message":"CRL no habilitada en step-ca"}
+```
+
+Los demás errores de la CA conservan `ca_requires_auth`/`ca_error` y `502`.
+
+**Despliegue y validación:**
+
+| Comprobación | Resultado |
+|---|---|
+| Preflight `desplegar-app-admin.sh` | OK: middleware, CA, compose y routers sin conflicto |
+| Respaldo de estado previo | `/var/backups/gamea-pki/app-admin-20261216T034009Z/pre-state.txt` |
+| Contenedor | `gamea-pki-admin` `Up (healthy)`; sin puertos publicados |
+| `readyz` interno | `200 {"ca":"ok","status":"ready","upstream_status":200}` |
+| `GET /admin/api/ca/crl` con `Remote-User/Groups` | `200 {"enabled":false,...}` |
+| Panel: health/version/roots/provisioners | `200/200/200/200` (roots upstream `201`) |
+| `/admin/` sin sesión | `302` (Authelia); `/adminX` `200` (portal) |
+| Auditoría | `CA_CRL success=true`, `state=not_enabled` |
+| `validar-app-admin.sh` | `OK=26 WARN=0 FAIL=0` |
+
+**2FA/A17:** a las `2026-12-16T03:33:55Z` el operador completó el TOTP:
+`authentication_logs` tiene `TOTP successful=1` para `cponce` y
+`totp_configurations.last_used_at=2026-12-15 23:33:55-04:00`. El dashboard
+registró `PANEL_VIEW` con `Remote-User=cponce` y
+`Remote-Groups=["pki-admins"]`; A17 queda verificado para usuario/grupos.
+`Remote-Name`/`Remote-Email` no se registraron en esa entrada y se pueden
+confirmar abriendo `/admin/api/me` con la sesión activa.
+
+**Alcance:** no se modificó la CA, `ca.json`, los certificados ni Authelia. La
+CRL sigue deshabilitada. Habilitarla y añadir `crlDistributionPoints` a los
+certificados es un cambio de CA (clase C/D) que requiere respaldo, ventana y
+reemisión; no forma parte de esta corrección.

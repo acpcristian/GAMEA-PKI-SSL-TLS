@@ -29,7 +29,7 @@ que se hacen desde la estación de administración autorizada.
 |---|---|---|
 | Portal y salud | A1, A2, A13 | — |
 | Credenciales y sesión | A3, A4, A5, A6, A7, A8, A9, A10, A11 | — |
-| Segundo factor | A16 (reto en portal) | **Revisión 2026-12-16:** el TOTP de `cponce` existe (creado 2026-12-13 04:16Z) pero `last_used_at=NULL` y no hay `TOTP successful=1`; pendiente que el operador complete el código en el portal. A17 parcial: interceptación `authelia@file` verificada (`/admin` `302` sin sesión); falta capturar `Remote-*` con sesión 2FA en el navegador |
+| Segundo factor | A16, A17 (forward-auth) | **Cerrado 2026-12-16T03:33:55Z:** TOTP superado (`TOTP successful=1`; `last_used_at` actualizado) y dashboard real registró `Remote-User=cponce`, `Remote-Groups=["pki-admins"]`. `Remote-Name`/`Remote-Email` no se registraron; se pueden ver en `/admin/api/me`. WebAuthn no se usa: el segundo factor es TOTP |
 | Configuración viva | A12 (probado 2026-12-14) | Con bind mount de archivo único (`./users.yml:/config/users.yml`), `fsnotify` no dispara `Reloaded successfully` ni con `sed -i` (cambia inodo) ni con `tee` in-place. Los cambios en `users.yml` se aplican con recreación controlada (`--force-recreate`, §8.1). Montar `users.yml` por directorio queda como mejora clase C. |
 | Continuidad | A14, A15, B1, B2, B3 | — (`B2a`/`B2b`/`B2c`/`B3` verificados `[PASS]` en `be48a4f`) |
 
@@ -169,21 +169,19 @@ print(c.execute("select id, expires, ip, source, reason from banned_ip").fetchal
 
 | ID | Prueba | Alcance |
 |---|---|---|
-| A16 | Reto TOTP | **Ejecutable hoy en `/auth`**: con un dispositivo enrolado el portal pide el código; la ruta con policy `two_factor` (`/admin`) sigue pendiente |
-| A17 | WebAuthn y forward-auth (`Remote-User`, `Remote-Groups`) | requiere la app administrativa detrás del middleware `authelia@file` |
+| A16 | Reto TOTP | **Verificado 2026-12-16T03:33:55Z**: TOTP superado; la ruta con policy `two_factor` (`/admin`) quedó probada en A17 |
+| A17 | WebAuthn y forward-auth (`Remote-User`, `Remote-Groups`) | **Verificado 2026-12-16T03:33:55Z** con la app administrativa detrás de `authelia@file`: dashboard registró `cponce` / `pki-admins`. WebAuthn no se usa (TOTP) |
 
-**Estado verificado el 2026-12-16:** la credencial TOTP de `cponce` existe
-(`totp_configurations.created_at=2026-12-13 00:16:43-04:00`, `last_used_at=NULL`;
-`user_preferences.second_factor_method=totp`), pero `authentication_logs` solo
-tiene 2 intentos TOTP fallidos (2026-12-13 04:02-04:03Z), `totp_history` está
-vacía y no hay ningún TOTP `successful=1`; los logs de Authelia no muestran
-ningún `POST /api/secondfactor`. La contraseña (1FA) sí se acepta y el primer
-factor registra el aviso normal `requires 2FA, cannot be redirected yet`; queda
-pendiente que el operador escriba el código TOTP vigente en el portal
-(`/auth/2fa/one-time-password`). La ruta con policy `two_factor` (`/admin`) se
-prueba en A17.
+**Estado verificado el 2026-12-16T03:33:55Z:** el operador completó el TOTP.
+`authentication_logs` registra `TOTP successful=1` para `cponce` desde
+`172.16.230.5` y `totp_configurations.last_used_at=2026-12-15
+23:33:55-04:00` (`user_preferences.second_factor_method=totp`). Los dos fallos
+TOTP del 2026-12-13 quedan como historial. La 1FA y el aviso
+`requires 2FA, cannot be redirected yet` ya habían sido verificados; el código
+se ingresó en `/auth/2fa/one-time-password`. La ruta con policy `two_factor`
+(`/admin`) quedó probada en A17 (ver §2.3.2).
 
-Mientras A16/A17 esperan, la evidencia de enrolamiento es:
+Evidencia de enrolamiento (histórica):
 
 ```bash
 # Debe imprimir un URI otpauth:// (contiene el secreto: solo en pantalla)
@@ -309,6 +307,14 @@ la CA ni los certificados.
 > portal. Resultado final `OK=25 WARN=1 FAIL=0` (`docs/16` §14.6); el único
 > `WARN` es `/data/audit.log` aún sin crear hasta el primer acceso autenticado.
 > La captura `Remote-*` con sesión 2FA sigue pendiente.
+>
+> **Cerrado 2026-12-16T03:33:55Z:** el acceso real al dashboard con TOTP dejó en
+> `/data/audit.log` `PANEL_VIEW` con `user=cponce`, `groups=["pki-admins"]` e IP
+> de estación `172.16.230.5`; `authentication_logs` tiene `TOTP successful=1`.
+> A17 queda verificado para `Remote-User`/`Remote-Groups`. `Remote-Name` y
+> `Remote-Email` no se registraron en esa entrada; se consultan en
+> `/admin/api/me` con la sesión activa. WebAuthn no se usa (segundo factor TOTP).
+> La corrección del `404` de CRL deshabilitada está en `docs/16` §14.7.
 
 
 ## 3. Respaldo y restauración
