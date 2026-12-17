@@ -50,11 +50,33 @@ journald). Los avisos `WARN` no cambian el código de salida.
 Por defecto imprime y registra en el historial (sin credenciales). Cuando
 existan credenciales SMTP o Telegram verificadas, definir `NOTIFY_CMD` en un
 archivo `600` (por ejemplo `/etc/gamea-pki/monitor.env`) que lea el mensaje por
-stdin:
+stdin.
+
+Para SMTP sin MTA local, el repositorio incluye
+`scripts/notificar-smtp.py` y una plantilla
+`linux/systemd/monitor.env.example`. El script usa `python3`/`smtplib`, lee el
+mensaje por stdin y no imprime ni registra la contraseña. La contraseña se
+guarda en un archivo aparte (`SMTP_PASSWORD_FILE`, modo `600`), no en Git:
 
 ```bash
-# Ejemplo ilustrativo: el comando real depende del canal aprobado.
-NOTIFY_CMD='mail -s "GAMEA PKI" destinatario@elalto.gob.bo'
+sudo install -d -m 700 /etc/gamea-pki
+sudo install -m 600 linux/systemd/monitor.env.example /etc/gamea-pki/monitor.env
+sudo editor /etc/gamea-pki/monitor.env
+
+sudo install -m 600 /dev/null /etc/gamea-pki/smtp.pass
+sudo editor /etc/gamea-pki/smtp.pass
+
+# Prueba explícita, sin esperar una alerta real
+sudo bash -c 'set -a; . /etc/gamea-pki/monitor.env; set +a; \
+  python3 /root/gamea-pki/scripts/notificar-smtp.py --test'
+```
+
+El script valida TLS con el almacén del sistema; no desactiva la verificación
+del certificado. Si el SMTP interno usa una CA propia, instalarla en el almacén
+del host. El comando de ejemplo es:
+
+```bash
+NOTIFY_CMD='python3 /root/gamea-pki/scripts/notificar-smtp.py'
 ```
 
 El script nunca guarda tokens ni contraseñas en el repositorio.
