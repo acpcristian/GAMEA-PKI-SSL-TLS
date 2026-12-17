@@ -69,6 +69,9 @@ certificado de 24 h de step-ca).
 **Evidencia de validación e instalación (operador en `srv-sslpanel`):**
 
 - `git pull --ff-only`: `1605bd6..91128d5`.
+- Actualización posterior del host: `git pull --ff-only` `91128d5..688d776`;
+  unidades reinstaladas con `install` y `systemctl daemon-reload`; la
+  descripción del timer quedó como `Monitor GAMEA PKI cada 6 h`.
 - `sudo bash scripts/monitor-salud.sh --dry-run` (2026-12-17T02:46:02Z):
   `FAIL=0 WARN=1`; único aviso:
   `cert:ssl.ca.elalto.gob.bo:443 warn:30 ... (26 días restantes; umbral 30)`.
@@ -86,10 +89,15 @@ certificado de 24 h de step-ca).
   `FAIL`. La deduplicación evita repetir ese mismo aviso en la siguiente corrida.
 - `systemctl status gamea-pki-monitor.timer`: `enabled`, `active (waiting)`;
   `systemctl --failed`: 0 unidades.
+- **Primer disparo automático confirmado (2026-12-17T06:24:32Z):**
+  `ExecMainStartTimestamp` y `LastTriggerUSec` coinciden; `ExecMainStatus=0`,
+  `Result=success`, resumen `FAIL=0 WARN=1`. `state.tsv` y `history.log`
+  conservaron la marca de las 02:51:37Z porque el estado no cambió
+  (deduplicación); próximo disparo observado `12:21:18Z`.
+  `systemctl --failed` vacío.
 
-**Pendiente:** confirmar el primer disparo automático del timer (06:33:41Z) y
-configurar `NOTIFY_CMD` cuando existan credenciales SMTP/Telegram verificadas.
-No se modificó la CA ni el portal.
+**Pendiente:** configurar `NOTIFY_CMD` cuando existan credenciales
+SMTP/Telegram verificadas. No se modificó la CA ni el portal.
 
 Instalación aplicada (referencia):
 
