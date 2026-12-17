@@ -1,5 +1,5 @@
 [Unit]
-Description=Monitor diario GAMEA PKI (salud, vencimientos y disco)
+Description=Monitor GAMEA PKI cada 6 h (salud, vencimientos y disco)
 
 [Timer]
 # Cada 6 h para detectar a tiempo fallos de renovación del certificado de 24 h de step-ca.
