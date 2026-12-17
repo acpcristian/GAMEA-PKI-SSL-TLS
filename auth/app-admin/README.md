@@ -50,7 +50,10 @@ step-ca :9000 (endpoints públicos: /health, /1.0/version, /1.0/roots, /1.0/crl,
 - **Rate limit**: 60 req/min por IP real (`X-Forwarded-For` con `ProxyFix`,
   un salto de confianza: ignora valores inyectados a la izquierda).
 - **Auditoría**: JSONL en `/data/audit.log` (volumen `pki-admin-data`) con
-  rotación acotada a 5 MiB (un respaldo `.1`).
+  rotación acotada a 5 MiB (un respaldo `.1`). Cada entrada registra `user`,
+  `name`, `email`, `groups` e `ip` tomados de las cabeceras `Remote-*` que
+  inyecta Traefik/Authelia; así el primer acceso autenticado deja evidencia de
+  las cuatro cabeceras (cierre de A17 sin consultar el navegador dos veces).
 
 ## Permisos (RBAC)
 
@@ -138,8 +141,11 @@ app verifique TLS. Antes de desplegar se registra el estado previo en
 
 1. **Sin sesión**: `curl -k -sS -o /dev/null -w '%{http_code}\n' https://ssl.ca.elalto.gob.bo/admin/` → `302` (o `401`).
 2. **Con sesión 2FA** (navegador): abrir `https://ssl.ca.elalto.gob.bo/admin/` y
-   anotar `Remote-User`, `Remote-Groups`, `Remote-Name`, `Remote-Email`
-   (cierra la captura pendiente de A17, `docs/17-pruebas-authelia.md` §2.3.2).
+   `/admin/api/me`; las cuatro cabeceras `Remote-User`, `Remote-Groups`,
+   `Remote-Name` y `Remote-Email` quedan en la respuesta y en la entrada
+   `PANEL_VIEW`/`ME_READ` de `/data/audit.log` (cierra A17,
+   `docs/17-pruebas-authelia.md` §2.3.2). El registro de `name`/`email` en
+   auditoría requiere redeplegar la app (clase C).
 3. **RBAC**: `/admin/api/me` devuelve los permisos esperados; un grupo no
    reconocido recibe `403` (registrado como `ACCESS_DENIED`).
 4. **CA**: botones de health/version/roots y, solo `pki-admins`, provisioners.

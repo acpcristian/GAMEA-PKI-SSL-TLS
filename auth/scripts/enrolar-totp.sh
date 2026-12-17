@@ -11,7 +11,9 @@
 #   sudo bash scripts/enrolar-totp.sh <usuario> --force   # reemplaza el TOTP previo
 #
 # Requisitos: Authelia en ejecución, users.yml con el usuario, NTP sincronizado.
-# Entrega el dispositivo y los códigos de recuperación en sesión presencial.
+# Entrega el dispositivo en sesión presencial. Authelia 4.39 no emite códigos de
+# recuperación: la recuperación de un dispositivo perdido es
+# `authelia storage user totp delete <usuario>` desde el servidor, con autorización.
 set -euo pipefail
 
 AUTH_DIR="${AUTH_DIR:-/root/gamea-pki/auth}"
@@ -112,7 +114,7 @@ El URI es equivalente a la contraseña del segundo factor:
 - No lo redirija a archivos: este script lo emite solo en /dev/tty.
 - Si se filtró, regenere de inmediato con --force (el anterior queda inválido).
 
-Nota: el reto de segundo factor solo se ejerce en rutas con policy two_factor
-(hoy /admin, aún sin app). Mientras no exista, la verificación es por código
-en la app y por authelia access-control check-policy.
+Nota: el reto de segundo factor se ejerce en las rutas con policy two_factor
+(/admin, panel v1 de solo lectura). La verificación de política puede hacerse
+con `authelia access-control check-policy`.
 EOF

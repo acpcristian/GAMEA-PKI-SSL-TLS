@@ -178,6 +178,42 @@ except urllib.error.HTTPError as e:
   if [[ -n "${audit}" && "${audit}" != *"No such file"* ]]; then
     ok "audit.log (últimas 5 entradas):"
     printf '%s\n' "${audit}" | sed 's/^/         /'
+
+    # Evidencia A17: última entrada con identidad. Con la app actual name/email
+    # se registran; en entradas antiguas pueden faltar y se reporta como WARN.
+    remote_check="$(docker exec "${APP_CONTAINER}" python -c '
+import json
+rows = []
+try:
+    with open("/data/audit.log", encoding="utf-8") as fh:
+        for line in fh:
+            try:
+                e = json.loads(line)
+            except Exception:
+                continue
+            if isinstance(e, dict) and e.get("action") in ("PANEL_VIEW", "ME_READ"):
+                rows.append(e)
+except OSError:
+    pass
+if not rows:
+    print("sin_entradas")
+else:
+    e = rows[-1]
+    flags = []
+    for k in ("name", "email"):
+        v = e.get(k)
+        flags.append(f"{k}=" + ("ok" if isinstance(v, str) and v and v != "-" else "vacio"))
+    g = e.get("groups")
+    flags.append("groups=" + ("ok" if isinstance(g, list) and g else "vacio"))
+    act = str(e.get("action", "-"))
+    usr = str(e.get("user", "-"))
+    print(act + " user=" + usr + " " + " ".join(flags))
+' 2>&1 | tail -n1 || true)"
+    case "${remote_check}" in
+      *"name=ok"*"email=ok"*) ok "Remote-* en auditoría: ${remote_check}" ;;
+      sin_entradas)           warn "sin PANEL_VIEW/ME_READ autenticados todavía; abrir /admin/ y /admin/api/me con 2FA" ;;
+      *)                      warn "Remote-Name/Remote-Email aún no evidenciados: ${remote_check:-sin salida}" ;;
+    esac
   else
     warn "audit.log sin entradas legibles todavía (normal si no hubo acceso autenticado)"
   fi

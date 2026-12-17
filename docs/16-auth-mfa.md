@@ -1,6 +1,6 @@
 # 16. Autenticación y MFA para funciones administrativas
 
-> Documento de diseño. **No hay funciones administrativas nuevas publicadas** y este documento no despliega nada. Su objetivo es cerrar el gate P0 antes de agregar inventario, emisión, revocación o cualquier panel de gestión.
+> Documento de diseño y registro de despliegue. **Estado 2026-12-16:** `/auth` y el panel v1 de solo lectura en `/admin` están desplegados detrás de Authelia con MFA; no hay emisión, renovación ni revocación desde el panel. Su objetivo original fue cerrar el gate P0 antes de agregar inventario, emisión, revocación o cualquier función de gestión; las funciones de escritura siguen fuera de alcance.
 
 ## 1. Decisión y alcance
 
@@ -11,7 +11,7 @@ La autenticación con MFA aplica a **funciones administrativas y de gestión**, 
 | `http://ssl.ca.elalto.gob.bo/` | Bootstrap interno | Público en la red interna; sin login; verificación de huella SHA-256 de `/roots.pem`. |
 | `http://ssl.ca.elalto.gob.bo/roots.pem` | Distribución de raíz | Público en la red interna; sin login; integridad por huella publicada fuera de banda. |
 | `https://ssl.ca.elalto.gob.bo/` y `/health` | Portal informativo | HTTPS con certificado interno; sin login; no contiene funciones administrativas. |
-| `https://ssl.ca.elalto.gob.bo/admin/` (futuro) | Inventario, emisión, revocación, auditoría | **MFA obligatorio** + RBAC + auditoría. |
+| `https://ssl.ca.elalto.gob.bo/admin/` (v1 solo lectura) | Consulta de CA, raíces, CRL, provisioners y auditoría | **MFA obligatorio** + RBAC + auditoría. Emisión/revocación no publicadas (v1). |
 | `https://ssl.ca.elalto.gob.bo:9000` | API de step-ca (ACME, `step`) | **Sin MFA interactivo**: es máquina-máquina. Firewall por subred + provisioner con privilegio mínimo + TLS. |
 | Consola/SSH del servidor | Operación de la CA | Llave/hardware + MFA del bastión; break-glass documentado. |
 
@@ -325,10 +325,10 @@ MFA no aplica al API máquina-máquina. Los controles son otros:
 - [x] Firewall aplicado con puertos administrativos restringidos y `DROP` por defecto (actualizado 2026-12-15).
 - [x] `CA_CIDRS` reducido con inventario y logging de `9000` (actualizado 2026-12-15; IPs: 172.16.100.64/26, 172.16.230.5/32, 172.16.0.41/32, 10.0.3.5/32, 10.0.3.1/32, 10.0.3.3/32).
 - [x] Authelia desplegado en `/auth` (2026-12-13); forward-auth en `/admin` con cabeceras `Remote-*` verificado (302 a login, middleware recargado 2026-12-15).
-- [x] App administrativa v1 de solo lectura con RBAC, auditoría y consulta a la CA con TLS verificado (`auth/app-admin/`, corregida 2026-12-15: sin token ni clave en el contenedor; pendiente despliegue en ventana).
-- [ ] Cuentas nominales con MFA y códigos de recuperación.
+- [x] App administrativa v1 de solo lectura con RBAC, auditoría y consulta a la CA con TLS verificado (`auth/app-admin/`, corregida 2026-12-15: sin token ni clave en el contenedor; desplegada y validada en host el 2026-12-16, §14.5–14.7).
+- [ ] Cuentas nominales con MFA y recuperación offline. **Parcial:** `cponce` (`pki-admins`) tiene TOTP y login 2FA verificado el 2026-12-16T03:33:55Z; faltan más cuentas nominales. Authelia 4.39 no emite códigos de recuperación: la recuperación de dispositivo perdido es `storage user totp delete` desde el servidor, con autorización y registro.
 - [x] Respaldo/restauración de Authelia y break-glass probados (B2/B3 `--from-live` y A15, 2026-12-14).
-- [ ] Aprobación expresa para publicar la primera función administrativa.
+- [ ] Aprobación expresa para publicar la primera función administrativa. **Parcial:** el panel v1 de solo lectura se desplegó en ventana autorizada (2026-12-16, §14.5–14.7); cualquier operación de emisión/renovación/revocación sigue pendiente de aprobación y de un provisioner dedicado (clase C).
 
 ## 13. Referencias
 
@@ -377,11 +377,11 @@ Notas:
 2. [x] Login completo (contraseña + TOTP): **cerrado 2026-12-16T03:33:55Z**. `authentication_logs` registra `TOTP successful=1` para `cponce` desde `172.16.230.5` y `totp_configurations.last_used_at=2026-12-15 23:33:55-04:00`. El panel registró `PANEL_VIEW` con `Remote-User=cponce` y `Remote-Groups=["pki-admins"]`. También están verificados regulación de fuerza bruta (A7–A9), no enumeración (A6), break-glass (A15) y regresión portal/CA (A14).
 3. [x] Logout (A5), expiración por inactividad (A10) y expiración absoluta (A11), 2026-12-14. A12: el bind mount de archivo único no permite recarga en caliente; el cambio de `users.yml` se aplica con recreación controlada (`docs/17-pruebas-authelia.md` §8.1).
 4. [x] Restauración aislada (B2/B3) con `auth/scripts/prueba-restauracion.sh --from-live` (2026-12-14): arranque, descifrado, TOTP, política `two_factor` y control negativo en verde.
-5. [ ] Limpiar restos `authelia-*` y `apply-*.log` previos al respaldo general (clase D, con autorización) — procedimiento en `docs/17-pruebas-authelia.md` §7.
+5. [ ] Limpiar restos `authelia-*` y `apply-*.log` previos al respaldo general (clase D, con autorización) — procedimiento en `docs/17-pruebas-authelia.md` §7; helper seguro `auth/scripts/limpiar-restos.sh` (dry-run por defecto, `--apply` con `CONFIRM_CLEANUP=YES` y rutas explícitas).
 6. [x] Middleware Authelia para `/admin` instalado y recargado (2026-12-15); interceptación `302` a login verificada.
 7. [x] App administrativa v1 de solo lectura corregida (2026-12-15; `auth/app-admin/` con RBAC, auditoría y proxy a endpoints públicos de la CA; sin secretos). Ver §14.4.
 8. [x] Desplegar app administrativa en ventana autorizada (clase C): `auth/scripts/desplegar-app-admin.sh` (2026-12-16T02:29Z: contenedor `healthy`, `readyz` 200 contra la CA, `/admin/` sin sesión 302). Evidencia en §14.5; validación en host y retirada del backend temporal A17 en §14.6.
-9. [x] Captura de `Remote-*` con sesión 2FA: **A17 forward-auth cerrado para usuario/grupos el 2026-12-16T03:33:55Z**. El acceso real al dashboard dejó en `/data/audit.log` `user=cponce` y `groups=["pki-admins"]` (IP de estación `172.16.230.5`), inyectados por `authelia@file`; `Remote-Name`/`Remote-Email` no se registraron en esa entrada. WebAuthn no se usa: el segundo factor es TOTP. Para completar la matriz visual, abrir `/admin/api/me` con la sesión activa y verificar los cuatro valores.
+9. [x] Captura de `Remote-*` con sesión 2FA: **A17 forward-auth cerrado para usuario/grupos el 2026-12-16T03:33:55Z**. El acceso real al dashboard dejó en `/data/audit.log` `user=cponce` y `groups=["pki-admins"]` (IP de estación `172.16.230.5`), inyectados por `authelia@file`; `Remote-Name`/`Remote-Email` no se registraron en esa entrada. WebAuthn no se usa: el segundo factor es TOTP. `auth/app-admin/app.py` ahora incluye `name` y `email` en cada entrada de auditoría (rama `main`; requiere redeploy clase C del panel) y `validar-app-admin.sh` reporta su presencia; con el siguiente acceso autenticado a `/admin/` o `/admin/api/me` queda evidencia de las cuatro cabeceras.
 
 ### 14.3 Verificación de la matriz — 2026-12-13
 

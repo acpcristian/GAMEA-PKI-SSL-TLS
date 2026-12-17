@@ -29,7 +29,7 @@ que se hacen desde la estación de administración autorizada.
 |---|---|---|
 | Portal y salud | A1, A2, A13 | — |
 | Credenciales y sesión | A3, A4, A5, A6, A7, A8, A9, A10, A11 | — |
-| Segundo factor | A16, A17 (forward-auth) | **Cerrado 2026-12-16T03:33:55Z:** TOTP superado (`TOTP successful=1`; `last_used_at` actualizado) y dashboard real registró `Remote-User=cponce`, `Remote-Groups=["pki-admins"]`. `Remote-Name`/`Remote-Email` no se registraron; se pueden ver en `/admin/api/me`. WebAuthn no se usa: el segundo factor es TOTP |
+| Segundo factor | A16, A17 (forward-auth) | **Cerrado 2026-12-16T03:33:55Z:** TOTP superado (`TOTP successful=1`; `last_used_at` actualizado) y dashboard real registró `Remote-User=cponce`, `Remote-Groups=["pki-admins"]`. `Remote-Name`/`Remote-Email` no se registraron en esa entrada: la app ahora los incluye en cada entrada de auditoría (requiere redeploy clase C) y se confirman con el siguiente acceso a `/admin/` o `/admin/api/me`. WebAuthn no se usa: el segundo factor es TOTP |
 | Configuración viva | A12 (probado 2026-12-14) | Con bind mount de archivo único (`./users.yml:/config/users.yml`), `fsnotify` no dispara `Reloaded successfully` ni con `sed -i` (cambia inodo) ni con `tee` in-place. Los cambios en `users.yml` se aplican con recreación controlada (`--force-recreate`, §8.1). Montar `users.yml` por directorio queda como mejora clase C. |
 | Continuidad | A14, A15, B1, B2, B3 | — (`B2a`/`B2b`/`B2c`/`B3` verificados `[PASS]` en `be48a4f`) |
 
@@ -306,7 +306,8 @@ la CA ni los certificados.
 > auth/test/forwardauth/docker-compose.yml down` y ambas rutas pasan a `200` del
 > portal. Resultado final `OK=25 WARN=1 FAIL=0` (`docs/16` §14.6); el único
 > `WARN` es `/data/audit.log` aún sin crear hasta el primer acceso autenticado.
-> La captura `Remote-*` con sesión 2FA sigue pendiente.
+> La captura `Remote-*` con sesión 2FA seguía pendiente en esa fecha (cerrada
+> para `Remote-User`/`Remote-Groups` el 2026-12-16T03:33:55Z; ver §2.3.2 y §4).
 >
 > **Cerrado 2026-12-16T03:33:55Z:** el acceso real al dashboard con TOTP dejó en
 > `/data/audit.log` `PANEL_VIEW` con `user=cponce`, `groups=["pki-admins"]` e IP
@@ -350,7 +351,7 @@ la CA ni los certificados.
 | A1 | 2026-12-13 | root (consola) | OK — `200`, contenido propio | `curl`; log `apply-authelia-20261213T030321Z.log` |
 | A2 | 2026-12-13 | root (consola) | OK — `{"status":"OK"}` | `curl` |
 | A3 | 2026-12-13 | root (consola) | OK — `401` `Authentication failed. Check your credentials.` | `curl` a `/auth/api/firstfactor` |
-| A4 | 2026-12-13 | operador (navegador) | **Sin evidencia (revisado 2026-12-16)** — no hay fila TOTP `successful=1`, `totp_history` vacía y `last_used_at=NULL`; pendiente completar 2FA | `authentication_logs` solo muestra 2 TOTP fallidos |
+| A4 | 2026-12-16 | operador (navegador) | **OK** — login completo con contraseña + TOTP verificado el 2026-12-16T03:33:55Z; sesión `gamea_session` creada | `authentication_logs` `TOTP successful=1` para `cponce`; `last_used_at` actualizado |
 | A5 | 2026-12-14 | operador (navegador) | **OK** — el logout invalida la sesión; al recargar, `/auth/` vuelve a pedir credenciales | confirmación del operador (sin captura) |
 | A6 | 2026-12-13 | root (consola) | OK — `401` con mensaje idéntico a A3 (sin enumeración) | `curl` con usuario inexistente |
 | A7 | 2026-12-13 | root (consola) | **OK** — 5 fallos → ban `ID 2` (`Expires 00:29:52-04:00`); el 6.º intento queda `banned=1` | `authentication_logs` + fila en `banned_ip` |
@@ -362,8 +363,8 @@ la CA ni los certificados.
 | A13 | 2026-12-13 | root (consola) | OK — sin `HostPort` | `docker inspect` vacío |
 | A14 | 2026-12-13 | root (consola) | OK — `200/200/200/404/200` | bucle `curl` a portal, `roots.pem`, health y `:9000/health` |
 | A15 | 2026-12-13 | root (consola) | OK — `/auth/` `504` con Authelia detenida; portal y CA sin cambios | `docker stop/start gamea-authelia` |
-| A16 | 2026-12-13 | operador (navegador) | **Pendiente (revisado 2026-12-16)** — TOTP existe pero nunca se usó; 1FA aceptada, falta ingresar el código en el portal | base viva (`last_used_at=NULL`, 0 `POST /api/secondfactor`); log `requires 2FA, cannot be redirected yet` normal |
-| A17 | 2026-12-15 | root (consola) | **OK** — `authelia@file` intercepta `/admin` con `302` a `/auth/?rd=...`; middleware instalado y recargado en Traefik (coolify-proxy). Falta app administrativa para capturar `Remote-*` con sesión 2FA completa. | `302` verificado `curl -k`; `check-policy` `two_factor` |
+| A16 | 2026-12-16 | operador (navegador) | **OK** — reto TOTP superado el 2026-12-16T03:33:55Z; `last_used_at` actualizado y dashboard accesible | `authentication_logs` `TOTP successful=1`; `totp_configurations.last_used_at=2026-12-15 23:33:55-04:00` |
+| A17 | 2026-12-16 | root (consola) | **OK** — `authelia@file` intercepta `/admin` con `302`; flujo real 2FA dejó `user=cponce` y `groups=["pki-admins"]` en `/data/audit.log`. `Remote-Name`/`Remote-Email`: pendiente de redeploy del panel (ahora los registra en auditoría) y siguiente acceso a `/admin/` o `/admin/api/me`. | `302` verificado `curl -k`; `check-policy` `two_factor`; `PANEL_VIEW` en auditoría |
 | B1 | 2026-12-13 | root (consola) | OK — el archivo contiene `authelia/` | `gamea-stepca-20261213-032253.tar.gz.gpg` |
 | B2 | 2026-12-14 | root (consola) | **OK** — `--from-live`: `Startup complete`, `encryption check` `SUCCESS`, TOTP presente, política `two_factor` | salida `[ OK ]` B2a/B2b/B2c del script |
 | B3 | 2026-12-14 | root (consola) | **OK** — con clave distinta `Storage Encryption Key Validation: FAILURE`; producción `running`, sin contenedores temporales | salida `[ OK ]` B3 del script |
@@ -469,8 +470,8 @@ obligatorios y el respaldo general no se toca en ningún caso.
 | 5 | A17: Middleware `authelia@file` instalado y probado | hecho 2026-12-15 | `curl /admin/` → `302` a login; middleware recargado en `coolify-proxy` |
 | 6 | App administrativa v1 de solo lectura corregida (`auth/app-admin/`) | hecha 2026-12-15 (clase B) | RBAC, auditoría, sin secretos; auditoría de hallazgos en `docs/16` §14.4 |
 | 7 | Desplegar app administrativa | hecho 2026-12-16T02:29Z (clase C) | `healthy`, `readyz` 200 contra la CA, `/admin/` sin sesión `302` (`docs/16` §14.5) |
-| 8 | Captura `Remote-*` con sesión 2FA | pendiente: abrir `/admin/` y `/admin/api/me` en el navegador autenticado (host validado 2026-12-16T02:47Z, `docs/16` §14.6) | fase 6; cerrar A17 (§2.3.2) |
-| 9 | Limpieza de restos `authelia-*` y `apply-*.log` | pendiente: autorización expresa (clase D) | §7 |
+| 8 | Captura `Remote-*` con sesión 2FA | **A17 cerrado para `Remote-User`/`Remote-Groups` el 2026-12-16T03:33:55Z** (`PANEL_VIEW` en `/data/audit.log`). Pendiente solo confirmar `Remote-Name`/`Remote-Email`: la app ahora los registra en cada entrada de auditoría (`app.py`, rama `main`), por lo que requiere redeploy del panel (clase C) y el siguiente acceso autenticado a `/admin/` o `/admin/api/me`; `validar-app-admin.sh` lo verifica | §2.3.2; `docs/16` §14.7; `docs/20-pendientes.md` |
+| 9 | Limpieza de restos `authelia-*` y `apply-*.log` | pendiente: autorización expresa (clase D). Helper seguro preparado: `auth/scripts/limpiar-restos.sh` (inventario + verificación de respaldo por defecto; `--apply` con `CONFIRM_CLEANUP=YES` y rutas explícitas) | §7; `docs/20-pendientes.md` |
 
 Ninguno de los pasos pendientes modifica la CA ni los certificados ya emitidos.
 A17 y la app administrativa requieren ventana y aprobación expresa por su
