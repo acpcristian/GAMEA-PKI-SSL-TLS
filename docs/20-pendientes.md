@@ -26,7 +26,7 @@ están en el repositorio:
 
 | Pendiente | Clase | Referencia / comando |
 |---|---|---|
-| Confirmar primera ejecución del monitor y revisar historial | A | `gamea-pki-monitor.timer` instalado y habilitado; próxima ejecución observada 2026-12-17T06:33:41Z. Tras ella: `systemctl status gamea-pki-monitor.timer`, `systemctl --failed` y `sudo tail -n 20 /var/lib/gamea-pki-monitor/history.log` |
+| Primera ejecución real del monitor y revisión de historial | A | **Hecho 2026-12-17T02:51:36Z** (ejecución manual de `gamea-pki-monitor.service`): `status=0/SUCCESS`; `history.log` (152 B) con `WARN` único de `:443` (26 días) y `state.tsv` (360 B) creados. Próximo disparo automático del timer: 2026-12-17T06:33:41Z |
 | Simulacro periódico de restauración y copia externa semanal | B/C | `docs/11-respaldos.md`; `scripts/verificar-respaldo.sh --restore-test`; copiar `.tar.gz.gpg` y `.sha256` a almacenamiento institucional y verificar hash |
 | Aplicar/validar etapas pendientes de firewall y logging de `9000` | C | `docs/10-seguridad.md`; `scripts/preflight-ventana-p0.sh`, `scripts/ventana-p0.sh --apply`, `scripts/auditoria-9000.sh` |
 | Quitar `EnableIPv6` de la red Docker `coolify` y recrearla | C | `docs/10-seguridad.md` (ventana aparte; reinicia Traefik/Coolify). El filtro `gamea-pki-firewall6.service` es el control durable actual |
@@ -42,7 +42,7 @@ están en el repositorio:
 
 | Ola | Pendiente | Estado |
 |---|---|---|
-| 1 | Monitor de vencimientos con deduplicación e historial; alertas de salud de CA/portal/disco | **Hecho 2026-12-17:** corregido el certificado de 24 h de step-ca (`:9000`, WARN ≤8 h / FAIL ≤2 h); `--dry-run` en host a las 02:46:02Z dio `FAIL=0 WARN=1` (solo `:443`, 26 días, umbral 30); timer instalado y habilitado cada 6 h, próxima ejecución observada 06:33:41Z. **Pendiente:** confirmar primera ejecución programada/historial y configurar `NOTIFY_CMD` cuando existan credenciales SMTP/Telegram verificadas |
+| 1 | Monitor de vencimientos con deduplicación e historial; alertas de salud de CA/portal/disco | **Hecho 2026-12-17:** corregido el certificado de 24 h de step-ca (`:9000`, WARN ≤8 h / FAIL ≤2 h); `--dry-run` en host a las 02:46:02Z dio `FAIL=0 WARN=1` (solo `:443`, 26 días, umbral 30); timer instalado y habilitado cada 6 h; ejecución real del servicio a las 02:51:36Z (`status=0/SUCCESS`, `history.log` y `state.tsv` creados, único `WARN` de `:443`). **Pendiente:** confirmar el primer disparo automático (06:33:41Z) y configurar `NOTIFY_CMD` cuando existan credenciales SMTP/Telegram verificadas |
 | 1 | Rotación de logs del portal | **Preparado en repo (clase B/C).** `docker-compose.yml` agrega `logging` json-file 10m x5 al portal igual que CA/DB; se aplica en el próximo redeploy de la app (requiere ventana) |
 | 2 | HTTPS del panel y separación portal/panel | **Hecho** (portal HTTPS con certificado interno; panel `/admin` detrás de Authelia; `docs/15`, `docs/16`) |
 | 2 | Habilitar 2FA en Coolify y revisar accesos | **Pendiente** (no verificable por MCP sin permisos) |

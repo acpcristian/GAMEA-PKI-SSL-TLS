@@ -78,10 +78,18 @@ certificado de 24 h de step-ca).
 - `systemctl list-timers gamea-pki-monitor.timer`: `1 timers listed`; próxima
   ejecución observada `Thu 2026-12-17 06:33:41 UTC` (por la dispersión de
   15 min sobre las 06:20).
+- Primera ejecución real del servicio (manual, 2026-12-17T02:51:36Z):
+  `systemctl start gamea-pki-monitor.service` terminó con
+  `status=0/SUCCESS` (unidad `oneshot` en `inactive (dead)`, comportamiento
+  normal); se crearon `state.tsv` (360 B) y `history.log` (152 B), con una sola
+  entrada `WARN` para `cert:ssl.ca.elalto.gob.bo:443` (26 días, umbral 30) y sin
+  `FAIL`. La deduplicación evita repetir ese mismo aviso en la siguiente corrida.
+- `systemctl status gamea-pki-monitor.timer`: `enabled`, `active (waiting)`;
+  `systemctl --failed`: 0 unidades.
 
-**Pendiente:** confirmar que la primera ejecución programada escriba
-`state.tsv` e `history.log`, y configurar `NOTIFY_CMD` cuando existan
-credenciales SMTP/Telegram verificadas. No se modificó la CA ni el portal.
+**Pendiente:** confirmar el primer disparo automático del timer (06:33:41Z) y
+configurar `NOTIFY_CMD` cuando existan credenciales SMTP/Telegram verificadas.
+No se modificó la CA ni el portal.
 
 Instalación aplicada (referencia):
 
