@@ -14,10 +14,14 @@ Implementación: `scripts/monitor-salud.sh`.
 - Portal `/roots.pem`, `/health`, `/` (esperado `200`) y `/auth/` (`200/302`;
   `404` se informa como no desplegado).
 - Uso de disco `/` con umbrales de aviso/crítico (80 % / 90 % por defecto).
-- Vencimiento de certificados TLS de `ssl.ca.elalto.gob.bo:443` y `:9000` y de
-  los archivos PEM indicados en `MONITOR_CERT_FILES`.
-- Umbrales de vencimiento: **30, 15, 7, 3, 1 y 0 días**. Aviso hasta 30 días;
-  fallo a ≤7 días.
+- Vencimiento de certificados TLS de `ssl.ca.elalto.gob.bo:443` y de los
+  archivos PEM indicados en `MONITOR_CERT_FILES`.
+- Umbrales de vencimiento para certificados de vida normal: **30, 15, 7, 3, 1 y
+  0 días**. Aviso hasta 30 días; fallo a ≤7 días.
+- El certificado de `ssl.ca.elalto.gob.bo:9000` es de vida corta (24 h, renovación
+  automática de step-ca a 2/3 de vida). Se evalúa en horas: **WARN ≤8 h, FAIL
+  ≤2 h**. Los umbrales se pueden ajustar con `MONITOR_SHORT_LIVED_ENDPOINTS`,
+  `SHORT_LIVED_WARN_HOURS` y `SHORT_LIVED_FAIL_HOURS`.
 
 ## Deduplicación e historial
 
@@ -59,7 +63,9 @@ El script nunca guarda tokens ni contraseñas en el repositorio.
 
 Unidades preparadas en el repositorio (no instaladas por el agente):
 `linux/systemd/gamea-pki-monitor.service` y
-`linux/systemd/gamea-pki-monitor.timer` (diario 06:20 con dispersión).
+`linux/systemd/gamea-pki-monitor.timer` (cada 6 h: 00:20, 06:20, 12:20 y 18:20,
+con dispersión, para detectar a tiempo fallos de renovación del certificado de
+24 h de step-ca).
 
 Instalación (clase B, en ventana, tras validar `--dry-run` en el host):
 

@@ -15,8 +15,10 @@
 #   - CONFIRM_CLEANUP=YES (autorización expresa del responsable)
 #   - rutas explícitas (sin comodines), una por una, impresas por el inventario
 #   - que el respaldo general más reciente incluya Authelia (users.yml, db.sqlite3, secrets/)
-#   - que cada ruta sea un archivo regular dentro de /var/backups/gamea-pki con
-#     nombre permitido (no siguen enlaces simbólicos)
+#   - que cada ruta esté dentro de /var/backups/gamea-pki y sea:
+#       * archivo regular authelia-* o apply-*.log, o
+#       * directorio authelia-* (solo con --apply y confirmación)
+#     Nunca sigue enlaces simbólicos.
 #
 # Procedimiento documentado: docs/17-pruebas-authelia.md §7.
 set -euo pipefail
@@ -143,19 +145,31 @@ for p in "${ARGS[@]}"; do
   esac
   [[ -e "${p}" ]] || die "No existe: ${p}"
   [[ -L "${p}" ]] && die "Es un enlace simbólico y no se borra: ${p}"
-  [[ -f "${p}" ]] || die "No es un archivo regular: ${p}"
   [[ "$(readlink -f -- "$(dirname -- "${p}")")" == "$(readlink -f -- "${BACKUP_DIR}")" ]] \
     || die "Fuera de ${BACKUP_DIR}: ${p}"
   base="$(basename -- "${p}")"
-  case "${base}" in
-    authelia-*|apply-*.log) ;;
-    *) die "Nombre no permitido (solo authelia-* o apply-*.log): ${p}" ;;
-  esac
+  if [[ -d "${p}" ]]; then
+    case "${base}" in
+      authelia-*) ;;
+      *) die "Solo se permiten directorios authelia-*: ${p}" ;;
+    esac
+  elif [[ -f "${p}" ]]; then
+    case "${base}" in
+      authelia-*|apply-*.log) ;;
+      *) die "Nombre no permitido (solo authelia-* o apply-*.log): ${p}" ;;
+    esac
+  else
+    die "No es archivo regular ni directorio: ${p}"
+  fi
   [[ "${p}" != "${LATEST}"* ]] || die "Se rechaza tocar el respaldo general: ${p}"
 done
 
 ok "verificación previa completa; borrando ${#ARGS[@]} ruta(s) autorizada(s)"
 for p in "${ARGS[@]}"; do
-  rm -v -- "${p}"
+  if [[ -d "${p}" ]]; then
+    rm -rv -- "${p}"
+  else
+    rm -v -- "${p}"
+  fi
 done
 echo "Limpieza completada. No hay reversión: borrado definitivo."

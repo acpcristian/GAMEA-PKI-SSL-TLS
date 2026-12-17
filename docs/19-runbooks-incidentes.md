@@ -137,7 +137,9 @@ Procedimiento base en `docs/12-recuperacion.md`; verificación previa en
 1. Revisar `df -h`, tamaño de `/var/backups/gamea-pki` y logs de Docker.
 2. No borrar respaldos generales ni la raíz offline. La limpieza de restos
    `authelia-*` / `apply-*.log` es clase D y usa
-   `auth/scripts/limpiar-restos.sh` (dry-run por defecto).
+   `auth/scripts/limpiar-restos.sh` (dry-run por defecto; `--apply` acepta
+   archivos `authelia-*`/`apply-*.log` y directorios `authelia-*` con rutas
+   explícitas y `CONFIRM_CLEANUP=YES`).
 3. Si falla `gamea-pki-backup.service`: revisar `journalctl -u gamea-pki-backup.service`,
    passphrase en `/root/.config/gamea-pki/backup.pass` (sin imprimirla) y
    ejecutar `scripts/verificar-respaldo.sh` sobre el último archivo.

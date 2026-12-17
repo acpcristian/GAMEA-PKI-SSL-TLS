@@ -3,6 +3,8 @@
 # CA y el portal; escribe únicamente estado e historial locales).
 #
 # - Umbrales de vencimiento: 30, 15, 7, 3, 1 y 0 días (WARN hasta 30; FAIL <=7).
+# - Certificado de vida corta de step-ca (:9000, 24 h): se evalúa en horas
+#   (WARN <=8 h, FAIL <=2 h) porque su renovación automática es a 2/3 de vida.
 # - Deduplicación: una alerta por transición de estado (no repite cada ejecución).
 # - Historial JSONL/TSV en STATE_DIR/history.log.
 # - Sin credenciales SMTP/Telegram: por defecto imprime y registra; si se define
@@ -16,7 +18,9 @@
 #   DOMAIN=ssl.ca.elalto.gob.bo
 #   STATE_DIR=/var/lib/gamea-pki-monitor
 #   DISK_WARN_PERCENT=80  DISK_CRIT_PERCENT=90
-#   MONITOR_TLS_ENDPOINTS="ssl.ca.elalto.gob.bo:443 ssl.ca.elalto.gob.bo:9000"
+#   MONITOR_TLS_ENDPOINTS="ssl.ca.elalto.gob.bo:443"
+#   MONITOR_SHORT_LIVED_ENDPOINTS="ssl.ca.elalto.gob.bo:9000"
+#   SHORT_LIVED_WARN_HOURS=8  SHORT_LIVED_FAIL_HOURS=2
 #   MONITOR_CERT_FILES="/ruta/cert1.pem /ruta/cert2.crt"
 #   NOTIFY_CMD="comando que lee el mensaje por stdin"
 #
@@ -29,7 +33,10 @@ STATE_FILE="${STATE_DIR}/state.tsv"
 HISTORY_FILE="${STATE_DIR}/history.log"
 DISK_WARN_PERCENT="${DISK_WARN_PERCENT:-80}"
 DISK_CRIT_PERCENT="${DISK_CRIT_PERCENT:-90}"
-MONITOR_TLS_ENDPOINTS="${MONITOR_TLS_ENDPOINTS:-${DOMAIN}:443 ${DOMAIN}:9000}"
+MONITOR_TLS_ENDPOINTS="${MONITOR_TLS_ENDPOINTS-${DOMAIN}:443}"
+MONITOR_SHORT_LIVED_ENDPOINTS="${MONITOR_SHORT_LIVED_ENDPOINTS-${DOMAIN}:9000}"
+SHORT_LIVED_WARN_HOURS="${SHORT_LIVED_WARN_HOURS:-8}"
+SHORT_LIVED_FAIL_HOURS="${SHORT_LIVED_FAIL_HOURS:-2}"
 MONITOR_CERT_FILES="${MONITOR_CERT_FILES:-}"
 NOTIFY_CMD="${NOTIFY_CMD:-}"
 
@@ -219,7 +226,43 @@ check_expiry() {
   emit "cert:${label}" "${sev}" "${msg}"
 }
 
-# Endpoints TLS (host:puerto)
+check_short_expiry() {
+  local label="$1" end_date="$2" end_epoch now diff hours sev msg
+  if [[ -z "${end_date}" ]]; then
+    FAILS=$((FAILS + 1))
+    emit "cert:${label}" "bad" "no se pudo obtener la fecha de vencimiento de ${label}"
+    return
+  fi
+  if ! end_epoch="$(date -u -d "${end_date}" +%s 2>/dev/null)"; then
+    FAILS=$((FAILS + 1))
+    emit "cert:${label}" "bad" "fecha no parseable de ${label}: ${end_date}"
+    return
+  fi
+  now="$(date -u +%s)"
+  diff=$((end_epoch - now))
+  if (( diff <= 0 )); then
+    hours=0
+    msg="${label} ya venció (${end_date})"
+    sev="fail:${SHORT_LIVED_FAIL_HOURS}"
+    FAILS=$((FAILS + 1))
+  else
+    hours=$(( (diff + 3599) / 3600 ))
+    msg="${label} vence ${end_date} (${hours} h restantes; vida corta)"
+    if (( diff <= SHORT_LIVED_FAIL_HOURS * 3600 )); then
+      sev="fail:${SHORT_LIVED_FAIL_HOURS}"
+      FAILS=$((FAILS + 1))
+    elif (( diff <= SHORT_LIVED_WARN_HOURS * 3600 )); then
+      sev="warn:${SHORT_LIVED_WARN_HOURS}"
+      WARNS=$((WARNS + 1))
+    else
+      emit "cert:${label}" "ok" "${msg}"
+      return
+    fi
+  fi
+  emit "cert:${label}" "${sev}" "${msg}"
+}
+
+# Endpoints TLS de vida normal (host:puerto)
 for target in ${MONITOR_TLS_ENDPOINTS}; do
   host="${target%%:*}"
   port="${target##*:}"
@@ -227,6 +270,16 @@ for target in ${MONITOR_TLS_ENDPOINTS}; do
   end_date="$(timeout 10 openssl s_client -servername "${host}" -connect "${host}:${port}" </dev/null 2>/dev/null \
     | openssl x509 -noout -enddate 2>/dev/null | sed -n 's/^notAfter=//p' | head -n1)"
   check_expiry "${host}:${port}" "${end_date}"
+done
+
+# Endpoints TLS de vida corta (step-ca :9000 renueva a 2/3 de vida)
+for target in ${MONITOR_SHORT_LIVED_ENDPOINTS}; do
+  host="${target%%:*}"
+  port="${target##*:}"
+  [[ "${host}" == "${port}" ]] && port=443
+  end_date="$(timeout 10 openssl s_client -servername "${host}" -connect "${host}:${port}" </dev/null 2>/dev/null \
+    | openssl x509 -noout -enddate 2>/dev/null | sed -n 's/^notAfter=//p' | head -n1)"
+  check_short_expiry "${host}:${port}" "${end_date}"
 done
 
 # Archivos PEM locales

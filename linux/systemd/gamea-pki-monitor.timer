@@ -2,7 +2,8 @@
 Description=Monitor diario GAMEA PKI (salud, vencimientos y disco)
 
 [Timer]
-OnCalendar=*-*-* 06:20:00
+# Cada 6 h para detectar a tiempo fallos de renovación del certificado de 24 h de step-ca.
+OnCalendar=*-*-* 00,06,12,18:20:00
 Persistent=true
 RandomizedDelaySec=15m
 Unit=gamea-pki-monitor.service
