@@ -454,10 +454,23 @@ Solo si el paso 2 muestra los tres elementos, el responsable autoriza el
 borrado concreto (lista exacta, no comodines) y se ejecuta:
 
 ```bash
-# 3) Borrado autorizado, uno por uno
-sudo rm -v /var/backups/gamea-pki/authelia-<fecha>.tar.gz
-sudo rm -v /var/backups/gamea-pki/apply-<fecha>.log
+# 3) Borrado autorizado con el helper (rutas explícitas, sin comodines)
+cd /root/gamea-pki
+sudo CONFIRM_CLEANUP=YES bash auth/scripts/limpiar-restos.sh --apply \
+  /var/backups/gamea-pki/authelia-20261213T020624Z \
+  /var/backups/gamea-pki/authelia-20261213T021447Z \
+  /var/backups/gamea-pki/authelia-20261213T024732Z \
+  /var/backups/gamea-pki/authelia-20261213T030324Z \
+  /var/backups/gamea-pki/apply-authelia-20261213T024730Z.log \
+  /var/backups/gamea-pki/apply-authelia-20261213T030321Z.log
 ```
+
+**Ejecutado el 2026-12-17 (antes de 02:46Z):** el helper reverificó el respaldo
+`gamea-stepca-20261216-033654.tar.gz.gpg` (checksum y contenido `authelia/`) y
+borró los 4 directorios y 2 logs autorizados; los respaldos generales no se
+tocaron. El helper admite archivos `authelia-*`/`apply-*.log` y directorios
+`authelia-*` con las mismas salvaguardas (sin symlinks, rutas explícitas,
+`CONFIRM_CLEANUP=YES`).
 
 Reversión: no aplica (borrado definitivo); por eso el paso 1 y 2 son
 obligatorios y el respaldo general no se toca en ningún caso.
@@ -474,11 +487,11 @@ obligatorios y el respaldo general no se toca en ningún caso.
 | 6 | App administrativa v1 de solo lectura corregida (`auth/app-admin/`) | hecha 2026-12-15 (clase B) | RBAC, auditoría, sin secretos; auditoría de hallazgos en `docs/16` §14.4 |
 | 7 | Desplegar app administrativa | hecho 2026-12-16T02:29Z (clase C) | `healthy`, `readyz` 200 contra la CA, `/admin/` sin sesión `302` (`docs/16` §14.5) |
 | 8 | Captura `Remote-*` con sesión 2FA | **Hecho 2026-12-17T02:39:53Z.** Tras el redeploy del panel (02:29Z), `PANEL_VIEW` y `ME_READ` registraron `user`, `name`, `email` y `groups`; `validar-app-admin.sh` `OK=27 WARN=0 FAIL=0` (`name=ok email=ok groups=ok`) | §2.3.2; `docs/16` §14.8 |
-| 9 | Limpieza de restos `authelia-*` y `apply-*.log` | **Dry-run y verificación de respaldo hechos 2026-12-17T02:30Z; pendiente `--apply` (clase D).** Inventario: 4 directorios `authelia-20261213T*` y 2 logs `apply-authelia-20261213T*.log`; respaldo `gamea-stepca-20261216-033654.tar.gz.gpg` verificado. Helper `auth/scripts/limpiar-restos.sh` admite archivos y directorios `authelia-*` con `CONFIRM_CLEANUP=YES` y rutas explícitas | §7; `docs/20-pendientes.md` |
+| 9 | Limpieza de restos `authelia-*` y `apply-*.log` | **Hecho 2026-12-17 (antes de 02:46Z).** Respaldo `gamea-stepca-20261216-033654.tar.gz.gpg` reverificado y borrado con `limpiar-restos.sh --apply` de los 4 directorios `authelia-20261213T*` y 2 logs `apply-authelia-20261213T*.log`; respaldos generales intactos | §7; `docs/20-pendientes.md` |
 
-La limpieza pendiente es clase D (borrado irreversible) y no modifica la CA ni
-los certificados ya emitidos. La app administrativa requiere ventana y
-aprobación expresa por su impacto en la autenticación y la exposición de rutas.
+La limpieza fue clase D (borrado irreversible) y no modificó la CA ni los
+certificados ya emitidos. La app administrativa requiere ventana y aprobación
+expresa por su impacto en la autenticación y la exposición de rutas.
 
 ### 8.1 A12: cambio de `users.yml` con recreación controlada
 

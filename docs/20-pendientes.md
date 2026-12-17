@@ -1,8 +1,9 @@
 # 20. Estado consolidado de pendientes
 
 > Actualizado 2026-12-17 tras el cierre completo de A17 (`Remote-Name`/`Remote-Email`
-> evidenciados), el redeploy del panel y el dry-run del monitor en host
-> (`docs/16` §14.8, `docs/17` §4). Clasificación según `AGENTS.md` §3.
+> evidenciados), el redeploy del panel, la limpieza clase D de restos y la
+> instalación del monitor en host (`docs/16` §14.8, `docs/17` §4/§7,
+> `docs/21`). Clasificación según `AGENTS.md` §3.
 > Solo se marca «hecho» lo que tiene evidencia verificable; lo demás indica
 > exactamente qué falta, quién puede ejecutarlo y con qué autorización.
 
@@ -11,7 +12,7 @@
 | # | Pendiente | Clase | Estado | Quién / cómo |
 |---|---|---|---|---|
 | 1 | Evidencia de `Remote-Name` y `Remote-Email` (A17 completo) | C (redeploy) + A (verificación) | **Hecho 2026-12-17T02:39:53Z.** Panel redeplegado el 2026-12-17T02:29Z; tras acceso del operador con 2FA, `PANEL_VIEW` (02:39:37Z) y `ME_READ` (02:39:53Z) en `/data/audit.log` registraron `user`, `name`, `email`, `groups` e IP. `validar-app-admin.sh`: `OK=27 WARN=0 FAIL=0`, `Remote-* en auditoría: ME_READ user=cponce name=ok email=ok groups=ok` | Cerrado; evidencia en `docs/16` §14.8 y `docs/17` §4 |
-| 2 | Limpieza de restos `authelia-*` y `apply-*.log` | D | **Dry-run ejecutado en host 2026-12-17T02:30Z.** Respaldo más reciente `gamea-stepca-20261216-033654.tar.gz.gpg` verificado (checksum OK; contiene `authelia/users.yml`, `db.sqlite3` y `secrets/`). Inventario: 4 directorios `authelia-20261213T*` y 2 logs `apply-authelia-20261213T*.log`; no se borró nada. Helper ajustado (rama `main`) para aceptar también directorios `authelia-*` con las mismas salvaguardas | Tras `git pull --ff-only`: `sudo CONFIRM_CLEANUP=YES bash auth/scripts/limpiar-restos.sh --apply` con las 6 rutas explícitas mostradas en el inventario (sin comodines). La limpieza es irreversible |
+| 2 | Limpieza de restos `authelia-*` y `apply-*.log` | D | **Hecho 2026-12-17 (antes de 02:46Z).** Respaldo `gamea-stepca-20261216-033654.tar.gz.gpg` reverificado (checksum OK; contiene `authelia/users.yml`, `db.sqlite3` y `secrets/`) y borrado con `limpiar-restos.sh --apply` de los 4 directorios `authelia-20261213T*` y los 2 logs `apply-authelia-20261213T*.log` autorizados. Los respaldos generales permanecen intactos | Cerrado; no hay reversión (el respaldo general se conserva). Evidencia en `docs/17` §7 |
 | 3 | Cuentas nominales con MFA y recuperación offline | C | **Parcial.** `cponce` (`pki-admins`) con TOTP y login 2FA verificado. Authelia 4.39 no emite códigos de recuperación: la recuperación es `authelia storage user totp delete <usuario>` desde el servidor (break-glass registrado) | Definir lista nominal de administradores; crear/actualizar entradas en `users.yml`; enrolar TOTP presencialmente con `auth/scripts/enrolar-totp.sh <usuario>` (el URI solo sale por `/dev/tty`) |
 | 4 | Probar baja/revocación de usuario | B/C | **Pendiente.** Ya probados logout, expiraciones (A10/A11), fuerza bruta (A7–A9) y break-glass (A15) | En ventana con un usuario de prueba nominal: retirar de `users.yml`, recrear Authelia (`docs/17` §8.1), revocar sesiones/TOTP con el CLI y documentar en la matriz `docs/17` |
 | 5 | Decidir identidad LDAP/AD vs. local | Decisión | **Pendiente de información institucional** (`docs/14` §14.11): dominio, base DN, filtro, cuenta de servicio, TLS | Responsable institucional; sin decisión no se implementa LDAP/AD |
@@ -25,6 +26,7 @@ están en el repositorio:
 
 | Pendiente | Clase | Referencia / comando |
 |---|---|---|
+| Confirmar primera ejecución del monitor y revisar historial | A | `gamea-pki-monitor.timer` instalado y habilitado; próxima ejecución observada 2026-12-17T06:33:41Z. Tras ella: `systemctl status gamea-pki-monitor.timer`, `systemctl --failed` y `sudo tail -n 20 /var/lib/gamea-pki-monitor/history.log` |
 | Simulacro periódico de restauración y copia externa semanal | B/C | `docs/11-respaldos.md`; `scripts/verificar-respaldo.sh --restore-test`; copiar `.tar.gz.gpg` y `.sha256` a almacenamiento institucional y verificar hash |
 | Aplicar/validar etapas pendientes de firewall y logging de `9000` | C | `docs/10-seguridad.md`; `scripts/preflight-ventana-p0.sh`, `scripts/ventana-p0.sh --apply`, `scripts/auditoria-9000.sh` |
 | Quitar `EnableIPv6` de la red Docker `coolify` y recrearla | C | `docs/10-seguridad.md` (ventana aparte; reinicia Traefik/Coolify). El filtro `gamea-pki-firewall6.service` es el control durable actual |
@@ -40,7 +42,7 @@ están en el repositorio:
 
 | Ola | Pendiente | Estado |
 |---|---|---|
-| 1 | Monitor de vencimientos con deduplicación e historial; alertas de salud de CA/portal/disco | **Probado `--dry-run` en host 2026-12-17.** Detectó y se corrigió un falso positivo con el certificado de 24 h de step-ca (`:9000`): ahora se evalúa en horas (WARN ≤8 h, FAIL ≤2 h) con timer cada 6 h. **Pendiente:** volver a validar `--dry-run` tras el ajuste e instalar timer en ventana; configurar `NOTIFY_CMD` cuando existan credenciales SMTP/Telegram verificadas |
+| 1 | Monitor de vencimientos con deduplicación e historial; alertas de salud de CA/portal/disco | **Hecho 2026-12-17:** corregido el certificado de 24 h de step-ca (`:9000`, WARN ≤8 h / FAIL ≤2 h); `--dry-run` en host a las 02:46:02Z dio `FAIL=0 WARN=1` (solo `:443`, 26 días, umbral 30); timer instalado y habilitado cada 6 h, próxima ejecución observada 06:33:41Z. **Pendiente:** confirmar primera ejecución programada/historial y configurar `NOTIFY_CMD` cuando existan credenciales SMTP/Telegram verificadas |
 | 1 | Rotación de logs del portal | **Preparado en repo (clase B/C).** `docker-compose.yml` agrega `logging` json-file 10m x5 al portal igual que CA/DB; se aplica en el próximo redeploy de la app (requiere ventana) |
 | 2 | HTTPS del panel y separación portal/panel | **Hecho** (portal HTTPS con certificado interno; panel `/admin` detrás de Authelia; `docs/15`, `docs/16`) |
 | 2 | Habilitar 2FA en Coolify y revisar accesos | **Pendiente** (no verificable por MCP sin permisos) |

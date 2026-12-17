@@ -3,8 +3,8 @@
 > Script **clase A/B**: solo lee endpoints HTTP(S), ejecuta `openssl`/`df` y
 > escribe estado e historial en un directorio local del host. **No** modifica
 > la CA, el portal, Authelia ni los certificados. Su programación en el host
-> (timer systemd) es una ventana de bajo riesgo, pendiente de autorización e
-> instalación.
+> (timer systemd) es una ventana de bajo riesgo; **instalada y habilitada el
+> 2026-12-17T02:46Z** (evidencia en «Programación»).
 
 Implementación: `scripts/monitor-salud.sh`.
 
@@ -59,15 +59,31 @@ NOTIFY_CMD='mail -s "GAMEA PKI" destinatario@elalto.gob.bo'
 
 El script nunca guarda tokens ni contraseñas en el repositorio.
 
-## Programación (pendiente de instalación en ventana)
+## Programación (instalada en host el 2026-12-17T02:46Z)
 
-Unidades preparadas en el repositorio (no instaladas por el agente):
-`linux/systemd/gamea-pki-monitor.service` y
+Unidades del repositorio: `linux/systemd/gamea-pki-monitor.service` y
 `linux/systemd/gamea-pki-monitor.timer` (cada 6 h: 00:20, 06:20, 12:20 y 18:20,
-con dispersión, para detectar a tiempo fallos de renovación del certificado de
-24 h de step-ca).
+con `RandomizedDelaySec=15m`, para detectar a tiempo fallos de renovación del
+certificado de 24 h de step-ca).
 
-Instalación (clase B, en ventana, tras validar `--dry-run` en el host):
+**Evidencia de validación e instalación (operador en `srv-sslpanel`):**
+
+- `git pull --ff-only`: `1605bd6..91128d5`.
+- `sudo bash scripts/monitor-salud.sh --dry-run` (2026-12-17T02:46:02Z):
+  `FAIL=0 WARN=1`; único aviso:
+  `cert:ssl.ca.elalto.gob.bo:443 warn:30 ... (26 días restantes; umbral 30)`.
+  El certificado corto `:9000` no alertó porque tenía >8 h restantes.
+- `systemctl enable --now gamea-pki-monitor.timer`: creó el symlink
+  `timers.target.wants/gamea-pki-monitor.timer`.
+- `systemctl list-timers gamea-pki-monitor.timer`: `1 timers listed`; próxima
+  ejecución observada `Thu 2026-12-17 06:33:41 UTC` (por la dispersión de
+  15 min sobre las 06:20).
+
+**Pendiente:** confirmar que la primera ejecución programada escriba
+`state.tsv` e `history.log`, y configurar `NOTIFY_CMD` cuando existan
+credenciales SMTP/Telegram verificadas. No se modificó la CA ni el portal.
+
+Instalación aplicada (referencia):
 
 ```bash
 cd /root/gamea-pki
