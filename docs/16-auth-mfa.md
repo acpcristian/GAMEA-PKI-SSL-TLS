@@ -381,7 +381,7 @@ Notas:
 6. [x] Middleware Authelia para `/admin` instalado y recargado (2026-12-15); interceptación `302` a login verificada.
 7. [x] App administrativa v1 de solo lectura corregida (2026-12-15; `auth/app-admin/` con RBAC, auditoría y proxy a endpoints públicos de la CA; sin secretos). Ver §14.4.
 8. [x] Desplegar app administrativa en ventana autorizada (clase C): `auth/scripts/desplegar-app-admin.sh` (2026-12-16T02:29Z: contenedor `healthy`, `readyz` 200 contra la CA, `/admin/` sin sesión 302). Evidencia en §14.5; validación en host y retirada del backend temporal A17 en §14.6.
-9. [x] Captura de `Remote-*` con sesión 2FA: **A17 forward-auth cerrado para usuario/grupos el 2026-12-16T03:33:55Z**. El acceso real al dashboard dejó en `/data/audit.log` `user=cponce` y `groups=["pki-admins"]` (IP de estación `172.16.230.5`), inyectados por `authelia@file`; `Remote-Name`/`Remote-Email` no se registraron en esa entrada. WebAuthn no se usa: el segundo factor es TOTP. `app.py` incluye `name` y `email` en cada entrada de auditoría y el panel fue redeplegado el 2026-12-17T02:29Z (§14.8); queda pendiente el siguiente acceso autenticado a `/admin/` o `/admin/api/me` y repetir `validar-app-admin.sh` para confirmar `name=ok email=ok`.
+9. [x] Captura de `Remote-*` con sesión 2FA: **A17 forward-auth cerrado para las cuatro cabeceras el 2026-12-17T02:39:53Z**. El acceso real del 2026-12-16T03:33:55Z verificó `Remote-User=cponce` y `Remote-Groups=["pki-admins"]`; tras el redeploy del panel del 2026-12-17T02:29Z (§14.8), las entradas `PANEL_VIEW` (02:39:37Z) y `ME_READ` (02:39:53Z) registraron `user`, `name`, `email`, `groups` e IP de estación. `validar-app-admin.sh`: `OK=27 WARN=0 FAIL=0`, `Remote-* en auditoría: ME_READ user=cponce name=ok email=ok groups=ok`. WebAuthn no se usa: el segundo factor es TOTP.
 
 ### 14.3 Verificación de la matriz — 2026-12-13
 
@@ -556,8 +556,13 @@ reemisión; no forma parte de esta corrección.
 | `validar-app-admin.sh` (pre-acceso) | `OK=26 WARN=1 FAIL=0`; único WARN: `name`/`email` vacíos en la última entrada antigua (`PANEL_VIEW` de 2026-12-16) |
 | Regresión | portal `/`, `/roots.pem`, `/health`, `/pki-test`, `/auth/` 200; CA `:9000/health` ok, versión 0.30.2 |
 
-**Pendiente:** el operador debe abrir `/admin/` y `/admin/api/me` con una nueva
-sesión 2FA y repetir `validar-app-admin.sh`; el resultado esperado es
-`Remote-* en auditoría: ... name=ok email=ok`. Hasta entonces A17 sigue
-verificado para `Remote-User`/`Remote-Groups` pero no para `Remote-Name`/`Remote-Email`.
-No se modificó la CA ni Authelia.
+**Acceso autenticado posterior (2026-12-17T02:39Z):** el operador abrió el panel
+con 2FA. `/data/audit.log` registró:
+
+- `2026-12-17T02:39:37+00:00` `PANEL_VIEW` `user=cponce`, `name` y `email` presentes, `groups=["pki-admins"]`, `ip=172.16.230.5`.
+- `2026-12-17T02:39:53+00:00` `ME_READ` con los mismos cuatro campos de identidad.
+
+`validar-app-admin.sh` finalizó con `OK=27 WARN=0 FAIL=0` y
+`Remote-* en auditoría: ME_READ user=cponce name=ok email=ok groups=ok`.
+**A17 queda cerrado para `Remote-User`, `Remote-Groups`, `Remote-Name` y
+`Remote-Email`.** No se modificó la CA ni Authelia.

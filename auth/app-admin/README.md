@@ -144,8 +144,9 @@ app verifique TLS. Antes de desplegar se registra el estado previo en
    `/admin/api/me`; las cuatro cabeceras `Remote-User`, `Remote-Groups`,
    `Remote-Name` y `Remote-Email` quedan en la respuesta y en la entrada
    `PANEL_VIEW`/`ME_READ` de `/data/audit.log` (cierra A17,
-   `docs/17-pruebas-authelia.md` §2.3.2). El registro de `name`/`email` en
-   auditoría requiere redeplegar la app (clase C).
+   `docs/17-pruebas-authelia.md` §2.3.2). Verificado en host el
+   2026-12-17T02:39Z tras el redeploy del panel (`validar-app-admin.sh`
+   `OK=27 WARN=0 FAIL=0`).
 3. **RBAC**: `/admin/api/me` devuelve los permisos esperados; un grupo no
    reconocido recibe `403` (registrado como `ACCESS_DENIED`).
 4. **CA**: botones de health/version/roots y, solo `pki-admins`, provisioners.

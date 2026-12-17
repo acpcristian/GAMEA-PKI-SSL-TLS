@@ -1,7 +1,8 @@
 # 20. Estado consolidado de pendientes
 
-> Actualizado 2026-12-16 tras el cierre de 2FA/A17 y la corrección de CRL
-> (`docs/16` §14.7, `docs/17` §4). Clasificación según `AGENTS.md` §3.
+> Actualizado 2026-12-17 tras el cierre completo de A17 (`Remote-Name`/`Remote-Email`
+> evidenciados), el redeploy del panel y el dry-run del monitor en host
+> (`docs/16` §14.8, `docs/17` §4). Clasificación según `AGENTS.md` §3.
 > Solo se marca «hecho» lo que tiene evidencia verificable; lo demás indica
 > exactamente qué falta, quién puede ejecutarlo y con qué autorización.
 
@@ -9,7 +10,7 @@
 
 | # | Pendiente | Clase | Estado | Quién / cómo |
 |---|---|---|---|---|
-| 1 | Evidencia de `Remote-Name` y `Remote-Email` (A17 completo) | C (redeploy) + A (verificación) | **Parcial.** `Remote-User=cponce` y `Remote-Groups=["pki-admins"]` verificados el 2026-12-16T03:33:55Z. Repo actualizado y panel redeplegado el 2026-12-17T02:29Z (`git pull --ff-only` a `1605bd6`, contenedor `healthy`, `readyz` 200, `/admin/` sin sesión `302`; pre-deploy `validar-app-admin.sh` `OK=26 WARN=1 FAIL=0`). `app.py` ya registra `name`/`email`, pero aún no hay acceso autenticado posterior al redeploy | Solo falta que el operador abra `https://ssl.ca.elalto.gob.bo/admin/` y `/admin/api/me` con sesión 2FA (sin pegar cookies ni TOTP) y ejecute `sudo bash auth/scripts/validar-app-admin.sh`: debe reportar `Remote-* en auditoría: ... name=ok email=ok` |
+| 1 | Evidencia de `Remote-Name` y `Remote-Email` (A17 completo) | C (redeploy) + A (verificación) | **Hecho 2026-12-17T02:39:53Z.** Panel redeplegado el 2026-12-17T02:29Z; tras acceso del operador con 2FA, `PANEL_VIEW` (02:39:37Z) y `ME_READ` (02:39:53Z) en `/data/audit.log` registraron `user`, `name`, `email`, `groups` e IP. `validar-app-admin.sh`: `OK=27 WARN=0 FAIL=0`, `Remote-* en auditoría: ME_READ user=cponce name=ok email=ok groups=ok` | Cerrado; evidencia en `docs/16` §14.8 y `docs/17` §4 |
 | 2 | Limpieza de restos `authelia-*` y `apply-*.log` | D | **Dry-run ejecutado en host 2026-12-17T02:30Z.** Respaldo más reciente `gamea-stepca-20261216-033654.tar.gz.gpg` verificado (checksum OK; contiene `authelia/users.yml`, `db.sqlite3` y `secrets/`). Inventario: 4 directorios `authelia-20261213T*` y 2 logs `apply-authelia-20261213T*.log`; no se borró nada. Helper ajustado (rama `main`) para aceptar también directorios `authelia-*` con las mismas salvaguardas | Tras `git pull --ff-only`: `sudo CONFIRM_CLEANUP=YES bash auth/scripts/limpiar-restos.sh --apply` con las 6 rutas explícitas mostradas en el inventario (sin comodines). La limpieza es irreversible |
 | 3 | Cuentas nominales con MFA y recuperación offline | C | **Parcial.** `cponce` (`pki-admins`) con TOTP y login 2FA verificado. Authelia 4.39 no emite códigos de recuperación: la recuperación es `authelia storage user totp delete <usuario>` desde el servidor (break-glass registrado) | Definir lista nominal de administradores; crear/actualizar entradas en `users.yml`; enrolar TOTP presencialmente con `auth/scripts/enrolar-totp.sh <usuario>` (el URI solo sale por `/dev/tty`) |
 | 4 | Probar baja/revocación de usuario | B/C | **Pendiente.** Ya probados logout, expiraciones (A10/A11), fuerza bruta (A7–A9) y break-glass (A15) | En ventana con un usuario de prueba nominal: retirar de `users.yml`, recrear Authelia (`docs/17` §8.1), revocar sesiones/TOTP con el CLI y documentar en la matriz `docs/17` |

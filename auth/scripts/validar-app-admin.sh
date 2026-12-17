@@ -260,5 +260,12 @@ if [[ "${FAIL}" -gt 0 ]]; then
   exit 1
 fi
 echo "Validación de solo lectura completada."
-echo "Pendiente en navegador (sesión 2FA): abrir /admin/ y /admin/api/me,"
-echo "anotar Remote-User/Remote-Groups/Remote-Name/Remote-Email. Sin cookies ni TOTP."
+case "${remote_check:-}" in
+  *"name=ok"*"email=ok"*"groups=ok"*)
+    echo "A17 completo: Remote-User/Groups/Name/Email evidenciados en auditoría."
+    ;;
+  *)
+    echo "Pendiente en navegador (sesión 2FA): abrir /admin/ y /admin/api/me,"
+    echo "anotar Remote-User/Remote-Groups/Remote-Name/Remote-Email. Sin cookies ni TOTP."
+    ;;
+esac
