@@ -1,0 +1,78 @@
+# 21. Monitor de salud, vencimientos y disco
+
+> Script **clase A/B**: solo lee endpoints HTTP(S), ejecuta `openssl`/`df` y
+> escribe estado e historial en un directorio local del host. **No** modifica
+> la CA, el portal, Authelia ni los certificados. Su programación en el host
+> (timer systemd) es una ventana de bajo riesgo, pendiente de autorización e
+> instalación.
+
+Implementación: `scripts/monitor-salud.sh`.
+
+## Qué comprueba
+
+- `step-ca` `:9000/health` con `status=ok`.
+- Portal `/roots.pem`, `/health`, `/` (esperado `200`) y `/auth/` (`200/302`;
+  `404` se informa como no desplegado).
+- Uso de disco `/` con umbrales de aviso/crítico (80 % / 90 % por defecto).
+- Vencimiento de certificados TLS de `ssl.ca.elalto.gob.bo:443` y `:9000` y de
+  los archivos PEM indicados en `MONITOR_CERT_FILES`.
+- Umbrales de vencimiento: **30, 15, 7, 3, 1 y 0 días**. Aviso hasta 30 días;
+  fallo a ≤7 días.
+
+## Deduplicación e historial
+
+- Estado en `STATE_DIR/state.tsv` (por defecto
+  `/var/lib/gamea-pki-monitor/state.tsv`).
+- Historial en `STATE_DIR/history.log`.
+- Una alerta se emite solo cuando el estado cambia (p. ej. de `ok` a
+  `warn:15`, o de `bad` a `ok` como resuelto); no repite el mismo aviso en cada
+  ejecución.
+- `--dry-run` no escribe estado ni historial.
+
+## Ejecución
+
+```bash
+cd /root/gamea-pki
+sudo bash scripts/monitor-salud.sh --dry-run
+sudo bash scripts/monitor-salud.sh
+```
+
+Salida y código de retorno: `0` si no hay fallos, `1` si hay al menos un
+`FAIL` (la unidad systemd queda `failed` y visible en `systemctl --failed` y
+journald). Los avisos `WARN` no cambian el código de salida.
+
+## Canales de notificación
+
+Por defecto imprime y registra en el historial (sin credenciales). Cuando
+existan credenciales SMTP o Telegram verificadas, definir `NOTIFY_CMD` en un
+archivo `600` (por ejemplo `/etc/gamea-pki/monitor.env`) que lea el mensaje por
+stdin:
+
+```bash
+# Ejemplo ilustrativo: el comando real depende del canal aprobado.
+NOTIFY_CMD='mail -s "GAMEA PKI" destinatario@elalto.gob.bo'
+```
+
+El script nunca guarda tokens ni contraseñas en el repositorio.
+
+## Programación (pendiente de instalación en ventana)
+
+Unidades preparadas en el repositorio (no instaladas por el agente):
+`linux/systemd/gamea-pki-monitor.service` y
+`linux/systemd/gamea-pki-monitor.timer` (diario 06:20 con dispersión).
+
+Instalación (clase B, en ventana, tras validar `--dry-run` en el host):
+
+```bash
+cd /root/gamea-pki
+sudo bash scripts/monitor-salud.sh --dry-run
+sudo install -m 644 linux/systemd/gamea-pki-monitor.service /etc/systemd/system/
+sudo install -m 644 linux/systemd/gamea-pki-monitor.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now gamea-pki-monitor.timer
+systemctl list-timers gamea-pki-monitor.timer
+```
+
+Rollback: `sudo systemctl disable --now gamea-pki-monitor.timer`, retirar las
+dos unidades y `sudo systemctl daemon-reload`. No toca la CA ni el portal.
+Estado de pendientes: `docs/20-pendientes.md`.

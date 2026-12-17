@@ -1,6 +1,6 @@
 # Authelia para rutas administrativas (scaffold)
 
-> **Estado: `/auth` desplegado (2026-12-13); `/admin` no publicado.** Este directorio despliega el portal de login con MFA para una futura ruta `/admin`; no publica funciones administrativas, no modifica la CA. Empezar a Authelia con el override de Traefik fue un cambio **clase C** con ventana, respaldo y autorización expresa (ver §5.4).
+> **Estado: `/auth` desplegado (2026-12-13) y `/admin` publicado con Authelia (2026-12-16).** El panel administrativo v1 de solo lectura (`auth/app-admin/`) está detrás de `authelia@file`; no emite, renueva ni revoca certificados y no modifica la CA. Empezar a Authelia con el override de Traefik fue un cambio **clase C** con ventana, respaldo y autorización expresa (ver §5.4); el despliegue del panel se registra en `docs/16` §14.5–14.7.
 
 Diseño y criterios: [`docs/16-auth-mfa.md`](../docs/16-auth-mfa.md). Matriz de pruebas: [`docs/17-pruebas-authelia.md`](../docs/17-pruebas-authelia.md).
 
@@ -10,7 +10,7 @@ Diseño y criterios: [`docs/16-auth-mfa.md`](../docs/16-auth-mfa.md). Matriz de 
 - ForwardAuth **solo** para `/admin`. El portal público (`/`, `/roots.pem`, `/health`) y el API `:9000` no pasan por Authelia.
 - Identidad local en archivo + TOTP/WebAuthn. LDAP/AD queda para una segunda etapa, cuando exista decisión y cuenta de servicio.
 - Sin SMTP: notificaciones a archivo y reset presencial. No se promete auto-reset por correo.
-- El scaffold **no incluye la app administrativa** ni RBAC de aplicación; solo el gate de autenticación.
+- La app administrativa v1 (solo lectura, RBAC y auditoría) vive en `auth/app-admin/` y se despliega aparte con `scripts/desplegar-app-admin.sh`; este scaffold cubre el gate de autenticación y el portal `/auth`.
 
 ## 2. Archivos
 
@@ -253,7 +253,7 @@ Ejecutada con `--apply`, `exit=0`, commit `6e76ef1`:
 - Usuario habilitado: `cponce` (`pki-admins`); **sin segundo factor enrolado todavía**.
 - `chown: /config/configuration.yml: Read-only file system` en el log es ruido esperado del entrypoint por el montaje `:ro`; no impide el arranque.
 
-Pendiente tras la ventana: enrolar TOTP/WebAuthn, probar login/logout/expiración y fuerza bruta, y solo entonces publicar `/admin`. La matriz con comandos y evidencia está en `docs/17-pruebas-authelia.md`; el enrolamiento se hace con `scripts/enrolar-totp.sh <usuario>`.
+Estado posterior (2026-12-16): TOTP de `cponce` enrolado y login 2FA verificado; logout, expiraciones, fuerza bruta y break-glass en verde; panel v1 desplegado y validado en host (`docs/16` §14.5–14.7, `docs/17` §4). La matriz con comandos y evidencia está en `docs/17-pruebas-authelia.md`; el enrolamiento de nuevas cuentas se hace con `scripts/enrolar-totp.sh <usuario>`.
 
 ## 6. Rollback
 
@@ -281,7 +281,7 @@ sudo rm -f /data/coolify/proxy/dynamic/authelia.yml
 - **Break-glass:** SSH/consola al servidor; retirar temporalmente el middleware del router admin o detener Authelia. El portal y `9000` no dependen de Authelia. Registrar el uso.
 - **Respaldo:** volumen `authelia_data`, `users.yml`, configuración y los tres secretos; probar restauración. Sin los secretos, la base no sirve. La SQLite se copia junto con `-wal` y `-shm`; si faltan, se pierde el último estado (p. ej. un TOTP recién enrolado).
 - **Restauración:** `scripts/prueba-restauracion.sh` levanta una copia aislada (sin red ni puertos) desde el respaldo cifrado y valida descifrado, TOTP y política; incluye control negativo con clave distinta.
-- **Limpieza de restos:** las copias puntuales `authelia-*` y los `apply-*.log` anteriores al respaldo general son **clase D**; el procedimiento con verificación previa está en `docs/17-pruebas-authelia.md` §7. No borrar sin autorización expresa.
+- **Limpieza de restos:** las copias puntuales `authelia-*` y los `apply-*.log` anteriores al respaldo general son **clase D**; el procedimiento con verificación previa está en `docs/17-pruebas-authelia.md` §7 y el helper seguro es `scripts/limpiar-restos.sh` (inventario y verificación de respaldo por defecto; `--apply` exige `CONFIRM_CLEANUP=YES` y rutas explícitas). No borrar sin autorización expresa.
 - **Actualizaciones:** imagen fijada; cambiar tag/digest en ventana, validar y tener rollback.
 - **RBAC:** Authelia autentica y aplica MFA; la autorización fina (lectura/emisión/revocación) y la auditoría de acciones son responsabilidad de la app administrativa.
 
@@ -294,8 +294,8 @@ sudo rm -f /data/coolify/proxy/dynamic/authelia.yml
 - [ ] Decidir LDAP/AD o mantener identidad local.
 - [ ] Confirmar SMTP o aceptar reset manual.
 - [x] App administrativa v1 de solo lectura con RBAC, auditoría y TLS verificado hacia la CA (`auth/app-admin/`, corregida 2026-12-15; sin token ni clave en el contenedor; `docs/16` §14.4).
-- [ ] Desplegar la app administrativa en ventana y validar forward-auth real en `/admin` (302/401 sin sesión, nunca 200 directo). `auth/scripts/desplegar-app-admin.sh` (clase C) retira el despliegue si `/admin/` no responde 302/401. Script previo de prueba: `scripts/prueba-forwardauth.sh`.
-- [ ] Enrolar cuentas nominales con TOTP/WebAuthn y entregar códigos offline.
-- [ ] Probar baja de usuario, expiración de sesión, fuerza bruta y break-glass.
+- [x] Desplegar la app administrativa en ventana y validar forward-auth real en `/admin` (2026-12-16T02:29Z; `302` sin sesión, `readyz` 200, validación en host `OK=26 WARN=0 FAIL=0`; `docs/16` §14.5–14.7).
+- [ ] Enrolar cuentas nominales con TOTP/WebAuthn y entregar recuperación offline. **Parcial:** `cponce` con TOTP y login 2FA verificado el 2026-12-16T03:33:55Z; faltan más cuentas nominales. Authelia 4.39 no emite códigos de recuperación: la recuperación es `storage user totp delete` desde el servidor (documentado en `docs/16` §14.2).
+- [ ] Probar baja de usuario, expiración de sesión, fuerza bruta y break-glass. **Parcial:** expiración (A10/A11), fuerza bruta (A7–A9) y break-glass (A15) en verde; falta probar la baja/revocación de un usuario.
 - [x] Procedimiento de respaldo/restauración de Authelia documentado (`docs/17-pruebas-authelia.md` §3) y probado con `scripts/prueba-restauracion.sh --from-live` (B2/B3, 2026-12-14).
-- [ ] Aprobación expresa para publicar la primera función administrativa.
+- [ ] Aprobación expresa para publicar la primera función administrativa. **Parcial:** el panel v1 de solo lectura se desplegó en ventana autorizada (`docs/16` §14.5–14.7); emitir/renovar/revocar sigue fuera de alcance y requiere decisión y provisioner dedicado (clase C).

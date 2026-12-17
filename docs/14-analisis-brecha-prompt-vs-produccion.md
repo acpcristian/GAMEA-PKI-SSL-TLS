@@ -1,5 +1,15 @@
 # 14. Análisis de brecha: prompt de continuidad vs. producción
 
+> **Nota de vigencia (2026-12-16):** las secciones 14.2–14.10 son la
+> instantánea del 2026-12-08 y se conservan como histórico. El estado y los
+> pendientes actualizados están en `docs/15`–`docs/20`; en particular
+> `docs/20-pendientes.md` consolida qué sigue abierto por clase (A/B/C/D).
+> Avances posteriores: PostgreSQL respaldado y restauración probada, HTTPS del
+> portal con certificado interno y timer, firewall etapa 1 + IPv6 interino,
+> `/1.0/*` retirado, Authelia `/auth` desplegado con 2FA/TOTP verificado,
+> panel `/admin` v1 de solo lectura desplegado y validado en host, y ventana de
+> kernel ejecutada (`docs/11`–`docs/18`).
+
 > **Fecha:** 2026-12-08
 > **Alcance:** cruce entre el prompt de continuidad (rol de Arquitecto/DevOps/SecOps, fases 1–10) y el estado real del repositorio y del despliegue en Coolify.
 > **Modo:** auditoría de solo lectura. **No se modificó, reinició ni desplegó ningún servicio de producción.**
@@ -740,7 +750,7 @@ Notas operativas:
 
 - El nombre del contenedor cambia en cada redeploy de Coolify (`gamea-step-ca-<app>-<timestamp>`); los comandos deben autodetectarlo con `docker ps --filter 'name=gamea-step-ca'`.
 - Coolify despliega la app desde `main` (`916ccf3`); los cambios de auditoría viven en la rama `auditoria` y no se despliegan solos.
-- `DOCKER_STEPCA_INIT_DNS_NAMES`: corregido en `auditoria` a solo `ssl.ca.elalto.gob.bo` (`docker-compose.yml` y `.env.example`). En Coolify la variable existe con valor vacío, por lo que aplica el default del compose. Pendiente: merge/despliegue para que rija si se recrea el **volumen**.
+- `DOCKER_STEPCA_INIT_DNS_NAMES`: corregido a solo `ssl.ca.elalto.gob.bo` (`docker-compose.yml` y `.env.example`, ya en `main`). En Coolify la variable existe con valor vacío, por lo que aplica el default del compose; rige si se recrea el **volumen**.
 - Provisioners separados el 2026-12-10: `clientes` (720 h) y `Admin JWK` (5 min); detalle y pruebas en 14.12.D. El procedimiento queda documentado en `docs/05-provisioners.md`.
 - El respaldo `gamea-stepca-20261209-040227` es **anterior** al retiro de `root_ca_key` y puede contenerla. Hasta verificar una restauración, tratarlo como material de custodia; generar un respaldo post-retiro y reemplazarlo. `scripts/backup.sh` ahora aborta si detecta la raíz en `/home/step`.
 

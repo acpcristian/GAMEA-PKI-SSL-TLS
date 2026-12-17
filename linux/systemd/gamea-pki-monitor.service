@@ -1,0 +1,14 @@
+[Unit]
+Description=Monitor de salud, vencimientos y disco GAMEA PKI
+Documentation=file:///root/gamea-pki/docs/21-monitor-salud.md
+After=docker.service network-online.target
+Wants=network-online.target docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/gamea-pki
+EnvironmentFile=-/etc/gamea-pki/monitor.env
+ExecStart=/usr/bin/env bash /root/gamea-pki/scripts/monitor-salud.sh
+# Exit 1 = hay FAIL: la unidad queda en failed (visible en systemctl/journal)
+# además del historial y del canal NOTIFY_CMD.
+Nice=10

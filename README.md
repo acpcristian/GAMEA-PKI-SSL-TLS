@@ -24,7 +24,10 @@ Infraestructura centralizada de gestión de certificados SSL/TLS para el **Gobie
 - `docs/16-auth-mfa.md`: Diseño de autenticación/MFA para funciones administrativas (Authelia + forward-auth).
 - `docs/17-pruebas-authelia.md`: Matriz de pruebas de `/auth`, evidencias y runbook de sesión/recarga.
 - `docs/18-ventana-kernel.md`: Preflight, ventana y validación del reinicio de kernel (`6.8.0-41` → `6.8.0-155`).
-- `auth/`: Authelia para `/auth` y `/admin` (configuración, compose aislado, middleware, rutas de secretos y rollback). `/auth` desplegado el 2026-12-13; la app administrativa de `/admin` sigue pendiente.
+- `docs/19-runbooks-incidentes.md`: Runbooks de incidentes (CA caída, clave comprometida, vencimiento masivo, restauración, fallo de `/auth` o `/admin`).
+- `docs/20-pendientes.md`: Estado consolidado de pendientes por clase (A/B/C/D), evidencia y próximos comandos.
+- `docs/21-monitor-salud.md`: Monitor de salud, vencimientos y disco (`scripts/monitor-salud.sh` + unidades systemd preparadas).
+- `auth/`: Authelia para `/auth` y `/admin` (configuración, compose aislado, middleware, rutas de secretos y rollback) y la app administrativa `auth/app-admin/`. `/auth` desplegado el 2026-12-13; panel v1 de solo lectura desplegado el 2026-12-16 (`docs/16` §14.5–14.7).
 - `auth/scripts/ventana-authelia.sh`: Activación controlada de `/auth` con preflight, respaldo y rollback; dry-run por defecto.
 - `auth/scripts/prueba-restauracion.sh`: Restauración aislada de Authelia (B2) y control negativo (B3), sin tocar producción.
 - `AGENTS.md`: Protocolo operativo, reglas de seguridad y formato de respuesta para agentes.

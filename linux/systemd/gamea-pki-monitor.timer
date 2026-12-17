@@ -1,0 +1,11 @@
+[Unit]
+Description=Monitor diario GAMEA PKI (salud, vencimientos y disco)
+
+[Timer]
+OnCalendar=*-*-* 06:20:00
+Persistent=true
+RandomizedDelaySec=15m
+Unit=gamea-pki-monitor.service
+
+[Install]
+WantedBy=timers.target
