@@ -79,6 +79,11 @@ del host. El comando de ejemplo es:
 NOTIFY_CMD='python3 /root/gamea-pki/scripts/notificar-smtp.py'
 ```
 
+> Mantener `NOTIFY_CMD` comentado o vacío hasta que el SMTP esté configurado y
+> la prueba `--test` haya entregado el correo. Si se activa con valores de
+> plantilla, el monitor intentará notificar a un host inexistente en cada
+> transición de estado.
+
 El script nunca guarda tokens ni contraseñas en el repositorio.
 
 ## Programación (instalada en host el 2026-12-17T02:46Z)
