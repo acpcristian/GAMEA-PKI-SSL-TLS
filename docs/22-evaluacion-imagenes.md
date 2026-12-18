@@ -135,3 +135,35 @@
   `valid`; escaneo offline de las 11 imágenes en ejecución.
 - La clave SSH temporal de `root` usada para la inspección fue retirada al
   cierre de la intervención; no se dejó acceso adicional.
+
+## 6. Actualizaciones upstream verificadas (Docker Hub, 2026-12-18)
+
+Consulta de solo lectura a Docker Hub; no se descargaron ni desplegaron
+imágenes. Los digests son los publicados para los tags indicados al momento
+de la consulta.
+
+| Imagen actual | Tag/digest disponible | Observación |
+|---|---|---|
+| `nginx:1.27-alpine` (portal) | `nginx:1.30.9-alpine` · `sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce` | Rama más nueva; reconstruir portal y probar HTTPS/HTTP |
+| `smallstep/step-ca:0.30.2` | `smallstep/step-ca:0.31.0` · `sha256:6ff9152b060fda4002b866be24f483d2ec306e73ddcf5be7a6b0dea0c4da296a` | Release nueva del 2026-12-16; revisar notas y probar CA antes de reemplazar |
+| `postgres:16-alpine` | `postgres:16-alpine` · `sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93` | Digest más reciente al 2026-12-17; actualizar y fijar |
+| `traefik:v3.8` | `traefik:v3.8` · `sha256:1701c98c915dcfb1e7b38d2aac9b0ac9e0383c7f6fbc5a41bea5a8b5bef183ec` (o `v3.8.3`) | Actualización disponible; coordinar con Coolify |
+| `busybox:musl` | `busybox:musl` · `sha256:d08c8fa1bd2ff48a2e28bab531d5076edf66eed42730a526557206210ebe529c` | Solo páginas de error del proxy; baja prioridad |
+| `coollabsio/sentinel:1.1.10` | `coollabsio/sentinel:1.2.7` · `sha256:3bd3759041c608b9c9c827762e013e0a024d4b7ee74a24d54c51b26a61aaf9b0` | Verificar compatibilidad/gestión desde Coolify antes de cambiar |
+| `postgres:15-alpine` | Mismo digest que el local | Sin actualización upstream observada; reportar a Coolify |
+| `redis:7-alpine` | Mismo digest que el local | Sin actualización upstream observada; el CVE crítico de zlib sigue pendiente |
+| `authelia/authelia:4.39.28` | Mismo digest que el local | Sin tag más nuevo observado; no hay remediación upstream inmediata para las altas Go |
+| `coollabsio/coolify:4.7.12` | Mismo digest que el local | Ya es la versión observada más reciente |
+| `python:3.12-slim-bookworm` | Mismo digest que el local | La base fijada ya coincide con el digest vigente; las 4 críticas de Debian siguen sin fix |
+
+Notas de ejecución:
+
+- `portal/Dockerfile` y `ca/Dockerfile` podrían fijar tag + digest una vez
+  probados; `docker-compose.yml` podría fijar `postgres:16-alpine` por digest
+  en la misma ventana.
+- No se modificaron los Dockerfiles ni el compose en esta evaluación.
+- La ventana de actualización sigue siendo clase **C** y requiere respaldo
+  fresco, prueba de emisión/HTTPS, escaneo posterior y rollback.
+- Al haberse retirado la clave temporal de `root`, el agente no tiene acceso
+  SSH para ejecutar el rebuild/redeploy; el operador debe habilitar una clave
+  temporal o ejecutar los comandos de la ventana.
