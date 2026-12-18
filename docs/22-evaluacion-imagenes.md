@@ -1,0 +1,137 @@
+# 22. Evaluación de imágenes de contenedores
+
+> Fecha de evaluación: 2026-12-18 (UTC).
+> Clasificación: lectura/análisis **A**; no se modificaron imágenes, compose,
+> despliegues ni servicios.
+
+## 1. Método
+
+- Coolify MCP confirmó el 2026-12-18 que el scanner del servidor quedó en
+  estado `ready` (`scanner_built_at=2026-12-17T06:19:49+00:00`) y que la app
+  `gamea-step-ca` seguía en `not_checked`. El escaneo nativo de Coolify no se
+  disparó sin un redeploy.
+- Para evitar reiniciar producción se ejecutó un análisis manual offline con
+  **Grype 0.121.0**, usando las imágenes `anchore/grype` y
+  `anchore/syft` ya presentes en el host y la base de vulnerabilidades del
+  propio scanner (`coolify-grype-db`, schema `v6.1.11`, compilada el
+  `2026-12-17T06:19:49Z`) montada en solo lectura.
+- Los contenedores de escaneo se ejecutaron con `--network none` y fueron
+  retirados al terminar; no se expusieron secretos ni se modificó la base de
+  datos del scanner.
+- Se escanearon las 11 imágenes únicas de los contenedores en ejecución
+  (incluye CA, portal, panel admin, Authelia, PostgreSQL, Redis, Coolify,
+  Traefik, Sentinel y BusyBox).
+- Los conteos son de **IDs únicos de vulnerabilidad por imagen**; un mismo
+  CVE puede aparecer en varias imágenes y en varios paquetes. El resultado es
+  una instantánea de la base del 2026-12-17, no un análisis de explotabilidad
+  ni de configuración.
+
+## 2. Resumen por imagen
+
+| Imagen | Base | Críticas | Altas | Medias | Bajas | Otras | Corregibles C / H / M |
+|---|---|---:|---:|---:|---:|---:|---|
+| `gamea-step-ca:af2b9434899a38816a2b7d3b2f68e4c88e6f9b34` | Alpine | 28 | 119 | 68 | 8 | 2 | 28 / 114 / 57 |
+| `gamea-pki-portal:af2b9434899a38816a2b7d3b2f68e4c88e6f9b34` | Alpine | 22 | 100 | 79 | 16 | 1 | 12 / 73 / 61 |
+| `gamea-pki-admin:local` | Debian 12 slim | 4 | 40 | 96 | 19 | 47 | 0 / 6 / 23 |
+| `postgres:16-alpine` | Alpine | 0 | 5 | 4 | 0 | 0 | 0 / 4 / 4 |
+| `postgres:15-alpine` (Coolify DB) | Alpine | 0 | 2 | 0 | 0 | 0 | 0 / 1 / 0 |
+| `redis:7-alpine` (Coolify) | Alpine | 1 | 12 | 6 | 2 | 0 | 1 / 12 / 3 |
+| `authelia/authelia:4.39.28` | Ubuntu | 0 | 16 | 27 | 2 | 0 | 0 / 13 / 17 |
+| `coollabsio/coolify:4.7.12` | Alpine | 0 | 4 | 10 | 2 | 0 | 0 / 4 / 3 |
+| `coollabsio/sentinel:1.1.10` | Alpine | 0 | 12 | 6 | 0 | 0 | 0 / 12 / 3 |
+| `traefik:v3.8` | Alpine | 1 | 16 | 7 | 1 | 0 | 1 / 16 / 4 |
+| `busybox:musl` (error pages) | BusyBox | 0 | 3 | 0 | 0 | 0 | 0 / 0 / 0 |
+
+«Otras» agrupa `Negligible` y `Unknown`.
+
+## 3. Hallazgos principales
+
+### 3.1 `gamea-step-ca` (crítico)
+
+- **28 vulnerabilidades críticas únicas, todas con versión corregida
+  disponible**; **114/119 altas** también corregibles.
+- Afectan principal, pero no exclusivamente, a paquetes del sistema Alpine
+  (`curl`/`libcurl`, `openssl`/`libssl`, `brotli`, `zlib`) y a módulos Go
+  compilados dentro de la imagen (`golang.org/x/crypto`, `golang.org/x/net`,
+  `pgx`, `stdlib`).
+- Ejemplos de críticas: `CVE-2026-10536` (curl), `CVE-2026-31789` y
+  `CVE-2026-34182` (OpenSSL), `CVE-2026-4738` (zlib),
+  `GHSA-89gr-r52h-f8rx` (`golang.org/x/crypto`).
+- La imagen se construye desde `smallstep/step-ca:0.30.2`. Un `apk upgrade`
+  por sí solo no corrige los módulos Go embebidos; se debe evaluar una
+  versión upstream actualizada o reconstruir el binario con dependencias
+  corregidas, conservando `ca.json`, volumen y provisión actuales.
+- Es la imagen de mayor prioridad junto con el portal, aunque el puerto de la
+  CA está restringido por firewall.
+
+### 3.2 `gamea-pki-portal` (crítico)
+
+- **22 únicas críticas (12 corregibles) y 100 altas (73 corregibles)**.
+- La mayoría proviene de la base `nginx:1.27-alpine`: OpenSSL
+  `3.3.3-r0`, `curl` `8.12.1-r1`, `libxml2`, `zlib`, `brotli`, entre otros.
+  Ejemplos: `CVE-2025-15467`, `CVE-2025-9230`, `CVE-2026-8924` y
+  `CVE-2026-4738`.
+- `nginx:1.27-alpine` es una rama antigua para la fecha de evaluación; se
+  recomienda pasar a una rama soportada de nginx, reconstruir el portal y
+  fijar el digest de la base.
+- El portal es la cara pública del servicio; esta actualización debe
+  priorizarse en ventana con prueba de HTTP/HTTPS y rollback.
+
+### 3.3 `gamea-pki-admin` (crítico sin corrección disponible)
+
+- 4 críticas únicas, todas **sin versión corregida** en la base:
+  - `CVE-2025-7458` (`libsqlite3-0`, `wont-fix`);
+  - `CVE-2026-151128` y `CVE-2026-151129` (`perl-base`, `not-fixed`);
+  - `CVE-2026-5450` (`libc6`/`libc-bin`, `wont-fix`).
+- Además hay 40 altas, con 6 corregibles, y 96 medias, con 23 corregibles.
+- La base está fijada por digest a `python:3.12-slim-bookworm`; reconstruir con
+  un digest actualizado puede resolver las altas/medias de Debian, pero no
+  las cuatro críticas marcadas sin fix. Evaluar si `perl-base`, `sqlite3` y
+  `libc` son necesarios en la imagen final o si conviene una base más
+  mínima/hardened en una ventana posterior.
+- El panel está detrás de Authelia; el riesgo está acotado por ese control,
+  pero no eliminado.
+
+### 3.4 Plataforma Coolify y proxies
+
+- `redis:7-alpine` y `traefik:v3.8` comparten `CVE-2026-4738` (zlib) crítica
+  y corregible; también tienen altas corregibles (12 y 16 respectivamente).
+- `postgres:16-alpine`: 5 altas (4 corregibles), principalmente `krb5-libs` y
+  `busybox`; `postgres:15-alpine` (DB de Coolify): 2 altas (1 corregible).
+- `authelia/authelia:4.39.28`: sin críticas, 16 altas (13 corregibles),
+  mayormente Go `stdlib`/dependencias; 27 medias (17 corregibles).
+- `coollabsio/coolify:4.7.12`: 4 altas y 10 medias, la mayoría corregibles;
+  `coollabsio/sentinel:1.1.10`: 12 altas corregibles.
+- `busybox:musl`: 3 altas sin fix reportado; solo se usa en páginas de error
+  del proxy.
+
+## 4. Plan propuesto (sin ejecutar en esta evaluación)
+
+1. **Ventana de actualización de imágenes** (clase C, con respaldo y prueba
+   de rollback):
+   - reconstruir `gamea-pki-portal` con una base nginx soportada y fijar
+     digest;
+   - evaluar actualización upstream de `smallstep/step-ca` o rebuild con
+     versiones corregidas; probar `/health`, emisión y acceso a datos antes de
+     reemplazar;
+   - actualizar `postgres:16-alpine`, `authelia`, `redis`, `traefik` y
+     Coolify/Sentinel con etiquetas vigentes y digest fijado; validar
+     compatibilidad de Coolify antes.
+2. Para `gamea-pki-admin`, actualizar el digest base y evaluar una base más
+   mínima; no prometer corrección de las 4 críticas sin fix.
+3. Reejecutar Grype sobre las imágenes nuevas y comparar conteos; solo
+   entonces cambiar tags flotantes a digests en `docker-compose.yml` y
+   archivos equivalentes.
+4. No tocar `ca.json`, política, CRL ni certificados en esta evaluación.
+5. Después de un redeploy controlado, verificar si Coolify completa el
+   escaneo nativo de la app; el escaneo manual queda como evidencia de
+   referencia.
+
+## 5. Evidencia
+
+- Coolify MCP: `scanner_state=ready`, app `status=running:healthy`,
+  `security.status=not_checked`.
+- Grype `0.121.0`; DB `v6.1.11`, `Built: 2026-12-17T06:19:49Z`, estado
+  `valid`; escaneo offline de las 11 imágenes en ejecución.
+- La clave SSH temporal de `root` usada para la inspección fue retirada al
+  cierre de la intervención; no se dejó acceso adicional.
