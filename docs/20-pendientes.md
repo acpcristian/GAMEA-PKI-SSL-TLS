@@ -2,9 +2,10 @@
 
 > Actualizado 2026-12-18 con la evidencia de verificación del respaldo, el
 > simulacro de restauración de Authelia, la copia externa en `D:\respaldo`
-> (`docs/11`), la auditoría read-only de firewall/`9000`, la confirmación de
-> `NOTIFY_CMD` desactivado en el host y la decisión de diferir la lista nominal
-> de cuentas. Actualizado 2026-12-17 tras el cierre
+> (`docs/11`), la aplicación de la etapa 2 de firewall, el 2FA de Coolify
+> confirmado por el operador, la confirmación de `NOTIFY_CMD` desactivado en el
+> host y la decisión de diferir la lista nominal de cuentas. Actualizado
+> 2026-12-17 tras el cierre
 > completo de A17 (`Remote-Name`/`Remote-Email` evidenciados), el redeploy del
 > panel, la limpieza clase D de restos y la instalación del monitor en host
 > (`docs/16` §14.8, `docs/17` §4/§7, `docs/21`). Clasificación según `AGENTS.md` §3.
@@ -32,7 +33,7 @@ están en el repositorio:
 |---|---|---|
 | Primera ejecución real del monitor y revisión de historial | A | **Hecho 2026-12-17T02:51:36Z** (ejecución manual de `gamea-pki-monitor.service`): `status=0/SUCCESS`; `history.log` (152 B) con `WARN` único de `:443` (26 días) y `state.tsv` (360 B) creados. **Primer disparo automático confirmado 2026-12-17T06:24:32Z:** `ExecMainStatus=0`, `Result=success`, `FAIL=0 WARN=1`; próximo disparo `12:21:18Z`. **Prueba manual 2026-12-18T03:53:23Z:** `FAIL=0 WARN=1`, `NOTIFY_CMD` desactivado y sin intento SMTP |
 | Simulacro periódico de restauración y copia externa semanal | B/C | **Verificación, simulacro y copia externa hechos 2026-12-18** con `gamea-stepca-20261218-033651.tar.gz.gpg`: `sha256sum -c` OK; `scripts/verificar-respaldo.sh --restore-test` restauró en PostgreSQL temporal (`provisioners=2`); `auth/scripts/prueba-restauracion.sh` dio B2a/B2b/B2c/B3 PASS y producción intacta. Advertencia esperada: el respaldo no incluía `db.sqlite3-wal`; el TOTP de `cponce` sobrevivió. **Copia externa:** `.tar.gz.gpg` y `.sha256` copiados a `D:\respaldo`; `Get-FileHash` coincidió (`4320aba6…41961e`) → `COPIA EXTERNA OK`. Si se exige fuera de sitio/instalación, replicar al medio institucional (`docs/11`) |
-| Verificar/cerrar evidencia de firewall IPv4, logging de `9000` y `CA_CIDRS` | C/A | **Verificación read-only hecha 2026-12-18T04:12:46Z:** `GAMEA-PKI` coincide con la etapa 1 + logging; `GAMEA-PKI6`/`GAMEA-PKI6-IN` activos; `auditoria-9000.sh` observó 3 intentos nuevos a `9000` desde `172.16.230.5`, logs de CA con `10.0.3.1`/`10.0.3.4` y propuesta dry-run `CA_CIDRS=172.16.100.64/26 172.16.230.5/32 172.16.0.41/32`; **no aplicada**. Pendiente: validar inventario de clientes (`10.0.3.*`) y decidir ventana para etapa 2; no reaplicar ni reducir sin evidencia (`docs/10-seguridad.md`) |
+| Verificar/cerrar evidencia de firewall IPv4, logging de `9000` y `CA_CIDRS` | C/A | **Etapa 2 aplicada 2026-12-18T04:33:41Z.** `CA_CIDRS=172.16.100.64/26 172.16.230.5/32 172.16.0.41/32`; se retiraron `10.0.3.5/32`, `10.0.3.1/32` y `10.0.3.3/32` porque corresponden a la red Docker interna `10.0.3.0/24` (portal, bridge, CA y proxy), no a clientes externos. Unidad persistida en `a278ea6`; `systemctl restart gamea-pki-firewall.service` → `Result=success`, `ExecMainStatus=0`; snapshot previo `iptables-filter-20261218T043341Z.rules`; respaldo de unidad `gamea-pki-firewall.service.20261218T043341Z.bak`. Validado: portal HTTP/HTTPS `200`, CA `/health` OK, `GAMEA-PKI6`/`GAMEA-PKI6-IN` activos. Rollback: restaurar unidad previa y reiniciar, o `iptables-restore < snapshot` |
 | Quitar `EnableIPv6` de la red Docker `coolify` y recrearla | C | `docs/10-seguridad.md` (ventana aparte; reinicia Traefik/Coolify). El filtro `gamea-pki-firewall6.service` es el control durable actual |
 | Revisar/completar política/claims y agregar provisioner ACME con política | C | Claims básicos y provisioners separados aplicados el 2026-12-10 (`docs/14` §14.12); falta completar la plantilla, decidir SANs IP y agregar ACME. `scripts/aplicar-politica.sh`; decisión D sobre `ca.json` |
 | Habilitar CRL y `crlDistributionPoints` | C/D | `ca.json` tiene `"crl": null`; el panel ya informa `enabled:false` sin error (`docs/16` §14.7). Requiere respaldo, ventana y reemisión |
@@ -49,7 +50,7 @@ están en el repositorio:
 | 1 | Monitor de vencimientos con deduplicación e historial; alertas de salud de CA/portal/disco | **Hecho 2026-12-17:** corregido el certificado de 24 h de step-ca (`:9000`, WARN ≤8 h / FAIL ≤2 h); `--dry-run` en host a las 02:46:02Z dio `FAIL=0 WARN=1` (solo `:443`, 26 días, umbral 30); timer instalado y habilitado cada 6 h; ejecución real del servicio a las 02:51:36Z (`status=0/SUCCESS`, `history.log` y `state.tsv` creados, único `WARN` de `:443`). **Primer disparo automático confirmado 2026-12-17T06:24:32Z:** `ExecMainStatus=0`, `Result=success`, `FAIL=0 WARN=1`; la deduplicación mantuvo `state.tsv`/`history.log` sin cambios; próximo disparo `12:21:18Z`. **Pendiente:** configurar `NOTIFY_CMD` cuando existan credenciales SMTP/Telegram verificadas |
 | 1 | Rotación de logs del portal | **Preparado en repo (clase B/C).** `docker-compose.yml` agrega `logging` json-file 10m x5 al portal igual que CA/DB; se aplica en el próximo redeploy de la app (requiere ventana) |
 | 2 | HTTPS del panel y separación portal/panel | **Hecho** (portal HTTPS con certificado interno; panel `/admin` detrás de Authelia; `docs/15`, `docs/16`) |
-| 2 | Habilitar 2FA en Coolify y revisar accesos | **Pendiente** (no verificable por MCP sin permisos) |
+| 2 | Habilitar 2FA en Coolify y revisar accesos | **2FA activado por el operador 2026-12-18.** MCP confirma Coolify `4.7.12`, servidor accesible, app `gamea-step-ca` sin deployments abiertos; revisión de sesiones/usuarios de Coolify queda como seguimiento de menor prioridad |
 | 3 | Inventario de certificados en el panel | **Limitado:** step-ca no expone listado; requiere acceso controlado a PostgreSQL o registro institucional |
 | 3 | Revocación/CRL y rotación de intermedia documentadas | **Parcial:** runbooks en `docs/19`; CRL deshabilitada en la CA |
 | 4 | Cert Warden + DNS-01 acme-dns | **No implementado**; depende de decisiones DNS (`docs/14` §14.11) y del NS real |
