@@ -2,8 +2,9 @@
 
 > Actualizado 2026-12-18 con la evidencia de verificación del respaldo, el
 > simulacro de restauración de Authelia, la copia externa en `D:\respaldo`
-> (`docs/11`), la auditoría read-only de firewall/`9000` y la confirmación de
-> `NOTIFY_CMD` desactivado en el host. Actualizado 2026-12-17 tras el cierre
+> (`docs/11`), la auditoría read-only de firewall/`9000`, la confirmación de
+> `NOTIFY_CMD` desactivado en el host y la decisión de diferir la lista nominal
+> de cuentas. Actualizado 2026-12-17 tras el cierre
 > completo de A17 (`Remote-Name`/`Remote-Email` evidenciados), el redeploy del
 > panel, la limpieza clase D de restos y la instalación del monitor en host
 > (`docs/16` §14.8, `docs/17` §4/§7, `docs/21`). Clasificación según `AGENTS.md` §3.
@@ -16,7 +17,7 @@
 |---|---|---|---|---|
 | 1 | Evidencia de `Remote-Name` y `Remote-Email` (A17 completo) | C (redeploy) + A (verificación) | **Hecho 2026-12-17T02:39:53Z.** Panel redeplegado el 2026-12-17T02:29Z; tras acceso del operador con 2FA, `PANEL_VIEW` (02:39:37Z) y `ME_READ` (02:39:53Z) en `/data/audit.log` registraron `user`, `name`, `email`, `groups` e IP. `validar-app-admin.sh`: `OK=27 WARN=0 FAIL=0`, `Remote-* en auditoría: ME_READ user=cponce name=ok email=ok groups=ok` | Cerrado; evidencia en `docs/16` §14.8 y `docs/17` §4 |
 | 2 | Limpieza de restos `authelia-*` y `apply-*.log` | D | **Hecho 2026-12-17 (antes de 02:46Z).** Respaldo `gamea-stepca-20261216-033654.tar.gz.gpg` reverificado (checksum OK; contiene `authelia/users.yml`, `db.sqlite3` y `secrets/`) y borrado con `limpiar-restos.sh --apply` de los 4 directorios `authelia-20261213T*` y los 2 logs `apply-authelia-20261213T*.log` autorizados. Los respaldos generales permanecen intactos | Cerrado; no hay reversión (el respaldo general se conserva). Evidencia en `docs/17` §7 |
-| 3 | Cuentas nominales con MFA y recuperación offline | C | **Parcial.** `cponce` (`pki-admins`) con TOTP y login 2FA verificado. Authelia 4.39 no emite códigos de recuperación: la recuperación es `authelia storage user totp delete <usuario>` desde el servidor (break-glass registrado) | Definir lista nominal de administradores; crear/actualizar entradas en `users.yml`; enrolar TOTP presencialmente con `auth/scripts/enrolar-totp.sh <usuario>` (el URI solo sale por `/dev/tty`) |
+| 3 | Cuentas nominales con MFA y recuperación offline | C | **Parcial; lista diferida 2026-12-18.** `cponce` (`pki-admins`) con TOTP y login 2FA verificado. Authelia 4.39 no emite códigos de recuperación: la recuperación es `authelia storage user totp delete <usuario>` desde el servidor (break-glass registrado). Por decisión del operador se omite por ahora la lista nominal y no se crean más cuentas | Cuando se retome: definir lista nominal, crear/actualizar entradas en `users.yml` y enrolar TOTP presencialmente con `auth/scripts/enrolar-totp.sh <usuario>` (el URI solo sale por `/dev/tty`) |
 | 4 | Probar baja/revocación de usuario | B/C | **Pendiente.** Ya probados logout, expiraciones (A10/A11), fuerza bruta (A7–A9) y break-glass (A15) | En ventana con un usuario de prueba nominal: retirar de `users.yml`, recrear Authelia (`docs/17` §8.1), revocar sesiones/TOTP con el CLI y documentar en la matriz `docs/17` |
 | 5 | Identidad LDAP/AD vs. local | Decisión | **Decidido 2026-12-17: identidad local** (Authelia `users.yml`) para Fase 1; LDAP/AD se evalúa en una fase posterior | Operador/responsable; no se configura LDAP/AD por ahora |
 | 6 | SMTP vs. recuperación manual | Decisión | **Decidido 2026-12-17: SMTP institucional** como primer canal; **configuración postergada** hasta contar con credenciales verificadas. La recuperación manual/break-glass se conserva. Helper `scripts/notificar-smtp.py` y plantilla `linux/systemd/monitor.env.example` preparados; `NOTIFY_CMD` debe permanecer desactivado hasta probar el envío | Configurar en host sin pegar contraseñas ni tokens en chat/repo; registrar prueba de entrega |
