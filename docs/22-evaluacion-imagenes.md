@@ -1,8 +1,9 @@
 # 22. Evaluación de imágenes de contenedores
 
-> Fecha de evaluación: 2026-12-18 (UTC).
-> Clasificación: lectura/análisis **A**; no se modificaron imágenes, compose,
-> despliegues ni servicios.
+> Fecha de evaluación inicial: 2026-12-18 (UTC).
+> Clasificación: evaluación **A**; la ventana de actualización del portal y
+> PostgreSQL fue clase **C** y se ejecutó el 2026-12-18 (§7). La evaluación
+> inicial no modificó imágenes ni compose.
 
 ## 1. Método
 
@@ -133,8 +134,7 @@
   `security.status=not_checked`.
 - Grype `0.121.0`; DB `v6.1.11`, `Built: 2026-12-17T06:19:49Z`, estado
   `valid`; escaneo offline de las 11 imágenes en ejecución.
-- La clave SSH temporal de `root` usada para la inspección fue retirada al
-  cierre de la intervención; no se dejó acceso adicional.
+- La clave SSH temporal de `root` se usó para la ventana y se retiró al cierre; no se dejó acceso adicional.
 
 ## 6. Actualizaciones upstream verificadas (Docker Hub, 2026-12-18)
 
@@ -167,3 +167,67 @@ Notas de ejecución:
 - Al haberse retirado la clave temporal de `root`, el agente no tiene acceso
   SSH para ejecutar el rebuild/redeploy; el operador debe habilitar una clave
   temporal o ejecutar los comandos de la ventana.
+
+## 7. Ventana ejecutada 2026-12-18 (portal y PostgreSQL)
+
+Autorización del operador: continuar con la mejor opción, con respaldo previo y
+sin tocar `ca.json`, política, CRL ni certificados. La actualización de
+`step-ca` se mantuvo fuera de esta ventana.
+
+### 7.1 Respaldo y preflight
+
+- `systemctl start gamea-pki-backup.service` (13:35:25–13:35:28Z) generó
+  `gamea-stepca-20261218-133525.tar.gz.gpg` (59 802 B).
+- Verificación: `sha256sum -c` OK; `scripts/verificar-respaldo.sh --restore-test`
+  OK (`provisioners=2`); advertencia esperada por ausencia de `db.sqlite3-wal`.
+- Copia externa en `D:\respaldo`; SHA-256 remoto/local
+  `d95ffab7…1109125` coincide.
+- Preflight: 0 unidades systemd fallidas; contenedores `gamea-*` sanos.
+
+### 7.2 Portal
+
+- `portal/Dockerfile`: base fijada a
+  `nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce`
+  (commit `01568ff`).
+- Prueba previa en host (imagen candidata, puerto local 18080): `/` 200 y
+  `/1.0/` 404. Grype sobre la candidata: 1 crítica, 3 altas, 1 media (crítica y
+  altas corregibles; crítica `CVE-2026-4738`).
+- Desplegado por Coolify MCP `lar0lyz1eekr76gzdprx59vy` (13:38:47–13:40:29Z).
+  Coolify registró un segundo despliegue del mismo commit
+  `uuub4jbjs31aj8copdkvxrhx` (13:41:17–13:42:10Z; `is_mcp=false`): revisar si
+  se repite y deshabilitar auto-deploy si corresponde.
+- Contenedores finales: `...-20261218T134132` (portal, CA, PostgreSQL).
+
+### 7.3 PostgreSQL
+
+- `docker-compose.yml` usa `postgres:16-alpine` sin digest; el redeploy recreó
+  el contenedor con el digest vigente
+  `sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93`.
+- Grype posterior: 0 críticas, 2 altas (`CVE-2026-38753`, `CVE-2026-38755`;
+  1 con fix), frente a 5 altas de la instantánea inicial.
+- Pendiente: fijar el digest en `docker-compose.yml` para evitar cambios
+  automáticos en futuros redeploys.
+
+### 7.4 Validación posterior (2026-12-18T13:53:51Z)
+
+- `systemctl --failed`: 0 unidades.
+- `gamea-pki-portal`, `gamea-step-ca`, `gamea-step-db`, `gamea-pki-admin` y
+  `gamea-authelia`: todos `healthy`.
+- Portal: HTTP 200, HTTPS 200, `/1.0/` 404, `roots.pem` 200.
+- CA: `/health` 200 `{"status":"ok"}`; `/admin/` 302; `root_ca_key` ausente;
+  `intermediate_ca_key` presente; PostgreSQL `pg_isready` acepta conexiones.
+- Grype portal posterior: 1 crítica (`CVE-2026-4738`), 3 altas (corregibles),
+  1 media. No se reescaneó la CA: conserva base `0.30.2` y el resultado inicial
+  de §3.1.
+
+### 7.5 Rollback y pendientes
+
+- Rollback del portal/stack: redeploy del commit anterior `af2b943` (deploy
+  `qaptj5vtc7izjgcoshjkxho5`) o rollback de Coolify; si hubiera afectación de
+  datos, restaurar `gamea-stepca-20261218-133525.tar.gz.gpg` con el
+  procedimiento de `docs/11`.
+- Pendientes: (a) evaluar `smallstep/step-ca:0.31.0` en ventana separada con
+  prueba de emisión y rollback; (b) fijar digests de PostgreSQL y CA; (c)
+  revisar el segundo despliegue automático; (d) rotar la contraseña de
+  `certificado`; (e) retirar la clave SSH temporal de `root` al cierre de la
+  ventana.
