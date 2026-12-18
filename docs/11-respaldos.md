@@ -67,3 +67,11 @@ sudo bash scripts/prueba-restauracion.sh --from-live   # desde el contenedor en 
 ```
 
 Ambas pruebas son de solo lectura sobre producción: no detienen servicios ni modifican volúmenes.
+
+## Evidencia de verificación (2026-12-18)
+
+- Respaldo verificado: `gamea-stepca-20261218-033651.tar.gz.gpg`; `sha256sum -c` → `OK`.
+- `scripts/verificar-respaldo.sh --restore-test`: descifrado y contenido esperado OK, `pg_restore -l` (96 líneas), restauración temporal completada, `provisioners=2`.
+- `auth/scripts/prueba-restauracion.sh`: B2a (arranque), B2b (descifrado), B2c (TOTP de `cponce` y política `two_factor`) y B3 (control negativo) → PASS; `gamea-authelia` en producción quedó `running`.
+- Advertencia observada: el respaldo no incluía `db.sqlite3-wal`; el TOTP de `cponce` sobrevivió a la restauración. Para consistencia total, la copia en caliente puede complementarse con una ventana que detenga `gamea-authelia` durante el respaldo (no aplicado en esta prueba).
+- Pendiente: copia externa semanal del `.tar.gz.gpg` y `.sha256`, con verificación de hash.
