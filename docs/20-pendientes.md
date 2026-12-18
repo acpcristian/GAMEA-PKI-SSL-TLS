@@ -1,8 +1,9 @@
 # 20. Estado consolidado de pendientes
 
-> Actualizado 2026-12-18 con la evidencia de verificación del respaldo y el
-> simulacro de restauración de Authelia (`docs/11`), y con la confirmación de
-> `NOTIFY_CMD` desactivado en el host. Actualizado 2026-12-17 tras el cierre
+> Actualizado 2026-12-18 con la evidencia de verificación del respaldo, el
+> simulacro de restauración de Authelia y la copia externa en `D:\respaldo`
+> (`docs/11`), y con la confirmación de `NOTIFY_CMD` desactivado en el host.
+> Actualizado 2026-12-17 tras el cierre
 > completo de A17 (`Remote-Name`/`Remote-Email` evidenciados), el redeploy del
 > panel, la limpieza clase D de restos y la instalación del monitor en host
 > (`docs/16` §14.8, `docs/17` §4/§7, `docs/21`). Clasificación según `AGENTS.md` §3.
@@ -29,7 +30,7 @@ están en el repositorio:
 | Pendiente | Clase | Referencia / comando |
 |---|---|---|
 | Primera ejecución real del monitor y revisión de historial | A | **Hecho 2026-12-17T02:51:36Z** (ejecución manual de `gamea-pki-monitor.service`): `status=0/SUCCESS`; `history.log` (152 B) con `WARN` único de `:443` (26 días) y `state.tsv` (360 B) creados. **Primer disparo automático confirmado 2026-12-17T06:24:32Z:** `ExecMainStatus=0`, `Result=success`, `FAIL=0 WARN=1`; próximo disparo `12:21:18Z`. **Prueba manual 2026-12-18T03:53:23Z:** `FAIL=0 WARN=1`, `NOTIFY_CMD` desactivado y sin intento SMTP |
-| Simulacro periódico de restauración y copia externa semanal | B/C | **Verificación y simulacro hechos 2026-12-18** con `gamea-stepca-20261218-033651.tar.gz.gpg`: `sha256sum -c` OK; `scripts/verificar-respaldo.sh --restore-test` restauró en PostgreSQL temporal (`provisioners=2`); `auth/scripts/prueba-restauracion.sh` dio B2a/B2b/B2c/B3 PASS y producción intacta. Advertencia esperada: el respaldo no incluía `db.sqlite3-wal`; el TOTP de `cponce` sobrevivió. **Pendiente:** copiar `.tar.gz.gpg` y `.sha256` a almacenamiento externo institucional y verificar el hash (`docs/11`) |
+| Simulacro periódico de restauración y copia externa semanal | B/C | **Verificación, simulacro y copia externa hechos 2026-12-18** con `gamea-stepca-20261218-033651.tar.gz.gpg`: `sha256sum -c` OK; `scripts/verificar-respaldo.sh --restore-test` restauró en PostgreSQL temporal (`provisioners=2`); `auth/scripts/prueba-restauracion.sh` dio B2a/B2b/B2c/B3 PASS y producción intacta. Advertencia esperada: el respaldo no incluía `db.sqlite3-wal`; el TOTP de `cponce` sobrevivió. **Copia externa:** `.tar.gz.gpg` y `.sha256` copiados a `D:\respaldo`; `Get-FileHash` coincidió (`4320aba6…41961e`) → `COPIA EXTERNA OK`. Si se exige fuera de sitio/instalación, replicar al medio institucional (`docs/11`) |
 | Verificar/cerrar evidencia de firewall IPv4, logging de `9000` y `CA_CIDRS` | C/A | `docs/10-seguridad.md`; `docs/16` §12 registra ventana P0 aplicada el 2026-12-12 y `CA_CIDRS` reducido el 2026-12-15. Confirmar con `sudo iptables -S GAMEA-PKI`, `sudo ./linux/firewall-ipv6.sh --status` y `sudo bash ./scripts/auditoria-9000.sh`; no reaplicar sin evidencia |
 | Quitar `EnableIPv6` de la red Docker `coolify` y recrearla | C | `docs/10-seguridad.md` (ventana aparte; reinicia Traefik/Coolify). El filtro `gamea-pki-firewall6.service` es el control durable actual |
 | Revisar/completar política/claims y agregar provisioner ACME con política | C | Claims básicos y provisioners separados aplicados el 2026-12-10 (`docs/14` §14.12); falta completar la plantilla, decidir SANs IP y agregar ACME. `scripts/aplicar-politica.sh`; decisión D sobre `ca.json` |
