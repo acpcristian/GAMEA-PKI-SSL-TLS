@@ -11,9 +11,9 @@ Environment="WAN_IF=ens160"
 Environment="PORTAL_PORTS=80,443"
 Environment="PORTAL_CIDRS=172.16.0.0/16 10.0.0.0/8"
 Environment="CA_PORTS=9000"
-# Etapa 1: red interna. Etapa 2: reducir a subredes de clientes tras
-# scripts/auditoria-9000.sh (ver docs/10-seguridad.md).
-Environment="CA_CIDRS=172.16.0.0/16 10.0.0.0/8"
+# Etapa 2: subred del servidor, estación de administración y SIREGAR.
+# Validado con scripts/auditoria-9000.sh (ver docs/10-seguridad.md).
+Environment="CA_CIDRS=172.16.100.64/26 172.16.230.5/32 172.16.0.41/32"
 Environment="LOG_CA=1"
 # Puertos administrativos: solo la estación de administración. Agregar /32
 # adicionales si hay más administradores (ver docs/10-seguridad.md).
