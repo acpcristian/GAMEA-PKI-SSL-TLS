@@ -27,6 +27,8 @@ Infraestructura centralizada de gestión de certificados SSL/TLS para el **Gobie
 - `docs/19-runbooks-incidentes.md`: Runbooks de incidentes (CA caída, clave comprometida, vencimiento masivo, restauración, fallo de `/auth` o `/admin`).
 - `docs/20-pendientes.md`: Estado consolidado de pendientes por clase (A/B/C/D), evidencia y próximos comandos.
 - `docs/21-monitor-salud.md`: Monitor de salud, vencimientos y disco (`scripts/monitor-salud.sh` + unidades systemd preparadas).
+- `docs/22-evaluacion-imagenes.md`: Evaluación de vulnerabilidades de imágenes, digests fijados y ventana de actualización de portal/PostgreSQL.
+- `docs/23-ventana-step-ca-0.31.0.md`: Runbook de la ventana `step-ca 0.30.2 → 0.31.0`, rotación de la passphrase del provisioner de clientes y verificación de la clave SSH temporal.
 - `auth/`: Authelia para `/auth` y `/admin` (configuración, compose aislado, middleware, rutas de secretos y rollback) y la app administrativa `auth/app-admin/`. `/auth` desplegado el 2026-12-13; panel v1 de solo lectura desplegado el 2026-12-16 (`docs/16` §14.5–14.7).
 - `auth/scripts/ventana-authelia.sh`: Activación controlada de `/auth` con preflight, respaldo y rollback; dry-run por defecto.
 - `auth/scripts/prueba-restauracion.sh`: Restauración aislada de Authelia (B2) y control negativo (B3), sin tocar producción.

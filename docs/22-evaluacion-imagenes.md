@@ -343,6 +343,11 @@ Objetivo: reducir la deuda de la CA (58 hallazgos, 11 críticas, 1 KEV) sin
 tocar `ca.json`, política, CRL ni certificados ya emitidos. Requiere
 autorización expresa, respaldo verificado y acceso SSH temporal.
 
+Runbook completo, comandos y plantilla de evidencia: **`docs/23`**. La imagen
+candidata está en la rama `ventana/step-ca-0.31.0` (commit `af2d0fb`, base
+`0.31.0@sha256:6ff915…` + `apk upgrade`), fuera de `main` para que ningún
+redeploy accidental suba una versión sin probar.
+
 ### 9.1 Preflight (obligatorio)
 
 1. Respaldo fresco: `systemctl start gamea-pki-backup.service`; verificar
