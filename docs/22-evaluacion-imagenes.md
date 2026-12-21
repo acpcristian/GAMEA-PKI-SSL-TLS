@@ -4,6 +4,9 @@
 > Clasificación: evaluación **A**; la ventana de actualización del portal y
 > PostgreSQL fue clase **C** y se ejecutó el 2026-12-18 (§7). La evaluación
 > inicial no modificó imágenes ni compose.
+> Actualización 2026-12-21: el escáner nativo de Coolify completó los tres
+> escaneos y se fijaron los digests pendientes en el repositorio (§8). La
+> ventana de `step-ca` queda planificada en §9, sin ejecutar.
 
 ## 1. Método
 
@@ -231,3 +234,157 @@ sin tocar `ca.json`, política, CRL ni certificados. La actualización de
   revisar el segundo despliegue automático; (d) rotar la contraseña de
   `certificado`; (e) retirar la clave SSH temporal de `root` al cierre de la
   ventana.
+
+## 8. Verificación de estado 2026-12-21 (solo lectura, clase A)
+
+Consulta por Coolify MCP desde la estación del operador; no se reinició nada ni
+se modificó configuración de la plataforma. Los únicos cambios de esta ronda
+son de repositorio (digests, ver §8.4).
+
+### 8.1 Escaneo nativo de Coolify: completado
+
+El pendiente «escáner nativo sigue `not_checked`» queda cerrado. Coolify
+ejecutó el escaneo de las tres imágenes del stack:
+
+| Imagen | Escaneada (UTC) | Estado | Resultado |
+|---|---|---|---|
+| `…_gamea-pki-portal:01568ffe…` | 2026-12-21T02:14:09Z | `ok` | sin hallazgos reportados |
+| `…_gamea-step-ca:01568ffe…` | 2026-12-21T02:16:36Z | `update_available` | 58 problemas: 11 críticas, 47 altas, 0 medias; 1 marcada como explotada (`exploited_count=1`, `any_exploited=false`) |
+| `postgres:16-alpine` | 2026-12-21T02:18:59Z | `ok` | sin hallazgos reportados |
+
+Notas:
+
+- El estado `ok` del portal **no contradice** el Grype manual de §7.4 (1
+  crítica `CVE-2026-4738`): son motores, bases y criterios distintos. Se
+  conserva el resultado manual como referencia y el nativo como señal de
+  plataforma.
+- La CA sigue siendo el recurso con mayor deuda técnica. Las acciones que
+  propone el escáner son de dos tipos:
+  - paquetes Alpine: `brotli-libs 1.2.0-r0 → 1.2.1-r0`, `libcrypto3`/`libssl3`
+    `3.5.5-r0 → 3.5.8-r0`, `curl`/`libcurl` `8.17.0-r1 → 8.23.0-r0`;
+  - módulos Go embebidos: `stdlib 1.26.1 → 1.26.9+`, `golang.org/x/crypto
+    v0.49.0 → 0.52.0+`, `golang.org/x/net v0.52.0 → 0.60.0+`,
+    `google.golang.org/grpc → 1.83.1+`, `pgx/v5 v5.8.0 → 5.9.0+`,
+    `klauspost/compress → 1.20.2+`, `go-jose/v3 → 3.0.5+`, `go-jose/v4 →
+    4.1.6+`, `go-chi/chi/v5 → 5.3.0+`.
+- `CVE-2026-111497` (brotli, `brotli-libs`) figura como KEV con EPSS 0.99999.
+  Está corregida en `1.2.1-r0`, por lo que **un `apk upgrade` en la imagen de la
+  CA la resuelve**; los módulos Go requieren una base upstream más nueva o un
+  rebuild del binario.
+
+### 8.2 Deriva de versiones de plataforma (tags flotantes)
+
+Sin ventana documentada, la plataforma avanzó sola:
+
+| Componente | `docs/14`/§7 (2026-12-18) | Observado 2026-12-21 |
+|---|---|---|
+| Coolify | `4.7.12` | `4.7.13` |
+| Traefik (detectado) | `3.8.1` | `3.8.3` |
+| Docker Engine | `29.10.1` | `29.10.1` (sin cambio) |
+| Docker Compose | `5.8.1` | `5.8.1` (sin cambio) |
+
+Esto confirma el riesgo de los tags flotantes (`traefik:v3.8`, imágenes de
+Coolify/Sentinel): la plataforma se actualizó sin cambio en el repositorio ni
+ventana registrada. Refuerza la decisión de fijar digests en lo que sí
+controlamos (portal, CA, PostgreSQL) y de tratar Traefik/Coolify como cambios
+gestionados por la plataforma, documentando cada deriva observada.
+
+### 8.3 Segundo despliegue `uuub4…`: explicado y sin repetición
+
+- `2026-12-18T13:41:13Z` — evento `ui.application.updated`, campo modificado
+  `docker_compose`, navegador del operador (Chrome, IP de la estación).
+- `2026-12-18T13:41:17Z` — `ui.application.deployed` → despliegue
+  `uuub4jbjs31aj8copdkvxrhx` (`is_webhook=false`, `is_api=false`,
+  `is_mcp=false`).
+- No fue auto-deploy por git ni webhook: fue una **edición del compose desde la
+  interfaz de Coolify** seguida del redeploy que la propia UI dispara al
+  guardar.
+- Entre el 2026-12-18T13:41Z y el 2026-12-21T12:32Z no hubo despliegues
+  nuevos (el historial sigue con 33 despliegues y el último es `uuub4…`), por
+  lo que **no hay auto-deploy en bucle** y no procede deshabilitar nada.
+- Riesgo derivado: el compose guardado en Coolify pudo quedar distinto del
+  `docker-compose.yml` del repositorio. Debe verificarse antes del próximo
+  despliegue (ver §8.5).
+
+### 8.4 Digests fijados en el repositorio (clase B)
+
+| Archivo | Antes | Después |
+|---|---|---|
+| `docker-compose.yml` | `postgres:16-alpine` | `postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93` |
+| `ca/Dockerfile` | `smallstep/step-ca:0.30.2` | `smallstep/step-ca:0.30.2@sha256:a2b17872915c193259b75a5474c398326f41bd199f0842093e52cf4182bc8270` |
+
+Ambos digests son los vigentes en Docker Hub al 2026-12-21 y coinciden con lo
+ya desplegado (PostgreSQL recreado el 2026-12-18 con `e764…`; el tag `0.30.2`
+no se republicó desde 2026-03-23). El cambio no altera la imagen en ejecución:
+solo evita que un futuro redeploy arrastre otra versión sin decisión. Reversión:
+quitar el sufijo `@sha256:…` de la línea correspondiente.
+
+### 8.5 Upstream re-verificado (Docker Hub, 2026-12-21)
+
+| Imagen | Tag | Digest | Observación |
+|---|---|---|---|
+| `smallstep/step-ca` | `0.31.0` | `sha256:6ff9152b060fda4002b866be24f483d2ec306e73ddcf5be7a6b0dea0c4da296a` | Sigue siendo la última **estable**; `0.31.1-rc1` solo existe como prerelease |
+| `postgres` | `16-alpine` | `sha256:e7642ac3…` | Sin cambio desde el 2026-12-17 |
+| `nginx` | `1.30.9-alpine` | `sha256:83cc137b…` | Sin cambio; el portal ya está fijado a este digest |
+
+Pendientes que permanecen abiertos:
+
+1. Verificar que el `docker_compose` guardado en Coolify sea idéntico al del
+   repositorio (clase A, requiere `read:sensitive` o revisión en la UI).
+2. Ventana de `step-ca` 0.30.2 → 0.31.0 (§9).
+3. Rotar la contraseña del provisioner `certificado` (clase C, en host).
+4. Confirmar en host el retiro de la clave SSH temporal de `root` usada el
+   2026-12-18 (§7.5 la deja como pendiente y §5 la da por retirada; falta
+   evidencia única).
+
+## 9. Plan de ventana `step-ca` 0.30.2 → 0.31.0 (clase C, **no ejecutada**)
+
+Objetivo: reducir la deuda de la CA (58 hallazgos, 11 críticas, 1 KEV) sin
+tocar `ca.json`, política, CRL ni certificados ya emitidos. Requiere
+autorización expresa, respaldo verificado y acceso SSH temporal.
+
+### 9.1 Preflight (obligatorio)
+
+1. Respaldo fresco: `systemctl start gamea-pki-backup.service`; verificar
+   `sha256sum -c`, `scripts/verificar-respaldo.sh --restore-test` y copia a
+   `D:\respaldo` con hash coincidente.
+2. `systemctl --failed` sin unidades fallidas; contenedores `gamea-*` sanos.
+3. Línea base funcional: `curl -sS https://ssl.ca.elalto.gob.bo:9000/health`;
+   emisión de un certificado de prueba con el provisioner `certificado` y
+   revocación del mismo; `step ca provisioner list` con `provisioners=2`.
+4. Revisar las notas de release de `step-ca 0.31.0` (cambios de
+   configuración/compatibilidad de base de datos).
+5. Confirmar que `root_ca_key` sigue ausente.
+
+### 9.2 Construcción de la imagen candidata
+
+1. `ca/Dockerfile`: cambiar la base a
+   `smallstep/step-ca:0.31.0@sha256:6ff9152b060fda4002b866be24f483d2ec306e73ddcf5be7a6b0dea0c4da296a`.
+2. Añadir `RUN apk upgrade --no-cache` (bajo `USER root`) para incorporar
+   `brotli-libs 1.2.1-r0`, `libssl3/libcrypto3 3.5.8-r0` y `curl 8.23.0-r0`.
+   Los módulos Go dependen del binario upstream de 0.31.0: no se pueden
+   parchear con `apk`.
+3. Construir con etiqueta candidata (sin reemplazar la actual) y escanear con
+   Grype offline antes de desplegar. Criterio de aceptación: 0 críticas
+   corregibles con fix y sin regresión de altas.
+4. Comparar conteos contra §8.1 y registrar el resultado en este documento.
+
+### 9.3 Despliegue
+
+1. Desplegar solo si 9.1 y 9.2 están en verde.
+2. Validar: `/health` 200, `provisioner list` con 2 provisioners, emisión y
+   revocación de un certificado de prueba, conexión a PostgreSQL
+   (`pg_isready`), portal HTTP/HTTPS 200, `root_ca_key` ausente e
+   `intermediate_ca_key` presente.
+3. Ejecutar el monitor (`gamea-pki-monitor.service`) y exigir `FAIL=0`.
+4. Reejecutar Grype y el escaneo nativo (redeploy controlado) y anotar ambos.
+
+### 9.4 Reversión
+
+- Revertir `ca/Dockerfile` al digest `0.30.2@a2b178…` y redesplegar el commit
+  anterior; el volumen `step_ca_data` y la base PostgreSQL no cambian.
+- Si hubiera afectación de datos: restaurar
+  `gamea-stepca-20261218-133525.tar.gz.gpg` (o el respaldo fresco de la
+  ventana) según `docs/11`.
+- Criterio de aborto: cualquier `FAIL` en `/health`, emisión, revocación o
+  conexión a la base → rollback inmediato.
