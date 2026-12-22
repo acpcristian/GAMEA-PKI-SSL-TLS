@@ -1,11 +1,11 @@
 # GAMEA-PKI-SSL-TLS
 
-Infraestructura centralizada de gestión de certificados SSL/TLS para el **Gobierno Autónomo Municipal de El Alto (GAMEA)**, desplegada mediante **Coolify** y **Smallstep CA (`step-ca:0.30.2`)**.
+Infraestructura centralizada de gestión de certificados SSL/TLS para el **Gobierno Autónomo Municipal de El Alto (GAMEA)**, desplegada mediante **Coolify** y **Smallstep CA (`step-ca:0.31.0`)**.
 
 ## Resumen de Arquitectura
 
 - **Plataforma de despliegue:** Coolify (`4.7.10`) sobre `172.16.100.120` (Ubuntu Server 24.04.1 LTS, Docker `29.10.1`, Docker Compose `5.8.1`).
-- **Autoridad Certificadora:** `https://ssl.ca.elalto.gob.bo:9000` (`smallstep/step-ca:0.30.2`).
+- **Autoridad Certificadora:** `https://ssl.ca.elalto.gob.bo:9000` (`smallstep/step-ca:0.31.0`, digest `sha256:6ff915…`).
 - **Jerarquía PKI:** CA Raíz (retirada a custodia offline tras inicialización) → CA Intermedia operativa en Coolify.
 - **Dominios internos cubiertos:** `elalto.gob.bo` y `gamea.gob.bo`.
 - **DNS interno:** Windows Server 2012 (`172.16.100.2`) con registro `ssl.ca.elalto.gob.bo -> 172.16.100.120`.

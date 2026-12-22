@@ -13,7 +13,7 @@ Todo agente que trabaje aquí debe operar como **Arquitecto de Infraestructura /
 | Servidor | `172.16.100.120` (Ubuntu Server 24.04 LTS) |
 | Gateway | `172.16.100.65` |
 | DNS interno | `172.16.100.2` (Windows Server 2012) |
-| CA interna | `https://ssl.ca.elalto.gob.bo:9000` (`step-ca:0.30.2`) |
+| CA interna | `https://ssl.ca.elalto.gob.bo:9000` (`step-ca:0.31.0`) |
 | Base de datos CA | PostgreSQL 16 (`gamea-step-db`) |
 | Orquestador | Coolify `4.7.10` + Traefik `3.8.1` |
 | Proyecto Coolify | `GAMEA-PKI-SSL-TLS` / `production` |

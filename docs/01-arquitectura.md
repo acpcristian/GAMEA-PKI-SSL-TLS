@@ -15,7 +15,7 @@
 CA RAÍZ OFFLINE (GAMEA Root CA) ──► Resguardada fuera de línea
         │
         ▼
-CA INTERMEDIA (en Coolify) ──► smallstep/step-ca:0.30.2 (TCP 9000)
+CA INTERMEDIA (en Coolify) ──► smallstep/step-ca:0.31.0 (TCP 9000)
         │
         ├──► Servidores Linux (Nginx / Apache)
         └──► Servidores Windows (IIS / SIREGAR)

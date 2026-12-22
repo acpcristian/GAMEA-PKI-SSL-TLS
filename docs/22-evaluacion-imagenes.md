@@ -327,7 +327,7 @@ quitar el sufijo `@sha256:…` de la línea correspondiente.
 | `postgres` | `16-alpine` | `sha256:e7642ac3…` | Sin cambio desde el 2026-12-17 |
 | `nginx` | `1.30.9-alpine` | `sha256:83cc137b…` | Sin cambio; el portal ya está fijado a este digest |
 
-Pendientes que permanecen abiertos:
+Pendientes que permanecen abiertos (al 2026-12-21):
 
 1. Verificar que el `docker_compose` guardado en Coolify sea idéntico al del
    repositorio (clase A, requiere `read:sensitive` o revisión en la UI).
@@ -337,16 +337,32 @@ Pendientes que permanecen abiertos:
    2026-12-18 (§7.5 la deja como pendiente y §5 la da por retirada; falta
    evidencia única).
 
-## 9. Plan de ventana `step-ca` 0.30.2 → 0.31.0 (clase C, **no ejecutada**)
+### 8.6 Cierre de pendientes de §8.5 (2026-12-22)
+
+- **(2) Ventana `step-ca 0.31.0`: ejecutada** (`ea2107a`, deploy
+  `pddsn5rcm…`); resultados en §9.5 y `docs/23` §11.
+- **(3) Rotación de passphrase: ejecutada** sobre el provisioner real
+  `clientes` (no existe `certificado`), conservando `kid` y clave pública;
+  emisión y revocación validadas; la passphrase anterior ya no descifra.
+- **(4) Clave SSH temporal: verificada y retirada.** Antes de la ventana solo
+  estaba la clave de la plataforma `coolify` (`SHA256:tfZ3…`): la clave del
+  2026-12-18 ya no estaba. Se añadió la clave de la ventana
+  `gamea-pki-admin@ssl.ca` (`SHA256:0+V1…`) y se retiró al cierre; `sshd -t`
+  OK y acceso posterior denegado.
+- **(1) Paridad del `docker_compose` en Coolify:** sigue pendiente; no se
+  ejecutó (paso 2 no autorizado / requiere `read:sensitive`).
+
+## 9. Ventana `step-ca` 0.30.2 → 0.31.0 (clase C, **ejecutada 2026-12-22**)
 
 Objetivo: reducir la deuda de la CA (58 hallazgos, 11 críticas, 1 KEV) sin
 tocar `ca.json`, política, CRL ni certificados ya emitidos. Requiere
 autorización expresa, respaldo verificado y acceso SSH temporal.
 
-Runbook completo, comandos y plantilla de evidencia: **`docs/23`**. La imagen
-candidata está en la rama `ventana/step-ca-0.31.0` (commit `af2d0fb`, base
-`0.31.0@sha256:6ff915…` + `apk upgrade`), fuera de `main` para que ningún
-redeploy accidental suba una versión sin probar.
+Runbook completo, comandos y plantilla de evidencia: **`docs/23`**. Estado:
+**ejecutada 2026-12-22 02:12–02:31 UTC**; la candidata se preparó en la rama
+`ventana/step-ca-0.31.0` (`af2d0fb`) y se aplicó a `main` por cherry-pick
+(`ea2107a`, base `0.31.0@sha256:6ff915…` + `apk upgrade`). Evidencia completa
+en `docs/23` §11.
 
 ### 9.1 Preflight (obligatorio)
 
@@ -355,7 +371,7 @@ redeploy accidental suba una versión sin probar.
    `D:\respaldo` con hash coincidente.
 2. `systemctl --failed` sin unidades fallidas; contenedores `gamea-*` sanos.
 3. Línea base funcional: `curl -sS https://ssl.ca.elalto.gob.bo:9000/health`;
-   emisión de un certificado de prueba con el provisioner `certificado` y
+   emisión de un certificado de prueba con el provisioner `clientes` y
    revocación del mismo; `step ca provisioner list` con `provisioners=2`.
 4. Revisar las notas de release de `step-ca 0.31.0` (cambios de
    configuración/compatibilidad de base de datos).
@@ -370,9 +386,15 @@ redeploy accidental suba una versión sin probar.
    Los módulos Go dependen del binario upstream de 0.31.0: no se pueden
    parchear con `apk`.
 3. Construir con etiqueta candidata (sin reemplazar la actual) y escanear con
-   Grype offline antes de desplegar. Criterio de aceptación: 0 críticas
-   corregibles con fix y sin regresión de altas.
-4. Comparar conteos contra §8.1 y registrar el resultado en este documento.
+   Grype offline antes de desplegar. Criterio de aceptación planificado: 0
+   críticas corregibles con fix y sin regresión de altas. **Resultado real
+   (2026-12-22):** no se alcanzó el 0 —quedan 5 críticas en módulos Go
+   embebidos del binario upstream (`stdlib go1.26.2`, `x/crypto v0.49.0`,
+   `x/net v0.52.0`), 0 en paquetes del SO—; el operador aprobó la excepción y el
+   despliegue porque la candidata baja de 61→5 críticas y 297→34 altas y elimina
+   el KEV `CVE-2026-111497`.
+4. Comparar conteos contra §8.1 y registrar el resultado en este documento
+   (§9.5).
 
 ### 9.3 Despliegue
 
@@ -393,3 +415,31 @@ redeploy accidental suba una versión sin probar.
   ventana) según `docs/11`.
 - Criterio de aborto: cualquier `FAIL` en `/health`, emisión, revocación o
   conexión a la base → rollback inmediato.
+
+### 9.5 Resultados de la ventana (2026-12-22)
+
+- Respaldo: `gamea-stepca-20261222-021233.tar.gz.gpg` (SHA-256 `6c0adf9e…`),
+  `sha256sum -c` OK, restore-test `provisioners=2`, copia en `D:\respaldo`
+  coincidente; respaldo posterior a la rotación
+  `gamea-stepca-20261222-023015.tar.gz.gpg` (SHA-256 `33609eed…`), también
+  verificado y copiado.
+- Despliegue `pddsn5rcmk4h2qe6pgjtmexq` desde `ea2107a` (fin 02:23:28Z).
+  `/health` `ok`, `/version` `0.31.0`, `Admin JWK` (5m) y `clientes` (720h)
+  presentes, `pg_isready` OK, portal HTTP/HTTPS 200, `root_ca_key` ausente,
+  `intermediate_ca_key` presente, monitor `FAIL=0` (WARN=1).
+- Emisión y revocación descartables: seriales `34668560437534477071152698239768249587`
+  y `160900076311503699355423769781420368387` (ambos revocados).
+- Grype (base 2026-12-21, misma para las tres imágenes):
+
+| Imagen | C | H | M | B |
+|---|---|---|---|---|
+| Producción `0.30.2` (`01568ff`) | 61 | 297 | 136 | 17 (+6 unknown) |
+| Candidata `0.31.0` | 5 | 34 | 12 | 1 |
+| Desplegada `0.31.0` (`ea2107a`) | 5 | 34 | 12 | 1 |
+
+- **Residuo aceptado:** las 5 críticas son `GHSA-89gr-r52h-f8rx`,
+  `GHSA-f5wc-c3c7-36mc`, `GHSA-rm3j-f69w-wqmq` (`x/crypto`), y `GO-2026-6612`
+  repetida en `x/net` y `stdlib`; todas corregibles solo recompilando el
+  binario upstream. Seguimiento: actualizar a `0.31.1` estable cuando salga.
+- **Pendiente:** el escáner nativo de Coolify aún no había procesado la nueva
+  etiqueta `ea2107a` al cierre (último dato: imagen `01568ff`, 11 C / 47 H).

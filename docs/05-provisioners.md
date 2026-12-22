@@ -55,11 +55,11 @@ docker exec -it "$CONT" step ca provisioner update "Admin JWK" \
 
 Notas:
 
-- En este entorno, `provisioner add` con `--admin-password-file` mostró `No admin credentials found` y usó selección interactiva de `Admin JWK`; ejecutar con `-it`. `provisioner update` funcionó con `--password-file` (password de la clave admin).
+- En este entorno, `provisioner add` con `--admin-password-file` mostró `No admin credentials found` y usó selección interactiva de `Admin JWK`; ejecutar con `-it`. `provisioner update` funcionó con `--password-file` (password de la clave admin). **Aclaración 2026-12-22:** para actualizar claims no hace falta `--password-file`; si se pasa **sin** `--private-key`, no re-cifra la clave (`encryptedKey` queda igual). La rotación real de la passphrase usa `--private-key` con la clave descifrada y `--password-file` con la nueva (ver `docs/23` §7.2).
 - `step ca revoke` no acepta `--provisioner`: usar `--cert` + `--key` (mTLS) o un token generado con `step ca token --revoke <serial>`.
 - El material del provisioner de clientes (clave/passphrase) se distribuye por canal seguro; no va al repositorio, al chat ni a la documentación.
 - `--password-file` cifra la clave del nuevo provisioner y **debe ser una passphrase distinta de la de la CA**; `--admin-password-file` autentica al admin ante la CA (esa sí es la de la CA).
-- La passphrase de clientes queda en `/home/step/secrets/clientes-password` (volumen respaldado) y debe custodiarse también en el gestor de secretos; rotarla implica recrear el provisioner y redistribuirla.
+- La passphrase de clientes queda en `/home/step/secrets/clientes-password` (volumen respaldado) y debe custodiarse también en el gestor de secretos. **Rotación probada 2026-12-22:** se conserva la clave y el `kid` descifrando el `encryptedKey` vigente con la passphrase anterior y re-cifrándolo con `provisioner update --private-key … --password-file …` (procedimiento y validación en `docs/23` §7.2); después hay que redistribuir la passphrase nueva por canal seguro. Alternativa: recrear el provisioner (cambia el `kid`).
 - Un provisioner JWK compartido no implementa aprobación por solicitud: es un *stopgap*. El objetivo institucional es OIDC (AD/IdP) o ACME con DNS-01 cuando estén disponibles.
 - Validar primero en un entorno de prueba si se dispone de uno; en producción, emitir un certificado descartable y revocarlo.
 - Reversión: `step ca provisioner remove clientes`, `shred -u /home/step/secrets/clientes-password` y restaurar el admin a 720 h si fuera necesario.

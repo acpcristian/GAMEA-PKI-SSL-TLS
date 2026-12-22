@@ -31,8 +31,8 @@
 5. Registrar inicio, acciones, hora de recuperación y validación. Si se usó
    break-glass, anotar motivo y responsable.
 
-**Criterio de cierre:** `:9000/health` = `ok`, `:9000/version` = `0.30.2`,
-portal `/`, `/roots.pem`, `/health` = `200`, `/1.0/health` = `404`, y emisión de
+**Criterio de cierre:** `:9000/health` = `ok`, `:9000/version` = `0.31.0`
+(desde 2026-12-22), portal `/`, `/roots.pem`, `/health` = `200`, `/1.0/health` = `404`, y emisión de
 prueba verificada por CLI en ventana si el incidente tocó la base.
 
 ## 2. Sospecha de compromiso de clave privada

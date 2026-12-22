@@ -1,24 +1,32 @@
 # 23. Ventana `step-ca` 0.30.2 → 0.31.0 y rotación de secretos
 
-> **Estado: preparada, NO ejecutada.** Clase **C**. Autorización del operador
-> 2026-12-21 para preparar y ejecutar la ventana, la rotación y la verificación
-> de la clave SSH temporal. Requiere acceso SSH temporal, respaldo verificado y
-> ventana anunciada. No se toca `ca.json`, la política, la CRL ni los
-> certificados ya emitidos.
+> **Estado: ejecutada el 2026-12-22 (02:12–02:31 UTC).** Clase **C**.
+> Autorización del operador 2026-12-21 y excepción expresa para desplegar con
+> 5 críticas residuales de módulos Go del binario upstream. Resultado: CA en
+> `0.31.0` (commit `ea2107a`, deploy `pddsn5rcm…`), passphrase de `clientes`
+> rotada, clave SSH temporal retirada. Evidencia en §11. No se tocó `ca.json`,
+> la política, la CRL ni los certificados ya emitidos.
 
 ## 1. Alcance
 
 | # | Acción | Clase | Estado |
 |---|---|---|---|
-| 1 | Actualizar la CA a `step-ca 0.31.0` + `apk upgrade` | C | Preparada (rama `ventana/step-ca-0.31.0`) |
-| 2 | Rotar la passphrase del provisioner JWK de clientes | C | Procedimiento listo (§7) |
-| 3 | Confirmar el retiro de la clave SSH temporal de `root` | A/B | Procedimiento listo (§8) |
+| 1 | Actualizar la CA a `step-ca 0.31.0` + `apk upgrade` | C | **Hecho** (`ea2107a`, deploy `pddsn5rcm…`, `/version` `0.31.0`) |
+| 2 | Rotar la passphrase del provisioner JWK de clientes | C | **Hecho** 02:29Z (misma clave re-cifrada; passphrase anterior rechazada) |
+| 3 | Confirmar el retiro de la clave SSH temporal de `root` | A/B | **Hecho** 02:30Z (solo queda la clave `coolify`) |
 
-Decisiones ya tomadas:
+Decisiones tomadas:
 
-- La candidata vive en la rama **`ventana/step-ca-0.31.0`** (commit `af2d0fb`),
-  **no** en `main`. `main` conserva `0.30.2@sha256:a2b178…` para que ningún
-  redeploy accidental suba una versión no probada.
+- La candidata se preparó en la rama `ventana/step-ca-0.31.0` (commit
+  `af2d0fb`) y llegó a `main` por cherry-pick (`ea2107a`), porque la rama había
+  partido de `5c21a48` antes del commit de docs `1b1a381`. Así `main` mantuvo
+  `0.30.2` hasta que la candidata estuvo construida y escaneada.
+- **Excepción aprobada por el operador:** el criterio «0 críticas corregibles»
+  no se cumple con la última estable upstream (`0.31.1-rc1` sigue siendo
+  prerelease). Quedan **5 críticas** en módulos Go embebidos (`stdlib go1.26.2`,
+  `x/crypto v0.49.0`, `x/net v0.52.0`), 0 en paquetes del SO. La candidata baja
+  de 61→5 críticas y 297→34 altas (Grype, misma base) y elimina el KEV
+  `CVE-2026-111497` (brotli).
 - La candidata cambia solo la base y añade `apk upgrade --no-cache`; no cambia
   `ca-entrypoint.sh`, el compose, volúmenes ni variables.
 - Motivo de la actualización (`docs/22` §8.1): 58 hallazgos nativos en la
@@ -104,26 +112,30 @@ docker build -t gamea-step-ca:candidata-0.31.0 ./ca
 docker image inspect gamea-step-ca:candidata-0.31.0 --format '{{.Id}} {{.Created}}'
 ```
 
-Escaneo offline con la base del scanner de Coolify (mismo método de
-`docs/22` §1; localizar el volumen con `docker volume ls | grep -i grype` y
-ajustar el nombre si difiere):
+Escaneo offline con la base del scanner de Coolify (imagen
+`anchore/grype:<none>` id `621d56d1d681`, volumen
+`coolify-grype-db` montado en `/db` en solo lectura, red deshabilitada y
+socket de Docker en solo lectura):
 
 ```bash
-VOL=$(docker volume ls --format '{{.Name}}' | grep -i grype | head -n1)
-echo "VOL=${VOL}"
 docker run --rm --network none \
-  -e GRYPE_DB_CACHE_DIR=/var/lib/grype \
-  -v "${VOL}":/var/lib/grype:ro \
-  anchore/grype:0.121.0 gamea-step-ca:candidata-0.31.0
+  -e GRYPE_DB_CACHE_DIR=/db -e GRYPE_DB_AUTO_UPDATE=false \
+  -e GRYPE_CHECK_FOR_APP_UPDATE=false \
+  -v coolify-grype-db:/db:ro \
+  -v /var/run/docker.sock:/var/run/docker.sock:ro \
+  621d56d1d681 -o json gamea-step-ca:candidata-0.31.0
 ```
 
-Criterios de aceptación:
+Criterios de aceptación y resultado real (base Grype 2026-12-21):
 
-- 0 críticas con corrección disponible.
-- Sin regresión de altas corregibles frente a §8.1 (47 altas, 11 críticas en
-  la base `0.30.2`).
-- Si `apk upgrade` no resuelve `brotli-libs` a `1.2.1-r0` (o superior), **no
-  desplegar**: revisar el índice de Alpine del momento y registrar el hallazgo.
+- Criterio: 0 críticas con corrección disponible. **No se cumplió:** quedaron
+  5 críticas en módulos Go embebidos del binario upstream (`stdlib go1.26.2`,
+  `x/crypto v0.49.0`, `x/net v0.52.0`), 0 en paquetes del SO. El operador
+  aprobó la excepción para desplegar.
+- Sin regresión frente a la producción `0.30.2` con la misma base: 61 C / 297
+  H / 136 M / 17 B → **5 C / 34 H / 12 M / 1 B**.
+- `apk upgrade` resolvió `brotli-libs 1.2.1-r0`, `curl 8.24.0-r0`,
+  `libcrypto3/libssl3 3.5.10-r0`, `zlib 1.4-r0` y el KEV `CVE-2026-111497`.
 
 Volver a `main` en el clon antes de cualquier otra operación:
 
@@ -133,17 +145,14 @@ git checkout main
 
 ## 5. Despliegue
 
-El despliegue se hace desde `main`, porque es la rama que Coolify sigue:
-
-```bash
-cd /root/gamea-pki
-git checkout main
-git merge --ff-only ventana/step-ca-0.31.0
-git push origin main
-```
-
-Después, un único despliegue controlado (UI de Coolify o MCP). Registrar UUID y
-horas UTC. No se cambia ningún otro archivo en el mismo despliegue.
+Hecho real: como la rama había partido de `5c21a48` y `main` ya tenía el commit
+de docs `1b1a381`, el cambio se aplicó con
+`git cherry-pick af2d0fb` → `ea2107a` y `git push origin main`. Después se
+actualizó el clon `/root/gamea-pki` (`git checkout main && git pull --ff-only`)
+y se lanzó **un** despliegue controlado por Coolify MCP (`deploy`, UUID
+`pddsn5rcmk4h2qe6pgjtmexq`, 02:21:25–02:23:28Z, commit
+`ea2107aff3120d0bbfb1b3b16e4fea9a50c4e6a4`). No se cambió ningún otro archivo
+en ese despliegue.
 
 ## 6. Validación posterior (obligatoria)
 
@@ -219,43 +228,83 @@ PROV=clientes
    chmod 600 /root/gamea-pki/secrets-backup/${PROV}-password.*
    ```
 
-2. Generar la passphrase nueva dentro del contenedor (nunca se imprime):
+2. Generar la passphrase nueva y preparar temporales dentro del contenedor
+   (`/dev/shm`, nunca se imprime la passphrase):
 
    ```bash
-   docker exec "$CA" sh -c 'umask 077; head -c 48 /dev/urandom | base64 | tr -d "\n" > /home/step/secrets/'"${PROV}"'-password.new'
+   docker exec "$CA" sh -c '
+     set -eu; umask 077; D=/dev/shm/clientes-rot
+     rm -rf "$D"; mkdir -m 700 "$D"
+     head -c 48 /dev/urandom | base64 | tr -d "\n" > "$D/new.pass"
+   '
    ```
 
-3. Re-cifrar la clave del provisioner con la passphrase nueva:
+3. **Importante:** `provisioner update` con `--password-file` pero **sin**
+   `--private-key` no re-cifra la clave (el CLI ignora la nueva contraseña y
+   `encryptedKey` queda igual; verificado en el código de `step`). El
+   procedimiento correcto conserva la clave y solo rota la passphrase:
+   extraer el JWE actual, descifrarlo con la passphrase vigente en `/dev/shm` y
+   volver a subirlo cifrado con la nueva:
 
    ```bash
-   docker exec -it "$CA" step ca provisioner update "${PROV}" \
-     --password-file /home/step/secrets/${PROV}-password.new \
+   docker exec "$CA" sh -c '
+     set -eu; umask 077; D=/dev/shm/clientes-rot
+     step ca provisioner list \
+       | jq -r ".[] | select(.name==\"clientes\") | .encryptedKey" > "$D/enc.jwe"
+     step crypto jwe decrypt --password-file /home/step/secrets/clientes-password \
+       < "$D/enc.jwe" > "$D/dec.jwk"
+     # sanity: el kid descifrado debe coincidir con el público
+     test "$(jq -r .kid "$D/dec.jwk")" = \
+       "$(step ca provisioner list | jq -r ".[]|select(.name==\"clientes\")|.key.kid")"
+   '
+
+   timeout 40 docker exec "$CA" step ca provisioner update clientes \
+     --private-key /dev/shm/clientes-rot/dec.jwk \
+     --password-file /dev/shm/clientes-rot/new.pass \
      --admin-subject step --admin-provisioner "Admin JWK" \
      --admin-password-file /home/step/secrets/password \
      --ca-url https://ssl.ca.elalto.gob.bo:9000 \
      --root /home/step/certs/root_ca.crt
    ```
 
-   Si la CLI rechaza `--admin-password-file`, repetir con la variante ya
-   documentada en `docs/05` (nota de §Separación de provisioners) y registrar
-   la salida redactada. **No** continuar si el comando falla.
-
-4. Sustituir el archivo de passphrase de forma atómica:
+   Aunque el CLI muestre antes `No admin credentials found...`, en producción
+   autenticó con el admin y el `PUT /admin/provisioners/clientes` respondió
+   `200`. Verificar que el `encryptedKey` cambió y que descifra con la nueva
+   passphrase manteniendo `kid` y clave pública:
 
    ```bash
    docker exec "$CA" sh -c '
-     set -e
-     cd /home/step/secrets
-     install -m 600 '"${PROV}"'-password.new '"${PROV}"'-password.tmp
-     mv '"${PROV}"'-password.tmp '"${PROV}"'-password
-     rm -f '"${PROV}"'-password.new
+     set -eu; D=/dev/shm/clientes-rot
+     step ca provisioner list \
+       | jq -r ".[]|select(.name==\"clientes\")|.encryptedKey" > "$D/enc.new"
+     cmp -s "$D/enc.jwe" "$D/enc.new" && { echo "ERROR: sin cambio"; exit 1; }
+     step crypto jwe decrypt --password-file "$D/new.pass" < "$D/enc.new" > "$D/dec.new.jwk"
+     test "$(jq -r .kid "$D/dec.jwk")" = "$(jq -r .kid "$D/dec.new.jwk")"
+     jq -S "del(.d)" "$D/dec.jwk" > "$D/pub1"
+     jq -S "del(.d)" "$D/dec.new.jwk" > "$D/pub2"
+     cmp "$D/pub1" "$D/pub2"
    '
-   docker exec "$CA" ls -l /home/step/secrets/${PROV}-password
    ```
 
-5. Validar emisión con la passphrase nueva (repetir el bloque de emisión de §6).
-   Si falla, revertir con el archivo de §7.2.1 y volver a ejecutar el `update`
-   con la passphrase anterior.
+4. Sustituir el archivo de passphrase de forma atómica y borrar los temporales:
+
+   ```bash
+   docker exec "$CA" sh -c '
+     set -eu; umask 077; D=/dev/shm/clientes-rot
+     cd /home/step/secrets
+     install -m 600 "$D/new.pass" clientes-password.tmp
+     mv clientes-password.tmp clientes-password
+     for f in "$D"/*; do [ -f "$f" ] && { shred -u "$f" 2>/dev/null || rm -f "$f"; }; done
+     rm -rf "$D"
+   '
+   docker exec "$CA" ls -l /home/step/secrets/clientes-password
+   ```
+
+5. Validar emisión con la passphrase nueva (bloque de §6) y confirmar que la
+   anterior ya **no** descifra el `encryptedKey` actual. Si la emisión falla,
+   revertir: descifrar el `encryptedKey` vigente con la passphrase nueva, volver
+   a ejecutar `update` con `--private-key` y `--password-file` apuntando al
+   respaldo de §7.2.1, y restaurar el archivo anterior.
 
 6. Distribución: la passphrase nueva se entrega por canal seguro a los
    operadores que emiten con `linux/solicitar-certificado.sh` o
@@ -348,22 +397,25 @@ Actualizar en el mismo día:
 5. `docs/05`: si la rotación cambió el procedimiento, corregir la nota.
 6. Borrar o archivar la rama `ventana/step-ca-0.31.0` una vez fusionada.
 
-## 11. Plantilla de evidencia
+## 11. Evidencia (ventana ejecutada)
 
 | Campo | Valor |
 |---|---|
-| Inicio / fin (UTC) | |
-| Responsable | |
-| Respaldo usado (archivo + SHA-256) | |
-| Restore-test (`provisioners`) | |
-| Commit desplegado | |
-| UUID de despliegue | |
-| `/version` antes / después | `0.30.2` / |
-| Grype candidata (C/H/M) | |
-| Grype desplegada (C/H/M) | |
-| Escaneo nativo (estado) | |
-| Emisión de prueba (serial) | |
-| Revocación de prueba (OK/FAIL) | |
-| Rotación de passphrase (OK/FAIL) | |
-| Huella SSH retirada | |
-| Incidencias / rollback | |
+| Inicio / fin (UTC) | 2026-12-22 02:12–02:31 (despliegue 02:21:25–02:23:28) |
+| Responsable | Operador `root` en `srv-sslpanel` con asistente vía clave SSH temporal autorizada |
+| Respaldo pre-ventana | `/var/backups/gamea-pki/gamea-stepca-20261222-021233.tar.gz.gpg` (59083 B), SHA-256 `6c0adf9ef373a9c3a67b89f548a304fda0e23c8e1780fa0df09053a9bcbe3a5f`; copia en `D:\respaldo` con hash coincidente |
+| Restore-test pre (`provisioners`) | `2` (OK; advertencia esperada de Authelia sin WAL) |
+| Respaldo post-rotación | `/var/backups/gamea-pki/gamea-stepca-20261222-023015.tar.gz.gpg` (62842 B), SHA-256 `33609eed99308ba320e4ef3e3c158af553e768d244ccc27bf24e30177878c4f0`; restore-test `provisioners=2`; copia en `D:\respaldo` con hash coincidente |
+| Commit desplegado | `ea2107aff3120d0bbfb1b3b16e4fea9a50c4e6a4` |
+| UUID de despliegue | `pddsn5rcmk4h2qe6pgjtmexq` |
+| `/version` antes / después | `0.30.2` / `0.31.0` |
+| Grype producción 0.30.2 (misma base) | 61 C / 297 H / 136 M / 17 B (+6 unknown) |
+| Grype candidata 0.31.0 | 5 C / 34 H / 12 M / 1 B, 0 unknown |
+| Grype imagen desplegada | 5 C / 34 H / 12 M / 1 B (idéntico a la candidata) |
+| Escaneo nativo (estado) | Pendiente sobre la etiqueta nueva `ea2107a`; el último dato de Coolify corresponde a `01568ff` (11 C / 47 H, escaneada 02:13–02:15Z) |
+| Emisión de prueba | `prueba-ventana.elalto.gob.bo` serial `34668560437534477071152698239768249587` → revocada; `prueba-ventana2.elalto.gob.bo` serial `160900076311503699355423769781420368387` → revocada |
+| Revocación de prueba | OK en ambos casos (`step ca revoke --cert --key`) |
+| Custodia / portal / BD | `root_ca_key` ausente; `intermediate_ca_key` presente; portal HTTP/HTTPS 200; `pg_isready` acepta; monitor `FAIL=0` (WARN=1) |
+| Rotación de passphrase | OK: `update` con `--private-key` descifrado y `--password-file` nuevo; `kid X94eoeI47Dorxqluwg7I7s8Ujrt82qbxlgMWYEwftN8` y clave pública conservados; passphrase anterior rechazada; emisión/revocación OK; `gamea-pki-portal-tls.service` sin error (no-op por vigencia >15 días) |
+| Huella SSH retirada | `SHA256:0+V1NcQThWcDtEmoAK9trrF/v21F4zathBkhBbyUgBY` (`gamea-pki-admin@ssl.ca`); conservada `coolify` `SHA256:tfZ3jL58ObAfJdfU6K/mEPV9QUJFEvJ5xPV0P38Llo0`; `sshd -t` OK; nuevo intento SSH con la clave retirada → `Permission denied` |
+| Incidencias / rollback | Sin rollback. Excepción aprobada: 5 críticas residuales Go upstream. El primer restore-test falló por invocar el script sin `BACKUP_PASSPHRASE_FILE` (no era fallo del respaldo); repetido con `/root/.config/gamea-pki/backup.pass` → OK |

@@ -1,4 +1,4 @@
-# 04. Smallstep CA (`step-ca:0.30.2`)
+# 04. Smallstep CA (`step-ca:0.31.0`)
 
 ## Inicialización y Custodia de Raíz
 
