@@ -3,7 +3,8 @@
 # - Descifra en /dev/shm (tmpfs) y valida el contenido esperado.
 # - Rechaza respaldos que contengan root_ca_key.
 # - Valida el pg_dump con pg_restore -l.
-# - Con --restore-test, restaura en un PostgreSQL 16 temporal y cuenta provisioners.
+# - Con --restore-test, restaura en un PostgreSQL 16 temporal y cuenta provisioners
+#   y filas de authority_policies (política de emisión en PostgreSQL).
 #
 # Uso:
 #   BACKUP_PASSPHRASE_FILE=/ruta/pass ./scripts/verificar-respaldo.sh <respaldo.tar.gz.gpg> [--restore-test]
@@ -81,7 +82,27 @@ if grep -q '^authelia/' "${WORK}/list.txt"; then
 fi
 echo "OK: contenido esperado y sin root_ca_key."
 
-tar -C "${WORK}" -xzf "${WORK}/backup.tar.gz" stepca.dump
+tar -C "${WORK}" -xzf "${WORK}/backup.tar.gz" stepca.dump step/config/ca.json
+if command -v python3 >/dev/null 2>&1; then
+  CRL_INFO=$(python3 - "${WORK}/step/config/ca.json" <<'PY'
+import json, sys
+cfg = json.load(open(sys.argv[1], encoding="utf-8"))
+crl = cfg.get("crl") or {}
+authority = cfg.get("authority") or {}
+enabled = "true" if crl.get("enabled") else "false"
+on_revoke = "true" if crl.get("generateOnRevoke") else "false"
+idp = crl.get("idpURL") or "<none>"
+admin = "true" if authority.get("enableAdmin") else "false"
+print(f"crl.enabled={enabled} crl.generateOnRevoke={on_revoke} crl.idpURL={idp} authority.enableAdmin={admin}")
+PY
+)
+  echo "OK: ca.json ${CRL_INFO}."
+  if [[ "${CRL_INFO}" != *"crl.enabled=true"* ]]; then
+    echo "ADVERTENCIA: el respaldo no tiene CRL habilitada en ca.json." >&2
+  fi
+else
+  echo "ADVERTENCIA: python3 no disponible; no se inspeccionó ca.json (CRL/admin)." >&2
+fi
 DB_CONT=$(docker ps --filter 'name=gamea-step-db' --format '{{.Names}}' | head -n1)
 if [[ -z "${DB_CONT}" ]]; then
   echo "ERROR: no se encontró el contenedor gamea-step-db." >&2
@@ -118,7 +139,8 @@ if [[ "${RESTORE_TEST}" -eq 1 ]]; then
   docker cp "${WORK}/stepca.dump" "${TEST_CONT}:/tmp/stepca.dump" >/dev/null
   docker exec "${TEST_CONT}" pg_restore -U stepca -d stepca --no-owner --no-privileges /tmp/stepca.dump
   COUNT=$(docker exec "${TEST_CONT}" psql -U stepca -d stepca -tAc 'SELECT count(*) FROM provisioners;')
-  echo "OK: restauración temporal completada; provisioners=${COUNT}."
+  POLICY_COUNT=$(docker exec "${TEST_CONT}" psql -U stepca -d stepca -tAc 'SELECT count(*) FROM authority_policies;' 2>/dev/null || echo 'n/a')
+  echo "OK: restauración temporal completada; provisioners=${COUNT}; authority_policies=${POLICY_COUNT}."
 fi
 
 echo "==> Verificación completada: ${BACKUP}"
