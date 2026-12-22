@@ -1,0 +1,828 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GAMEA PKI · Panel administrativo v2</title>
+  <style nonce="{{ nonce }}">
+    :root {
+      --bg: #0b1220;
+      --panel: #111a2e;
+      --panel-2: #16233d;
+      --border: #263653;
+      --text: #e6edf7;
+      --muted: #9fb0c9;
+      --accent: #4da3ff;
+      --ok: #2ecc71;
+      --warn: #f1c40f;
+      --crit: #e74c3c;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 15px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    header {
+      padding: 18px 22px 12px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(180deg, #101a30, #0b1220);
+    }
+    header h1 { margin: 0 0 4px; font-size: 21px; }
+    header p { margin: 0; color: var(--muted); font-size: 13px; }
+    .identity { margin-top: 10px; font-size: 13px; color: var(--muted); }
+    .identity strong { color: var(--text); }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 10px 22px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+      position: sticky;
+      top: 0;
+      z-index: 5;
+    }
+    nav button {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 7px 12px;
+      cursor: pointer;
+      font: inherit;
+      font-weight: 600;
+    }
+    nav button:hover { color: var(--text); border-color: var(--border); }
+    nav button.active { color: var(--text); background: var(--panel-2); border-color: var(--border); }
+    main { padding: 20px 22px 48px; max-width: 1500px; margin: 0 auto; }
+    section.tab { display: none; }
+    section.tab.active { display: block; }
+    h2 { margin: 0 0 12px; font-size: 18px; }
+    h3 { margin: 20px 0 8px; font-size: 15px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .card .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+    .card .value { margin-top: 4px; font-size: 20px; font-weight: 700; }
+    .card .sub { margin-top: 4px; color: var(--muted); font-size: 12px; }
+    .pill {
+      display: inline-block;
+      border-radius: 999px;
+      padding: 2px 9px;
+      font-size: 12px;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .pill.ok { color: #b8f5d1; border-color: #1f6b45; background: #123524; }
+    .pill.warn { color: #fff0a8; border-color: #7a6516; background: #332b0e; }
+    .pill.crit { color: #ffd0cb; border-color: #7d2d27; background: #3a1715; }
+    .pill.info { color: #cfe6ff; border-color: #2b5d91; background: #132b46; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 12px 0; }
+    .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+    input, select, button.action {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font: inherit;
+    }
+    button.action { cursor: pointer; font-weight: 600; }
+    button.action:hover { border-color: var(--accent); }
+    button.action:disabled { opacity: .5; cursor: not-allowed; }
+    a.action-link {
+      display: inline-block;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      text-decoration: none;
+      font-weight: 600;
+    }
+    a.action-link:hover { border-color: var(--accent); }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+    th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; background: var(--panel-2); position: sticky; top: 0; }
+    tr:last-child td { border-bottom: none; }
+    td.mono, code, pre { font-family: var(--mono); }
+    td.mono { font-size: 12px; word-break: break-all; }
+    pre {
+      background: #070d18;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      overflow: auto;
+      max-height: 440px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 12px;
+    }
+    .muted { color: var(--muted); }
+    .value.small-mono { font-size: 13px; word-break: break-all; }
+    .error { color: #ffb4ac; }
+    .ok-text { color: #a9f0c6; }
+    .warn-text { color: #ffe58a; }
+    .notice {
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      border-radius: 10px;
+      padding: 10px 12px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .spacer { height: 8px; }
+    @media (max-width: 720px) {
+      header, nav, main { padding-left: 14px; padding-right: 14px; }
+    }
+  </style>
+</head>
+<body>
+<header>
+  <h1>GAMEA PKI · Panel administrativo v2</h1>
+  <p>Solo lectura enriquecida: inventario, salud, auditoría y distribución. La emisión, renovación y revocación siguen por CLI con aprobación humana (docs/05-provisioners.md).</p>
+  <div class="identity">
+    Sesión: <strong>{{ identity.user }}</strong>
+    {% if identity.name %} · {{ identity.name }}{% endif %}
+    {% if identity.email %} · {{ identity.email }}{% endif %}
+    · Grupos: {{ identity.groups|join(', ') if identity.groups else '—' }}
+    · Permisos: {{ perms|sort|join(', ') }}
+  </div>
+</header>
+
+<nav aria-label="Secciones del panel">
+  <button type="button" data-tab="resumen" class="active">Resumen y salud</button>
+  <button type="button" data-tab="inventario">Inventario</button>
+  <button type="button" data-tab="ca">CA</button>
+  <button type="button" data-tab="distribucion">Distribución</button>
+  <button type="button" data-tab="auditoria">Auditoría</button>
+</nav>
+
+<main>
+  <section id="tab-resumen" class="tab active">
+    <h2>Resumen y salud operativa</h2>
+    <div class="toolbar">
+      <button type="button" class="action" id="btn-refresh-health">Actualizar salud</button>
+      <span class="muted" id="health-updated"></span>
+    </div>
+    <div id="health-status" class="notice">Cargando estado…</div>
+    <div class="spacer"></div>
+    <div class="grid" id="health-cards"></div>
+
+    <h3>Alertas de certificados (≤ 30 días o vencidos)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>CN</th><th>Serial</th><th>Vence</th><th>Días</th><th>Estado</th></tr></thead>
+        <tbody id="health-alerts"><tr><td colspan="5" class="muted">Sin datos</td></tr></tbody>
+      </table>
+    </div>
+
+    <h3>Monitor de salud</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Clave</th><th>Estado</th><th>Actualizado</th></tr></thead>
+        <tbody id="monitor-state"><tr><td colspan="3" class="muted">Sin datos</td></tr></tbody>
+      </table>
+    </div>
+    <div class="spacer"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Fecha</th><th>Nivel</th><th>Clave</th><th>Estado</th><th>Mensaje</th></tr></thead>
+        <tbody id="monitor-history"><tr><td colspan="5" class="muted">Sin datos</td></tr></tbody>
+      </table>
+    </div>
+
+    <h3>Timers systemd (habilitado y último disparo visible)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Timer</th><th>Habilitado</th><th>Último disparo</th></tr></thead>
+        <tbody id="timers-body"><tr><td colspan="3" class="muted">Sin datos</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="tab-inventario" class="tab">
+    <h2>Inventario centralizado de certificados</h2>
+    <div class="toolbar">
+      <label class="field">Buscar
+        <input id="inv-q" type="search" placeholder="CN, serial, SAN, provisioner…" autocomplete="off">
+      </label>
+      <label class="field">Estado
+        <select id="inv-status">
+          <option value="">Todos</option>
+          <option value="active">Activo</option>
+          <option value="expiring">Por vencer (≤30 días)</option>
+          <option value="expired">Expirado</option>
+          <option value="revoked">Revocado</option>
+        </select>
+      </label>
+      <label class="field">Límite
+        <select id="inv-limit">
+          <option value="50">50</option>
+          <option value="200" selected>200</option>
+          <option value="500">500</option>
+        </select>
+      </label>
+      <button type="button" class="action" id="btn-load-inventory">Consultar</button>
+      <span class="muted" id="inv-updated"></span>
+    </div>
+    <div class="grid" id="inv-summary"></div>
+    <div class="spacer"></div>
+    <div id="inv-message" class="notice">Cargando inventario…</div>
+    <div class="spacer"></div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>CN</th><th>Serial</th><th>SAN</th><th>Provisioner</th>
+            <th>Emisión</th><th>Vencimiento</th><th>Días</th><th>Estado</th><th>Metadatos</th>
+          </tr>
+        </thead>
+        <tbody id="inventory-body"><tr><td colspan="9" class="muted">Sin datos</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="tab-ca" class="tab">
+    <h2>Consulta de la CA (solo lectura)</h2>
+    <div class="toolbar">
+      <button type="button" class="action" data-ca="/admin/api/ca/health">Health</button>
+      <button type="button" class="action" data-ca="/admin/api/ca/version">Versión</button>
+      <button type="button" class="action" data-ca="/admin/api/ca/roots">Raíces</button>
+      <button type="button" class="action" data-ca="/admin/api/ca/crl">CRL</button>
+      <button type="button" class="action" data-ca="/admin/api/ca/provisioners">Provisioners (sin claves)</button>
+    </div>
+    <div id="ca-message" class="notice">Elegí una consulta.</div>
+    <pre id="ca-output" hidden></pre>
+  </section>
+
+  <section id="tab-distribucion" class="tab">
+    <h2>Distribución de la raíz y generador de comandos</h2>
+    <div class="grid">
+      <div class="card">
+        <div class="label">Root CA GAMEA</div>
+        <div class="value">Descarga verificada</div>
+        <div class="sub" id="root-subject">—</div>
+        <div class="spacer"></div>
+        <a class="action-link" href="/admin/root-ca.crt" download="GAMEA-Root-CA.crt">Descargar GAMEA-Root-CA.crt</a>
+      </div>
+      <div class="card">
+        <div class="label">SHA-256 de la raíz</div>
+        <div class="value small-mono" id="root-sha256">—</div>
+        <div class="sub" id="root-validity">—</div>
+      </div>
+    </div>
+
+    <h3>Generador de comandos de solicitud</h3>
+    <div class="toolbar">
+      <label class="field">FQDN
+        <input id="gen-fqdn" type="text" placeholder="servicio.elalto.gob.bo" autocomplete="off">
+      </label>
+      <label class="field">Servidor / sitio
+        <input id="gen-server" type="text" placeholder="srv-aplicacion01" autocomplete="off">
+      </label>
+      <label class="field">Plataforma / servicio
+        <select id="gen-platform">
+          <option value="linux-nginx">Linux + Nginx</option>
+          <option value="linux-apache">Linux + Apache</option>
+          <option value="windows-iis">Windows Server + IIS</option>
+          <option value="windows-skip">Windows Server (sin IIS)</option>
+        </select>
+      </label>
+      <button type="button" class="action" id="btn-generate">Generar</button>
+    </div>
+    <pre id="gen-output" hidden></pre>
+  </section>
+
+  <section id="tab-auditoria" class="tab">
+    <h2>Auditoría</h2>
+    <div class="toolbar">
+      <label class="field">Usuario
+        <input id="aud-user" type="text" placeholder="usuario" autocomplete="off">
+      </label>
+      <label class="field">Acción
+        <input id="aud-action" type="text" placeholder="INVENTORY_READ" autocomplete="off">
+      </label>
+      <label class="field">Éxito
+        <select id="aud-success">
+          <option value="">Todos</option>
+          <option value="true">Sí</option>
+          <option value="false">No</option>
+        </select>
+      </label>
+      <label class="field">Desde (ISO)
+        <input id="aud-since" type="text" placeholder="2026-12-22T00:00:00Z" autocomplete="off">
+      </label>
+      <label class="field">Límite
+        <select id="aud-limit">
+          <option value="50">50</option>
+          <option value="100" selected>100</option>
+          <option value="200">200</option>
+        </select>
+      </label>
+      <button type="button" class="action" id="btn-load-audit">Consultar</button>
+      <a class="action-link" id="aud-export-json" href="/admin/api/audit/export?format=json">Exportar JSON</a>
+      <a class="action-link" id="aud-export-csv" href="/admin/api/audit/export?format=csv">Exportar CSV</a>
+    </div>
+    <div id="aud-message" class="notice">Cargando auditoría…</div>
+    <div class="spacer"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Recurso</th><th>Éxito</th><th>IP</th><th>Detalles</th></tr></thead>
+        <tbody id="audit-body"><tr><td colspan="7" class="muted">Sin datos</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script nonce="{{ nonce }}">
+(function () {
+  'use strict';
+
+  var BASE = '/admin';
+  var PERMS = {{ perms|list|tojson }};
+
+  function hasPerm(perm) {
+    return PERMS.indexOf(perm) !== -1;
+  }
+
+  function el(id) { return document.getElementById(id); }
+
+  function setText(id, text) {
+    var node = el(id);
+    if (node) { node.textContent = text; }
+  }
+
+  function clear(node) {
+    while (node && node.firstChild) { node.removeChild(node.firstChild); }
+  }
+
+  function makeCell(text, cls) {
+    var td = document.createElement('td');
+    if (cls) { td.className = cls; }
+    td.textContent = text == null ? '' : String(text);
+    return td;
+  }
+
+  function makeRow(cells, classes) {
+    var tr = document.createElement('tr');
+    cells.forEach(function (cell) {
+      if (cell instanceof Node) { tr.appendChild(cell); }
+      else { tr.appendChild(makeCell(cell)); }
+    });
+    if (classes) { tr.className = classes; }
+    return tr;
+  }
+
+  function badge(status, severity) {
+    var span = document.createElement('span');
+    var cls = 'pill info';
+    var label = status || '—';
+    if (severity === 'critical' || status === 'revoked' || status === 'expired') { cls = 'pill crit'; }
+    else if (severity === 'warning' || status === 'expiring') { cls = 'pill warn'; }
+    else if (status === 'active' || status === 'ok' || status === 'resolved') { cls = 'pill ok'; }
+    span.className = cls;
+    span.textContent = label;
+    return span;
+  }
+
+  function fmtDate(value) {
+    if (!value) { return '—'; }
+    var d = new Date(value);
+    if (isNaN(d.getTime())) { return String(value); }
+    return d.toLocaleString();
+  }
+
+  function fmtJson(value) {
+    try { return JSON.stringify(value, null, 2); }
+    catch (e) { return String(value); }
+  }
+
+  async function apiGet(path) {
+    var resp = await fetch(path, {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: { 'Accept': 'application/json' },
+      cache: 'no-store'
+    });
+    var data = null;
+    try { data = await resp.json(); } catch (e) { data = null; }
+    if (!resp.ok) {
+      var msg = (data && (data.message || data.error)) ? (data.message || data.error) : ('HTTP ' + resp.status);
+      var err = new Error(msg);
+      err.status = resp.status;
+      err.data = data;
+      throw err;
+    }
+    return data;
+  }
+
+  function renderEmpty(tbody, colspan, text) {
+    clear(tbody);
+    var tr = document.createElement('tr');
+    var td = makeCell(text || 'Sin datos', 'muted');
+    td.colSpan = colspan;
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  }
+
+  // Tabs
+  document.querySelectorAll('nav button[data-tab]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var name = btn.getAttribute('data-tab');
+      document.querySelectorAll('nav button[data-tab]').forEach(function (b) {
+        b.classList.toggle('active', b === btn);
+      });
+      document.querySelectorAll('section.tab').forEach(function (section) {
+        section.classList.toggle('active', section.id === 'tab-' + name);
+      });
+      if (name === 'resumen') { loadHealth(); }
+      if (name === 'inventario') { loadInventory(); }
+      if (name === 'auditoria') { loadAudit(); }
+    });
+  });
+
+  function renderHealth(data) {
+    setText('health-updated', 'Actualizado: ' + fmtDate(data.timestamp));
+    var statusBox = el('health-status');
+    statusBox.textContent = data.status === 'ok'
+      ? 'Estado general: operativo'
+      : 'Estado general: degradado (revisar tarjetas y monitor)';
+    statusBox.className = 'notice ' + (data.status === 'ok' ? 'ok-text' : 'warn-text');
+
+    var cards = el('health-cards');
+    clear(cards);
+    var checks = data.checks || {};
+    var labels = {
+      ca_health: 'CA step-ca (/health)',
+      ca_version: 'CA versión',
+      postgres: 'PostgreSQL stepca',
+      portal_https: 'Portal HTTPS',
+      traefik: 'Traefik (red interna)'
+    };
+    Object.keys(labels).forEach(function (key) {
+      var check = checks[key] || {};
+      var card = document.createElement('div');
+      card.className = 'card';
+      var label = document.createElement('div');
+      label.className = 'label';
+      label.textContent = labels[key];
+      var value = document.createElement('div');
+      value.className = 'value';
+      value.appendChild(badge(check.ok ? 'ok' : 'fallo', check.ok ? 'ok' : 'critical'));
+      var sub = document.createElement('div');
+      sub.className = 'sub';
+      if (key === 'ca_version') { sub.textContent = check.version || check.error || '—'; }
+      else if (key === 'postgres') { sub.textContent = (check.database || 'stepca') + (check.error ? ' · ' + check.error : ''); }
+      else if (typeof check.status_code !== 'undefined') { sub.textContent = 'HTTP ' + check.status_code; }
+      else if (check.error) { sub.textContent = check.error; }
+      else { sub.textContent = check.status || '—'; }
+      card.appendChild(label);
+      card.appendChild(value);
+      card.appendChild(sub);
+      cards.appendChild(card);
+    });
+
+    var inv = data.inventory || {};
+    var summary = inv.summary || null;
+    if (summary) {
+      [
+        ['Total certificados', summary.total, 'info'],
+        ['Activos', summary.active, 'ok'],
+        ['Por vencer (≤30 d)', summary.expiring, 'warn'],
+        ['Vencidos', summary.expired, 'crit'],
+        ['Revocados', summary.revoked, 'crit']
+      ].forEach(function (item) {
+        var card = document.createElement('div');
+        card.className = 'card';
+        var label = document.createElement('div');
+        label.className = 'label';
+        label.textContent = item[0];
+        var value = document.createElement('div');
+        value.className = 'value';
+        value.appendChild(badge(String(item[1]), item[2] === 'info' ? 'ok' : (item[2] === 'ok' ? 'ok' : item[2])));
+        card.appendChild(label);
+        card.appendChild(value);
+        cards.appendChild(card);
+      });
+    }
+
+    var alertsBody = el('health-alerts');
+    var alerts = inv.alerts || [];
+    if (!alerts.length) {
+      renderEmpty(alertsBody, 5, 'Sin certificados por vencer o vencidos');
+    } else {
+      clear(alertsBody);
+      alerts.forEach(function (a) {
+        alertsBody.appendChild(makeRow([
+          a.cn || '—', a.serial || '—', fmtDate(a.not_after), a.days_left,
+          badge(a.status, a.severity)
+        ]));
+      });
+    }
+
+    var monitor = data.monitor || {};
+    var stateBody = el('monitor-state');
+    var states = monitor.state || [];
+    if (!states.length) {
+      renderEmpty(stateBody, 3, 'state.tsv no disponible o vacío' + (monitor.errors && monitor.errors.length ? ' (' + monitor.errors.join(', ') + ')' : ''));
+    } else {
+      clear(stateBody);
+      states.forEach(function (s) {
+        stateBody.appendChild(makeRow([s.key, badge(s.status, s.status === 'ok' ? 'ok' : (s.status === 'fail' ? 'critical' : 'warning')), fmtDate(s.updated_at)]));
+      });
+    }
+
+    var historyBody = el('monitor-history');
+    var history = monitor.history || [];
+    if (!history.length) {
+      renderEmpty(historyBody, 5, 'history.log no disponible o vacío');
+    } else {
+      clear(historyBody);
+      history.slice().reverse().forEach(function (h) {
+        historyBody.appendChild(makeRow([
+          fmtDate(h.timestamp), h.severity || '—', h.key || '—', h.status || '—', h.message || ''
+        ]));
+      });
+    }
+
+    var timersBody = el('timers-body');
+    var timers = data.timers || [];
+    if (!timers.length) {
+      renderEmpty(timersBody, 3, 'Sin datos de timers');
+    } else {
+      clear(timersBody);
+      timers.forEach(function (t) {
+        timersBody.appendChild(makeRow([
+          t.name,
+          badge(t.enabled ? 'habilitado' : 'deshabilitado', t.enabled ? 'ok' : 'critical'),
+          fmtDate(t.last_trigger_utc)
+        ]));
+      });
+    }
+
+    var root = data.root_ca || {};
+    if (root.ok) {
+      setText('root-subject', root.subject || '—');
+      setText('root-sha256', root.sha256 || '—');
+      setText('root-validity', 'Válida: ' + fmtDate(root.not_before) + ' → ' + fmtDate(root.not_after));
+    } else {
+      setText('root-subject', 'No disponible');
+      setText('root-sha256', '—');
+      setText('root-validity', '—');
+    }
+  }
+
+  async function loadHealth() {
+    if (!hasPerm('system:read')) {
+      setText('health-status', 'Sin permiso system:read');
+      return;
+    }
+    try {
+      var data = await apiGet(BASE + '/api/system/health');
+      renderHealth(data);
+    } catch (err) {
+      var box = el('health-status');
+      box.textContent = 'Error al consultar salud: ' + err.message;
+      box.className = 'notice error';
+    }
+  }
+
+  function renderInventory(data) {
+    setText('inv-updated', 'Actualizado: ' + fmtDate(data.generated_at));
+    var summary = data.summary || {};
+    var cards = el('inv-summary');
+    clear(cards);
+    [
+      ['Total', summary.total, 'info'],
+      ['Activos', summary.active, 'ok'],
+      ['Por vencer', summary.expiring, 'warn'],
+      ['Vencidos', summary.expired, 'crit'],
+      ['Revocados', summary.revoked, 'crit']
+    ].forEach(function (item) {
+      var card = document.createElement('div');
+      card.className = 'card';
+      var label = document.createElement('div');
+      label.className = 'label';
+      label.textContent = item[0];
+      var value = document.createElement('div');
+      value.className = 'value';
+      value.textContent = item[1] == null ? '—' : String(item[1]);
+      card.appendChild(label);
+      card.appendChild(value);
+      cards.appendChild(card);
+    });
+
+    var msg = el('inv-message');
+    msg.textContent = 'Mostrando ' + (data.items ? data.items.length : 0) + ' de ' + (data.total || 0) + ' certificados filtrados'
+      + (summary.parse_errors ? ' · ' + summary.parse_errors + ' no parseables' : '');
+    msg.className = 'notice';
+
+    var tbody = el('inventory-body');
+    var items = data.items || [];
+    if (!items.length) {
+      renderEmpty(tbody, 9, 'Sin certificados para los filtros seleccionados');
+      return;
+    }
+    clear(tbody);
+    items.forEach(function (item) {
+      var sans = [];
+      ((item.sans || {}).dns || []).forEach(function (d) { sans.push('DNS:' + d); });
+      ((item.sans || {}).ip || []).forEach(function (ip) { sans.push('IP:' + ip); });
+      var meta = item.metadata || {};
+      var metaText = Object.keys(meta).length ? JSON.stringify(meta) : '';
+      tbody.appendChild(makeRow([
+        item.cn || '—',
+        makeCell(item.serial || '—', 'mono'),
+        makeCell(sans.join(' · ') || '—', 'mono'),
+        item.provisioner || '—',
+        fmtDate(item.not_before),
+        fmtDate(item.not_after),
+        String(item.days_left),
+        badge(item.status, item.severity),
+        makeCell(metaText || '—', 'mono')
+      ]));
+    });
+  }
+
+  async function loadInventory() {
+    if (!hasPerm('inventory:read')) {
+      var m = el('inv-message');
+      m.textContent = 'Sin permiso inventory:read';
+      m.className = 'notice error';
+      return;
+    }
+    var params = new URLSearchParams();
+    var q = el('inv-q').value.trim();
+    var status = el('inv-status').value;
+    var limit = el('inv-limit').value;
+    if (q) { params.set('q', q); }
+    if (status) { params.set('status', status); }
+    params.set('limit', limit);
+    try {
+      var data = await apiGet(BASE + '/api/inventory?' + params.toString());
+      renderInventory(data);
+    } catch (err) {
+      var box = el('inv-message');
+      box.textContent = 'Error al consultar inventario: ' + err.message;
+      box.className = 'notice error';
+    }
+  }
+
+  function renderAudit(data) {
+    var msg = el('aud-message');
+    msg.textContent = 'Mostrando ' + (data.entries ? data.entries.length : 0) + ' de ' + (data.total || 0) + ' eventos';
+    msg.className = 'notice';
+    var tbody = el('audit-body');
+    var entries = data.entries || [];
+    if (!entries.length) {
+      renderEmpty(tbody, 7, 'Sin eventos para los filtros seleccionados');
+      return;
+    }
+    clear(tbody);
+    entries.forEach(function (e) {
+      tbody.appendChild(makeRow([
+        fmtDate(e.timestamp),
+        e.user || '—',
+        e.action || '—',
+        e.resource || '—',
+        badge(e.success ? 'sí' : 'no', e.success ? 'ok' : 'critical'),
+        e.ip || '—',
+        makeCell(JSON.stringify(e.details || {}), 'mono')
+      ]));
+    });
+  }
+
+  function auditParams() {
+    var params = new URLSearchParams();
+    var pairs = [
+      ['user', el('aud-user').value.trim()],
+      ['action', el('aud-action').value.trim()],
+      ['success', el('aud-success').value],
+      ['since', el('aud-since').value.trim()],
+      ['limit', el('aud-limit').value]
+    ];
+    pairs.forEach(function (pair) { if (pair[1]) { params.set(pair[0], pair[1]); } });
+    return params;
+  }
+
+  function updateExportLinks() {
+    var p = auditParams();
+    p.delete('limit');
+    p.set('format', 'json');
+    el('aud-export-json').href = BASE + '/api/audit/export?' + p.toString();
+    p.set('format', 'csv');
+    el('aud-export-csv').href = BASE + '/api/audit/export?' + p.toString();
+  }
+
+  async function loadAudit() {
+    if (!hasPerm('audit:read')) {
+      var m = el('aud-message');
+      m.textContent = 'Sin permiso audit:read';
+      m.className = 'notice error';
+      return;
+    }
+    updateExportLinks();
+    try {
+      var data = await apiGet(BASE + '/api/audit?' + auditParams().toString());
+      renderAudit(data);
+    } catch (err) {
+      var box = el('aud-message');
+      box.textContent = 'Error al consultar auditoría: ' + err.message;
+      box.className = 'notice error';
+    }
+  }
+
+  async function runCaQuery(path) {
+    var msg = el('ca-message');
+    var out = el('ca-output');
+    msg.textContent = 'Consultando…';
+    msg.className = 'notice';
+    out.hidden = true;
+    try {
+      var data = await apiGet(path);
+      msg.textContent = 'Respuesta recibida';
+      msg.className = 'notice ok-text';
+      out.textContent = fmtJson(data);
+      out.hidden = false;
+    } catch (err) {
+      msg.textContent = 'Error: ' + err.message;
+      msg.className = 'notice error';
+      out.textContent = fmtJson(err.data || { error: err.message });
+      out.hidden = false;
+    }
+  }
+
+  function generateCommands() {
+    var fqdn = el('gen-fqdn').value.trim();
+    var server = el('gen-server').value.trim();
+    var platform = el('gen-platform').value;
+    var out = el('gen-output');
+    if (!fqdn) {
+      out.textContent = 'Ingresá un FQDN.';
+      out.hidden = false;
+      return;
+    }
+    var sha = el('root-sha256').textContent.trim();
+    var lines = [];
+    lines.push('# Verificá el FQDN y la huella SHA-256 oficial de la raíz antes de ejecutar.');
+    lines.push('# FQDN: ' + fqdn + (server ? ' · Servidor: ' + server : ''));
+    lines.push('# Huella SHA-256 de la raíz (debe coincidir): ' + (sha && sha !== '—' ? sha : '<consultar /admin>'));
+    lines.push('');
+    if (platform === 'linux-nginx' || platform === 'linux-apache') {
+      var svc = platform === 'linux-apache' ? 'apache2' : 'nginx';
+      lines.push('# 1) Instalar la raíz de GAMEA (requiere step CLI y sudo)');
+      lines.push('sudo bash linux/instalar-ca.sh "<HUELLA_SHA256>"');
+      lines.push('');
+      lines.push('# 2) Solicitar el certificado (la clave privada se genera localmente)');
+      lines.push('sudo bash linux/solicitar-certificado.sh "' + fqdn + '"');
+      lines.push('');
+      lines.push('# 3) Configurar ' + (svc === 'nginx' ? 'Nginx' : 'Apache') + ' con:');
+      lines.push('#    cert: /etc/ssl/gamea/' + fqdn + '.crt');
+      lines.push('#    key:  /etc/ssl/gamea/' + fqdn + '.key');
+      lines.push('#    (permisos: key 600, cert 644; recargar ' + svc + ')');
+      lines.push('');
+      lines.push('# 4) Renovación');
+      lines.push('sudo bash linux/renovar-certificado.sh "' + fqdn + '" ' + svc);
+    } else {
+      var skipIis = platform === 'windows-skip' ? ' -SkipIis' : '';
+      lines.push('# 1) Copiar GAMEA-Root-CA.crt al servidor Windows (por canal seguro)');
+      lines.push('# 2) Instalar la raíz en el almacén de confianza (PowerShell como administrador)');
+      lines.push('Import-Certificate -FilePath "C:\\PKI\\GAMEA-Root-CA.crt" -CertStoreLocation "Cert:\\LocalMachine\\Root"');
+      lines.push('');
+      lines.push('# 3) Solicitar el certificado (PowerShell 5.1, como administrador)');
+      lines.push('powershell.exe -ExecutionPolicy Bypass -File .\\windows\\solicitar-certificado.ps1 `');
+      lines.push('  -Fqdn "' + fqdn + '"' + (platform === 'windows-iis' ? ' -IisSiteName "Default Web Site"' : skipIis));
+      lines.push('');
+      lines.push('# El script pide la passphrase del provisioner clientes por teclado y no la guarda en disco.');
+    }
+    out.textContent = lines.join('\n');
+    out.hidden = false;
+  }
+
+  el('btn-refresh-health').addEventListener('click', loadHealth);
+  el('btn-load-inventory').addEventListener('click', loadInventory);
+  el('btn-load-audit').addEventListener('click', loadAudit);
+  el('btn-generate').addEventListener('click', generateCommands);
+  el('inv-q').addEventListener('keydown', function (e) { if (e.key === 'Enter') { loadInventory(); } });
+  el('aud-since').addEventListener('keydown', function (e) { if (e.key === 'Enter') { loadAudit(); } });
+  document.querySelectorAll('button[data-ca]').forEach(function (btn) {
+    btn.addEventListener('click', function () { runCaQuery(btn.getAttribute('data-ca')); });
+  });
+
+  loadHealth();
+  loadInventory();
+  loadAudit();
+})();
+</script>
+</body>
+</html>

@@ -1,10 +1,13 @@
-# App administrativa GAMEA PKI — panel de solo lectura (v1)
+# App administrativa GAMEA PKI — panel de solo lectura enriquecida (v2)
 #
 # - Protegida por Authelia forward-auth (middleware authelia@file en Traefik).
-# - Sin secretos ni credenciales de step-ca: no emite, renueva ni revoca.
-# - Sin puertos publicados; solo red `coolify`.
+# - Sin credenciales de step-ca: no emite, renueva ni revoca.
+# - Sin puertos publicados; redes `coolify` (Traefik) y red de la app PKI
+#   (para consultar PostgreSQL con el rol de solo lectura `pki_admin_ro`).
 # - TLS hacia la CA verificado contra la raíz pública montada en solo lectura
 #   (/etc/gamea-pki/root_ca.crt, la prepara auth/scripts/desplegar-app-admin.sh).
+# - Contraseña de PostgreSQL en Docker secret (/etc/gamea-pki/admin-db.pass,
+#   archivo host 0600; dentro del contenedor se monta en /run/secrets/...).
 # - Router con prioridad 300 (mayor que el portal 200, menor que Authelia 400).
 #
 # Despliegue (clase C, ventana y autorización):
@@ -29,10 +32,26 @@ services:
       CA_ROOT_CERT: '/etc/gamea-pki/root_ca.crt'
       CA_TIMEOUT_SECONDS: '5'
       CA_MAX_RESPONSE_BYTES: '262144'
+      PORTAL_URL: 'https://ssl.ca.elalto.gob.bo'
+      TRAEFIK_URL: 'http://coolify-proxy:80'
+      HEALTH_TIMEOUT_SECONDS: '5'
+      DB_HOST: 'gamea-step-db'
+      DB_PORT: '5432'
+      DB_NAME: 'stepca'
+      DB_USER: 'pki_admin_ro'
+      DB_PASSWORD_FILE: '/run/secrets/admin_db_password'
+      DB_CONNECT_TIMEOUT: '5'
+      DB_STATEMENT_TIMEOUT_MS: '5000'
+      MONITOR_STATE_DIR: '/var/lib/gamea-pki-monitor'
+      SYSTEMD_TIMERS_DIR: '/etc/systemd/system/timers.target.wants'
+      SYSTEMD_STAMPS_DIR: '/var/lib/systemd/timers'
+      INVENTORY_META_FILE: '/data/cert-meta.json'
       AUDIT_LOG_FILE: '/data/audit.log'
       AUDIT_MAX_BYTES: '5242880'
       RATE_LIMIT_PER_MINUTE: '60'
       TRUSTED_PROXY_HOPS: '1'
+    secrets:
+      - 'admin_db_password'
     extra_hosts:
       # La CA se publica en el host (172.16.100.120:9000). Desde la red `coolify`
       # se resuelve el nombre a la IP del servidor; el preflight de la ventana
@@ -41,8 +60,12 @@ services:
     volumes:
       - 'pki-admin-data:/data'
       - '/etc/gamea-pki/root_ca.crt:/etc/gamea-pki/root_ca.crt:ro'
+      - '/var/lib/gamea-pki-monitor:/var/lib/gamea-pki-monitor:ro'
+      - '/etc/systemd/system/timers.target.wants:/etc/systemd/system/timers.target.wants:ro'
+      - '/var/lib/systemd/timers:/var/lib/systemd/timers:ro'
     networks:
       - 'coolify'
+      - 'gamea-pki-app'
     labels:
       - 'traefik.enable=true'
       - 'traefik.docker.network=coolify'
@@ -67,7 +90,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 10s
+      start_period: 15s
     logging:
       driver: 'json-file'
       options:
@@ -77,6 +100,13 @@ services:
 networks:
   coolify:
     external: true
+  gamea-pki-app:
+    external: true
+    name: '${GAMEA_APP_NETWORK:-j68uqracufs0utok9sompah0}'
+
+secrets:
+  admin_db_password:
+    file: '/etc/gamea-pki/admin-db.pass'
 
 volumes:
   pki-admin-data:

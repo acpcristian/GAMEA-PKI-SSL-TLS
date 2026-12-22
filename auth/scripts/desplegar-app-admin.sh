@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# App administrativa GAMEA PKI — panel de solo lectura (v1).
+# App administrativa GAMEA PKI — panel de solo lectura enriquecida (v2).
 #
 # Clase C: publicar /admin exige ventana y autorización expresa.
-# No contiene secretos: no hay token de step-ca ni clave de provisioner.
+# No contiene secretos de step-ca: no hay token ni clave de provisioner.
+# La contraseña de PostgreSQL se guarda en /etc/gamea-pki/admin-db.pass (0600)
+# y se monta como Docker secret; el rol pki_admin_ro solo tiene SELECT.
 #
 # Uso:
 #   sudo bash auth/scripts/desplegar-app-admin.sh               # preflight (solo lectura)
@@ -26,6 +28,9 @@ APP_CONTAINER="gamea-pki-admin"
 MIDDLEWARE_FILE="/data/coolify/proxy/dynamic/authelia.yml"
 ROOT_CERT_DIR="/etc/gamea-pki"
 ROOT_CERT_FILE="${ROOT_CERT_DIR}/root_ca.crt"
+DB_SECRET_FILE="${ROOT_CERT_DIR}/admin-db.pass"
+APP_NETWORK="${GAMEA_APP_NETWORK:-j68uqracufs0utok9sompah0}"
+export GAMEA_APP_NETWORK="${APP_NETWORK}"
 BACKUP_ROOT="/var/backups/gamea-pki"
 BACKUP_DIR="${BACKUP_ROOT}/app-admin-$(date -u +%Y%m%dT%H%M%SZ)"
 CA_CONTAINER=""
@@ -112,7 +117,20 @@ check_prereqs() {
   [[ -f "${COMPOSE_FILE}" ]] || fail "No existe ${COMPOSE_FILE}"
   [[ -f "${APP_DIR}/Dockerfile" ]] || fail "No existe ${APP_DIR}/Dockerfile"
   [[ -f "${APP_DIR}/app.py" ]] || fail "No existe ${APP_DIR}/app.py"
-  ok "Archivos de la app presentes"
+  [[ -f "${APP_DIR}/templates/dashboard.html" ]] || fail "No existe ${APP_DIR}/templates/dashboard.html"
+  ok "Archivos de la app v2 presentes"
+
+  if [[ -s "${DB_SECRET_FILE}" && "$(stat -c '%a' "${DB_SECRET_FILE}")" == "600" ]]; then
+    ok "Secreto de PostgreSQL presente (${DB_SECRET_FILE}, 0600)"
+  else
+    fail "Falta ${DB_SECRET_FILE} o no tiene modo 0600 (crear rol pki_admin_ro antes de desplegar)"
+  fi
+
+  if docker network inspect "${APP_NETWORK}" >/dev/null 2>&1; then
+    ok "Red de la app PKI presente: ${APP_NETWORK}"
+  else
+    fail "No existe la red ${APP_NETWORK} (necesaria para consultar gamea-step-db)"
+  fi
 
   check_middleware
 
@@ -179,9 +197,15 @@ backup_state() {
     echo "ca_container=${CA_CONTAINER}"
     docker inspect -f 'contenedor_previo={{.Name}} imagen={{.Image}} estado={{.State.Status}}' \
       "${APP_CONTAINER}" 2>/dev/null || echo "contenedor_previo=ausente"
+    echo "app_network=${APP_NETWORK}"
   } > "${BACKUP_DIR}/pre-state.txt"
   chmod 600 "${BACKUP_DIR}/pre-state.txt"
-  ok "Estado previo en ${BACKUP_DIR}/pre-state.txt"
+  cp -a "${COMPOSE_FILE}" "${BACKUP_DIR}/docker-compose.yml.pre" 2>/dev/null || true
+  if docker ps -a --filter "name=^/${APP_CONTAINER}$" --format '{{.Names}}' | grep -qx "${APP_CONTAINER}"; then
+    docker cp "${APP_CONTAINER}:/data/audit.log" "${BACKUP_DIR}/audit.log.pre" >/dev/null 2>&1 || true
+  fi
+  chmod -R go-rwx "${BACKUP_DIR}" 2>/dev/null || true
+  ok "Estado previo en ${BACKUP_DIR} (sin secretos)"
 }
 
 wait_healthy() {
@@ -239,6 +263,14 @@ apply() {
     || fail "Router en conflicto con PathPrefix(/admin); retirar el backend temporal A17 antes de desplegar"
   prepare_root_cert
   backup_state
+
+  if docker image inspect 'gamea-pki-admin:local' >/dev/null 2>&1; then
+    ROLLBACK_TAG="gamea-pki-admin:rollback-$(date -u +%Y%m%dT%H%M%SZ)"
+    docker tag 'gamea-pki-admin:local' "${ROLLBACK_TAG}"
+    echo "${ROLLBACK_TAG}" > "${BACKUP_DIR}/rollback-image-tag.txt"
+    chmod 600 "${BACKUP_DIR}/rollback-image-tag.txt"
+    ok "Imagen previa etiquetada para rollback: ${ROLLBACK_TAG}"
+  fi
 
   docker compose -f "${COMPOSE_FILE}" config -q || fail "Compose inválido"
   ok "Compose validado"

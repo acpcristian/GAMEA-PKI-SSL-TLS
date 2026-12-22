@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Validación de solo lectura de la app administrativa GAMEA PKI (panel v1).
+# Validación de solo lectura de la app administrativa GAMEA PKI (panel v2).
 #
 # Clase A: no crea, retira ni reinicia contenedores; no modifica configuración,
 # firewall ni DNS. No solicita ni imprime cookies, tokens ni códigos TOTP.
@@ -82,7 +82,7 @@ fi
 # ---------------------------------------------------------------------------
 section "2. Respuestas externas sin sesión (esperado 302/401 en /admin)"
 
-for p in /admin /admin/ /admin/healthz /admin/readyz /admin/api/me /admin/api/ca/health /admin/api/audit; do
+for p in /admin /admin/ /admin/healthz /admin/readyz /admin/api/me /admin/api/ca/health /admin/api/audit /admin/api/system/health /admin/api/inventory /admin/root-ca.crt; do
   code="$(probe "$p")"
   case "${code}" in
     302|401) ok "${p} -> ${code} (interceptado por Authelia)" ;;
@@ -140,10 +140,11 @@ else
   fi
 
   nets="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "${APP_CONTAINER}" | tr -s ' ' | sed 's/ *$//')"
-  if [[ "${nets}" == "coolify" ]]; then
-    ok "red: ${nets}"
+  app_net="${GAMEA_APP_NETWORK:-j68uqracufs0utok9sompah0}"
+  if [[ " ${nets} " == *" coolify "* && " ${nets} " == *" ${app_net} "* ]]; then
+    ok "redes: ${nets} (coolify + red de la app PKI)"
   else
-    warn "red: ${nets:-?} (esperada solo coolify)"
+    fail "redes: ${nets:-?} (esperadas coolify y ${app_net})"
   fi
 
   rule="$(docker inspect -f '{{index .Config.Labels "traefik.http.routers.pki-admin.rule"}}' "${APP_CONTAINER}")"

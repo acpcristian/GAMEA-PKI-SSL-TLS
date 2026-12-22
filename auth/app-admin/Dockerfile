@@ -1,7 +1,8 @@
-# App administrativa GAMEA PKI — panel de solo lectura (v1)
+# App administrativa GAMEA PKI — panel de solo lectura enriquecida (v2)
 # - Imagen base fijada por tag y digest (Docker Hub, verificado 2026-12-15)
-# - Usuario no root, sin paquetes extra (healthcheck con Python stdlib)
-# - Sin secretos: no monta token ni clave de provisioner
+# - Usuario no root, healthcheck con Python stdlib
+# - Sin secretos de step-ca: no monta token ni clave de provisioner
+# - La contraseña de PostgreSQL llega por Docker secret en /run/secrets
 
 FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 
@@ -21,6 +22,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app.py .
+COPY templates ./templates
 
 USER appuser
 

@@ -1,20 +1,25 @@
 #!/usr/bin/env python3
 """
-Panel administrativo GAMEA PKI — v1 (solo lectura).
+Panel administrativo GAMEA PKI — v2 (solo lectura enriquecida).
 
 - Protegido por Authelia forward-auth (middleware `authelia@file` en Traefik).
 - La identidad y los grupos llegan en cabeceras Remote-* que Traefik inyecta
   desde la respuesta de Authelia (`authResponseHeaders`). La app no lee cookies.
 - NO contiene secretos ni credenciales de step-ca: no emite, renueva ni revoca.
   La emisión sigue siendo por CLI con aprobación humana (docs/05-provisioners.md).
-- Solo consulta endpoints públicos de la CA (`/health`, `/1.0/version`,
-  `/1.0/roots`, `/1.0/crl`, `/1.0/provisioners`) con TLS verificado contra la
-  raíz montada en solo lectura. Si falta la raíz, la app no arranca.
-  Un `404` en `/1.0/crl` se informa como CRL deshabilitada, no como error.
-- RBAC por grupos, auditoría JSONL con rotación y rate limit por IP real.
+- Inventario: consulta PostgreSQL con un rol dedicado de solo lectura
+  (`pki_admin_ro`) sobre x509_certs/x509_certs_data/revoked_x509_certs.
+  La contraseña se inyecta por archivo (Docker secret), nunca por el navegador.
+- Salud: CA, PostgreSQL, portal HTTPS, Traefik, monitor local y timers systemd
+  (estado habilitado + último disparo visible por stamp files montados en ro).
+- Auditoría JSONL con rotación y exportación CSV/JSON.
+- Todos los métodos distintos de GET/HEAD/OPTIONS siguen respondiendo 405.
 - Se sirve con gunicorn (no usar app.run / `flask run` en producción).
 """
 
+import csv
+import hashlib
+import io
 import json
 import logging
 import os
@@ -25,8 +30,20 @@ from datetime import datetime, timezone
 from functools import wraps
 from typing import Dict, List, Optional, Tuple
 
+import psycopg
 import requests
-from flask import Flask, Blueprint, g, jsonify, render_template_string, request
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes
+from cryptography.x509.oid import ExtensionOID, NameOID
+from flask import (
+    Blueprint,
+    Flask,
+    Response,
+    g,
+    jsonify,
+    render_template,
+    request,
+)
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -61,6 +78,13 @@ def _env_https_url(name: str, default: str) -> str:
     return value
 
 
+def _env_http_url(name: str, default: str) -> str:
+    value = (os.getenv(name) or default).strip().rstrip('/')
+    if not (value.startswith('http://') or value.startswith('https://')):
+        raise SystemExit(f"Configuración inválida: {name} debe usar http(s)://")
+    return value
+
+
 def _require_root_cert(path: str) -> str:
     if not os.path.isfile(path) or os.path.getsize(path) == 0:
         raise SystemExit(
@@ -77,6 +101,17 @@ def _require_root_cert(path: str) -> str:
     return path
 
 
+def _read_secret_file(path: str) -> Optional[str]:
+    if not path:
+        return None
+    try:
+        with open(path, 'r', encoding='utf-8') as fh:
+            value = fh.read().strip()
+    except OSError:
+        return None
+    return value or None
+
+
 class Config:
     APP_ENV = os.getenv('APP_ENV', 'production').strip().lower()
     APP_HOST = os.getenv('APP_HOST', '0.0.0.0')
@@ -89,6 +124,35 @@ class Config:
     CA_TIMEOUT_SECONDS = _env_int('CA_TIMEOUT_SECONDS', 5, 1, 30)
     CA_MAX_RESPONSE_BYTES = _env_int('CA_MAX_RESPONSE_BYTES', 262144, 1024, 4194304)
 
+    PORTAL_URL = _env_https_url('PORTAL_URL', 'https://ssl.ca.elalto.gob.bo')
+    TRAEFIK_URL = _env_http_url('TRAEFIK_URL', 'http://coolify-proxy:80')
+    HEALTH_TIMEOUT_SECONDS = _env_int('HEALTH_TIMEOUT_SECONDS', 5, 1, 30)
+
+    DB_HOST = (os.getenv('DB_HOST') or 'gamea-step-db').strip()
+    DB_PORT = _env_int('DB_PORT', 5432, 1, 65535)
+    DB_NAME = (os.getenv('DB_NAME') or 'stepca').strip()
+    DB_USER = (os.getenv('DB_USER') or 'pki_admin_ro').strip()
+    DB_PASSWORD_FILE = (
+        os.getenv('DB_PASSWORD_FILE') or '/run/secrets/admin_db_password'
+    ).strip()
+    DB_PASSWORD = _read_secret_file(DB_PASSWORD_FILE)
+    DB_CONNECT_TIMEOUT = _env_int('DB_CONNECT_TIMEOUT', 5, 1, 30)
+    DB_STATEMENT_TIMEOUT_MS = _env_int('DB_STATEMENT_TIMEOUT_MS', 5000, 500, 60000)
+
+    MONITOR_STATE_DIR = (
+        os.getenv('MONITOR_STATE_DIR') or '/var/lib/gamea-pki-monitor'
+    ).strip()
+    SYSTEMD_TIMERS_DIR = (
+        os.getenv('SYSTEMD_TIMERS_DIR')
+        or '/etc/systemd/system/timers.target.wants'
+    ).strip()
+    SYSTEMD_STAMPS_DIR = (
+        os.getenv('SYSTEMD_STAMPS_DIR') or '/var/lib/systemd/timers'
+    ).strip()
+    INVENTORY_META_FILE = (
+        os.getenv('INVENTORY_META_FILE') or '/data/cert-meta.json'
+    ).strip()
+
     AUDIT_LOG_FILE = os.getenv('AUDIT_LOG_FILE', '/data/audit.log')
     AUDIT_MAX_BYTES = _env_int('AUDIT_MAX_BYTES', 5242880, 65536, 104857600)
 
@@ -96,13 +160,21 @@ class Config:
     TRUSTED_PROXY_HOPS = _env_int('TRUSTED_PROXY_HOPS', 1, 0, 5)
 
 
-# RBAC v1 (solo lectura). Los grupos llegan en Remote-Groups desde Authelia.
+# RBAC v2 (solo lectura). Los grupos llegan en Remote-Groups desde Authelia.
 RBAC: Dict[str, set] = {
-    'pki-admins': {'ca:read', 'provisioners:read', 'audit:read'},
-    'pki-operators': {'ca:read', 'audit:read'},
-    'pki-auditors': {'ca:read', 'audit:read'},
+    'pki-admins': {
+        'ca:read', 'provisioners:read', 'audit:read', 'inventory:read', 'system:read',
+    },
+    'pki-operators': {
+        'ca:read', 'audit:read', 'inventory:read', 'system:read',
+    },
+    'pki-auditors': {
+        'ca:read', 'audit:read', 'inventory:read', 'system:read',
+    },
 }
-ALL_PERMISSIONS = ('ca:read', 'provisioners:read', 'audit:read')
+ALL_PERMISSIONS = (
+    'ca:read', 'provisioners:read', 'audit:read', 'inventory:read', 'system:read',
+)
 
 app = Flask(__name__)
 app.config.update(
@@ -113,6 +185,19 @@ app.config.update(
     CA_ROOT_CERT=Config.CA_ROOT_CERT,
     CA_TIMEOUT_SECONDS=Config.CA_TIMEOUT_SECONDS,
     CA_MAX_RESPONSE_BYTES=Config.CA_MAX_RESPONSE_BYTES,
+    PORTAL_URL=Config.PORTAL_URL,
+    TRAEFIK_URL=Config.TRAEFIK_URL,
+    HEALTH_TIMEOUT_SECONDS=Config.HEALTH_TIMEOUT_SECONDS,
+    DB_HOST=Config.DB_HOST,
+    DB_PORT=Config.DB_PORT,
+    DB_NAME=Config.DB_NAME,
+    DB_USER=Config.DB_USER,
+    DB_PASSWORD_FILE=Config.DB_PASSWORD_FILE,
+    DB_CONNECT_TIMEOUT=Config.DB_CONNECT_TIMEOUT,
+    MONITOR_STATE_DIR=Config.MONITOR_STATE_DIR,
+    SYSTEMD_TIMERS_DIR=Config.SYSTEMD_TIMERS_DIR,
+    SYSTEMD_STAMPS_DIR=Config.SYSTEMD_STAMPS_DIR,
+    INVENTORY_META_FILE=Config.INVENTORY_META_FILE,
     AUDIT_LOG_FILE=Config.AUDIT_LOG_FILE,
     AUDIT_MAX_BYTES=Config.AUDIT_MAX_BYTES,
     RATE_LIMIT_PER_MINUTE=Config.RATE_LIMIT_PER_MINUTE,
@@ -139,6 +224,18 @@ logging.basicConfig(
 
 def client_ip() -> str:
     return request.remote_addr or 'unknown'
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def iso_utc(dt: Optional[datetime]) -> Optional[str]:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
 
 
 class SlidingWindowLimiter:
@@ -197,7 +294,6 @@ class AuditLog:
                 with open(self.path, 'a', encoding='utf-8') as fh:
                     fh.write(line + '\n')
         except OSError as exc:
-            # No romper la petición por un fallo de disco; dejar rastro en stderr.
             logger.error('No se pudo escribir auditoría: %s', exc)
         logger.info('AUDIT %s', line)
 
@@ -271,6 +367,71 @@ ca_client = CaClient(
 )
 
 
+class DbClient:
+    """Cliente PostgreSQL de solo lectura con credenciales desde archivo."""
+
+    def __init__(self, host: str, port: int, dbname: str, user: str,
+                 password: Optional[str], connect_timeout: int, statement_timeout_ms: int):
+        self.host = host
+        self.port = port
+        self.dbname = dbname
+        self.user = user
+        self._password = password
+        self.connect_timeout = connect_timeout
+        self.statement_timeout_ms = statement_timeout_ms
+
+    @property
+    def configured(self) -> bool:
+        return bool(self._password)
+
+    def _connect(self):
+        if not self._password:
+            raise RuntimeError('db_not_configured')
+        return psycopg.connect(
+            host=self.host,
+            port=self.port,
+            dbname=self.dbname,
+            user=self.user,
+            password=self._password,
+            connect_timeout=self.connect_timeout,
+            application_name='gamea-pki-admin',
+        )
+
+    def ping(self) -> Tuple[bool, Optional[str]]:
+        if not self.configured:
+            return False, 'db_not_configured'
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute('SET TRANSACTION READ ONLY')
+                    cur.execute(f'SET LOCAL statement_timeout = {int(self.statement_timeout_ms)}')
+                    cur.execute('SELECT 1')
+                    cur.fetchone()
+            return True, None
+        except Exception as exc:
+            logger.warning('PostgreSQL no disponible: %s', exc.__class__.__name__)
+            return False, exc.__class__.__name__
+
+    def query(self, sql: str, params: Optional[Tuple] = None) -> List[Tuple]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute('SET TRANSACTION READ ONLY')
+                cur.execute(f'SET LOCAL statement_timeout = {int(self.statement_timeout_ms)}')
+                cur.execute(sql, params or ())
+                return cur.fetchall()
+
+
+db_client = DbClient(
+    app.config['DB_HOST'],
+    app.config['DB_PORT'],
+    app.config['DB_NAME'],
+    app.config['DB_USER'],
+    Config.DB_PASSWORD,
+    app.config['DB_CONNECT_TIMEOUT'],
+    Config.DB_STATEMENT_TIMEOUT_MS,
+)
+
+
 def get_remote_identity() -> Dict:
     headers = request.headers
     raw_groups = headers.get('Remote-Groups', '')
@@ -294,7 +455,7 @@ def audit(action: str, resource: str, details: Optional[Dict] = None,
           success: bool = True) -> None:
     ident = getattr(g, 'identity', None) or {}
     entry = {
-        'timestamp': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+        'timestamp': utc_now().isoformat(timespec='seconds').replace('+00:00', 'Z'),
         'action': action,
         'resource': resource,
         'user': ident.get('user') or '-',
@@ -430,6 +591,361 @@ def security_headers(response):
 
 
 # =============================================================================
+# Inventario y salud
+# =============================================================================
+
+def _cert_name_cn(name) -> str:
+    attrs = name.get_attributes_for_oid(NameOID.COMMON_NAME)
+    return str(attrs[0].value) if attrs else ''
+
+
+def _aware_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _load_inventory_meta() -> Dict:
+    path = app.config['INVENTORY_META_FILE']
+    try:
+        with open(path, 'r', encoding='utf-8') as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.warning('Metadatos de inventario no legibles: %s', exc.__class__.__name__)
+        return {}
+
+
+def _parse_cert(serial: str, der: bytes, data_raw: Optional[bytes],
+                revoked: set, meta_map: Dict, now: datetime) -> Dict:
+    cert = x509.load_der_x509_certificate(der)
+    cn = _cert_name_cn(cert.subject)
+    issuer_cn = _cert_name_cn(cert.issuer)
+    dns_names: List[str] = []
+    ip_addresses: List[str] = []
+    try:
+        san = cert.extensions.get_extension_for_oid(ExtensionOID.SUBJECT_ALTERNATIVE_NAME).value
+        dns_names = [str(v) for v in san.get_values_for_type(x509.DNSName)]
+        ip_addresses = [str(v) for v in san.get_values_for_type(x509.IPAddress)]
+    except x509.ExtensionNotFound:
+        pass
+
+    not_before = getattr(cert, 'not_valid_before_utc', None)
+    if not_before is None:
+        not_before = _aware_utc(cert.not_valid_before)
+    not_after = getattr(cert, 'not_valid_after_utc', None)
+    if not_after is None:
+        not_after = _aware_utc(cert.not_valid_after)
+    not_before = _aware_utc(not_before)
+    not_after = _aware_utc(not_after)
+
+    provisioner = ''
+    provisioner_type = ''
+    if data_raw:
+        try:
+            data_json = json.loads(bytes(data_raw).decode('utf-8'))
+            prov = data_json.get('provisioner') if isinstance(data_json, dict) else {}
+            if isinstance(prov, dict):
+                provisioner = str(prov.get('name') or '')
+                provisioner_type = str(prov.get('type') or '')
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            pass
+
+    metadata = meta_map.get(serial) or meta_map.get(cn) or {}
+    if not isinstance(metadata, dict):
+        metadata = {}
+
+    days_left = int((not_after - now).total_seconds() // 86400)
+    is_revoked = serial in revoked
+    if is_revoked:
+        status = 'revoked'
+        severity = 'critical'
+    elif not_after <= now:
+        status = 'expired'
+        severity = 'critical'
+    elif days_left <= 7:
+        status = 'expiring'
+        severity = 'critical'
+    elif days_left <= 30:
+        status = 'expiring'
+        severity = 'warning'
+    else:
+        status = 'active'
+        severity = 'ok'
+
+    return {
+        'serial': serial,
+        'serial_hex': format(cert.serial_number, 'x'),
+        'cn': cn,
+        'sans': {'dns': dns_names, 'ip': ip_addresses},
+        'issuer_cn': issuer_cn,
+        'not_before': iso_utc(not_before),
+        'not_after': iso_utc(not_after),
+        'days_left': days_left,
+        'status': status,
+        'severity': severity,
+        'revoked': is_revoked,
+        'provisioner': provisioner,
+        'provisioner_type': provisioner_type,
+        'fingerprint_sha256': cert.fingerprint(hashes.SHA256()).hex(),
+        'metadata': metadata,
+    }
+
+
+def _inventory_items() -> Tuple[List[Dict], int]:
+    rows = db_client.query(
+        'SELECT c.nkey, c.nvalue, d.nvalue '
+        'FROM x509_certs c LEFT JOIN x509_certs_data d ON c.nkey = d.nkey'
+    )
+    try:
+        revoked_rows = db_client.query(
+            "SELECT convert_from(nkey, 'UTF8') FROM revoked_x509_certs"
+        )
+        revoked = {str(row[0]) for row in revoked_rows}
+    except Exception as exc:
+        logger.warning('No se pudo leer revoked_x509_certs: %s', exc.__class__.__name__)
+        revoked = set()
+
+    meta_map = _load_inventory_meta()
+    now = utc_now()
+    items: List[Dict] = []
+    parse_errors = 0
+    for nkey, der, data_raw in rows:
+        try:
+            serial = bytes(nkey).decode('utf-8') if isinstance(
+                nkey, (bytes, bytearray, memoryview)
+            ) else str(nkey)
+            der_bytes = bytes(der) if isinstance(
+                der, (bytes, bytearray, memoryview)
+            ) else bytes(der or b'')
+            data_bytes = bytes(data_raw) if isinstance(
+                data_raw, (bytes, bytearray, memoryview)
+            ) else (data_raw if isinstance(data_raw, bytes) else None)
+            items.append(_parse_cert(serial, der_bytes, data_bytes, revoked, meta_map, now))
+        except Exception as exc:
+            parse_errors += 1
+            logger.warning('Certificado no parseable: %s', exc.__class__.__name__)
+    items.sort(key=lambda item: item['not_after'] or '')
+    return items, parse_errors
+
+
+def _inventory_summary(items: List[Dict]) -> Dict:
+    summary = {'total': len(items), 'active': 0, 'expiring': 0, 'revoked': 0, 'expired': 0}
+    for item in items:
+        status = item.get('status')
+        if status in summary:
+            summary[status] += 1
+    return summary
+
+
+def _filter_inventory(items: List[Dict], q: str, status: str) -> List[Dict]:
+    q_norm = (q or '').strip().lower()
+    status_norm = (status or '').strip().lower()
+    filtered = []
+    for item in items:
+        if status_norm and item.get('status') != status_norm:
+            continue
+        if q_norm:
+            haystack = ' '.join([
+                str(item.get('serial', '')),
+                str(item.get('serial_hex', '')),
+                str(item.get('cn', '')),
+                str(item.get('issuer_cn', '')),
+                str(item.get('provisioner', '')),
+                ' '.join(item.get('sans', {}).get('dns', [])),
+                ' '.join(item.get('sans', {}).get('ip', [])),
+                json.dumps(item.get('metadata', {}), ensure_ascii=False),
+            ]).lower()
+            if q_norm not in haystack:
+                continue
+        filtered.append(item)
+    return filtered
+
+
+def _ca_json(path: str) -> Tuple[Optional[Dict], Optional[Dict]]:
+    result, error = ca_client.get(path)
+    if error:
+        return None, error
+    _status, ctype, raw = result
+    try:
+        if 'json' in ctype.lower() or raw.lstrip().startswith((b'{', b'[')):
+            return json.loads(raw.decode('utf-8')), None
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None, {'error': 'ca_invalid_json'}
+    return None, {'error': 'ca_non_json'}
+
+
+def _root_ca_info() -> Dict:
+    try:
+        with open(app.config['CA_ROOT_CERT'], 'rb') as fh:
+            raw = fh.read()
+        cert = x509.load_pem_x509_certificate(raw)
+        not_before = getattr(cert, 'not_valid_before_utc', None) or _aware_utc(cert.not_valid_before)
+        not_after = getattr(cert, 'not_valid_after_utc', None) or _aware_utc(cert.not_valid_after)
+        return {
+            'ok': True,
+            'sha256': hashlib.sha256(raw).hexdigest(),
+            'subject': cert.subject.rfc4514_string(),
+            'issuer': cert.issuer.rfc4514_string(),
+            'not_before': iso_utc(_aware_utc(not_before)),
+            'not_after': iso_utc(_aware_utc(not_after)),
+            'download_url': f'{BASE_PATH}/root-ca.crt',
+        }
+    except Exception as exc:
+        logger.warning('No se pudo leer la raíz de la CA: %s', exc.__class__.__name__)
+        return {'ok': False, 'error': 'root_ca_unreadable'}
+
+
+def _read_monitor() -> Dict:
+    state_dir = app.config['MONITOR_STATE_DIR']
+    state_entries: List[Dict] = []
+    history_entries: List[Dict] = []
+    errors: List[str] = []
+
+    state_path = os.path.join(state_dir, 'state.tsv')
+    try:
+        with open(state_path, 'r', encoding='utf-8') as fh:
+            for line in fh:
+                parts = line.rstrip('\n').split('\t')
+                if len(parts) >= 2:
+                    state_entries.append({
+                        'key': parts[0],
+                        'status': parts[1],
+                        'updated_at': parts[2] if len(parts) > 2 else None,
+                    })
+    except OSError as exc:
+        errors.append(f'state.tsv:{exc.__class__.__name__}')
+
+    history_path = os.path.join(state_dir, 'history.log')
+    try:
+        with open(history_path, 'r', encoding='utf-8') as fh:
+            lines = fh.readlines()[-40:]
+        for line in lines:
+            parts = line.rstrip('\n').split('\t')
+            if len(parts) >= 4:
+                history_entries.append({
+                    'timestamp': parts[0],
+                    'severity': parts[1],
+                    'key': parts[2],
+                    'status': parts[3],
+                    'message': parts[4] if len(parts) > 4 else '',
+                })
+    except OSError as exc:
+        errors.append(f'history.log:{exc.__class__.__name__}')
+
+    return {'state': state_entries, 'history': history_entries, 'errors': errors}
+
+
+def _read_timers() -> List[Dict]:
+    timers = []
+    for name in (
+        'gamea-pki-backup.timer',
+        'gamea-pki-monitor.timer',
+        'gamea-pki-portal-tls.timer',
+    ):
+        link = os.path.join(app.config['SYSTEMD_TIMERS_DIR'], name)
+        stamp = os.path.join(app.config['SYSTEMD_STAMPS_DIR'], f'stamp-{name}')
+        last_trigger = None
+        try:
+            last_trigger = iso_utc(datetime.fromtimestamp(os.path.getmtime(stamp), tz=timezone.utc))
+        except OSError:
+            pass
+        timers.append({
+            'name': name,
+            'enabled': os.path.islink(link) or os.path.exists(link),
+            'last_trigger_utc': last_trigger,
+        })
+    return timers
+
+
+def _check_http(url: str, verify=None) -> Dict:
+    try:
+        resp = requests.get(
+            url,
+            verify=verify if verify is not None else True,
+            timeout=app.config['HEALTH_TIMEOUT_SECONDS'],
+            allow_redirects=False,
+        )
+        return {'ok': True, 'status_code': resp.status_code}
+    except requests.RequestException as exc:
+        return {'ok': False, 'error': exc.__class__.__name__}
+
+
+def _system_health_payload() -> Dict:
+    checks: Dict[str, Dict] = {}
+    ca_health, ca_error = _ca_json('/health')
+    checks['ca_health'] = {
+        'ok': bool(ca_health and ca_health.get('status') == 'ok'),
+        'status': (ca_health or {}).get('status'),
+        'error': (ca_error or {}).get('error'),
+    }
+    ca_version, version_error = _ca_json('/1.0/version')
+    checks['ca_version'] = {
+        'ok': bool(ca_version and ca_version.get('version')),
+        'version': (ca_version or {}).get('version'),
+        'error': (version_error or {}).get('error'),
+    }
+    db_ok, db_error = db_client.ping()
+    checks['postgres'] = {
+        'ok': db_ok,
+        'database': app.config['DB_NAME'],
+        'error': db_error,
+    }
+    checks['portal_https'] = _check_http(app.config['PORTAL_URL'] + '/', verify=app.config['CA_ROOT_CERT'])
+    checks['traefik'] = _check_http(app.config['TRAEFIK_URL'] + '/')
+
+    inventory_summary = None
+    inventory_alerts: List[Dict] = []
+    inventory_error = None
+    if db_client.configured:
+        try:
+            items, parse_errors = _inventory_items()
+            inventory_summary = _inventory_summary(items)
+            inventory_summary['parse_errors'] = parse_errors
+            inventory_alerts = [
+                {
+                    'serial': item['serial'],
+                    'cn': item['cn'],
+                    'not_after': item['not_after'],
+                    'days_left': item['days_left'],
+                    'status': item['status'],
+                    'severity': item['severity'],
+                }
+                for item in items
+                if item['status'] in ('expiring', 'expired')
+            ][:20]
+        except Exception as exc:
+            inventory_error = exc.__class__.__name__
+    else:
+        inventory_error = 'db_not_configured'
+
+    monitor = _read_monitor()
+    timers = _read_timers()
+    critical = [
+        name for name, check in checks.items()
+        if not check.get('ok') and name not in ('traefik',)
+    ]
+    if inventory_summary and inventory_summary.get('expired', 0) > 0:
+        critical.append('inventory_expired')
+    return {
+        'ok': True,
+        'timestamp': iso_utc(utc_now()),
+        'status': 'degraded' if critical else 'ok',
+        'checks': checks,
+        'root_ca': _root_ca_info(),
+        'inventory': {
+            'summary': inventory_summary,
+            'alerts': inventory_alerts,
+            'error': inventory_error,
+        },
+        'monitor': monitor,
+        'timers': timers,
+    }
+
+
+# =============================================================================
 # Blueprint /admin
 # =============================================================================
 
@@ -468,8 +984,8 @@ def dashboard():
     g.csp_nonce = nonce
     ident = g.identity
     audit('PANEL_VIEW', 'dashboard')
-    return render_template_string(
-        DASHBOARD_TEMPLATE,
+    return render_template(
+        'dashboard.html',
         nonce=nonce,
         identity=ident,
         perms=g.permissions,
@@ -561,6 +1077,91 @@ def api_ca_provisioners():
     return _ca_endpoint('/1.0/provisioners', 'CA_PROVISIONERS')
 
 
+@bp.route('/api/system/health')
+@require_auth('system:read')
+def api_system_health():
+    payload = _system_health_payload()
+    audit('SYSTEM_HEALTH_READ', 'system/health', {
+        'status': payload.get('status'),
+        'checks': {k: bool(v.get('ok')) for k, v in payload.get('checks', {}).items()},
+    })
+    return jsonify(payload)
+
+
+@bp.route('/api/inventory')
+@require_auth('inventory:read')
+def api_inventory():
+    if not db_client.configured:
+        abort_json(503, 'db_not_configured', 'Inventario no configurado')
+    limit = _query_int('limit', 200, 1, 1000)
+    offset = _query_int('offset', 0, 0, 100000)
+    q = request.args.get('q', '')
+    status = request.args.get('status', '').strip().lower()
+    if status and status not in ('active', 'expiring', 'revoked', 'expired'):
+        abort_json(400, 'bad_request', 'status inválido')
+
+    try:
+        items, parse_errors = _inventory_items()
+    except Exception as exc:
+        logger.warning('Inventario no disponible: %s', exc.__class__.__name__)
+        audit('INVENTORY_READ', 'inventory', {'error': exc.__class__.__name__}, success=False)
+        resp = jsonify({'ok': False, 'error': 'db_unavailable'})
+        resp.status_code = 503
+        return resp
+
+    summary = _inventory_summary(items)
+    summary['parse_errors'] = parse_errors
+    filtered = _filter_inventory(items, q, status)
+    total = len(filtered)
+    page = filtered[offset:offset + limit]
+    audit('INVENTORY_READ', 'inventory', {
+        'returned': len(page),
+        'total': total,
+        'filters': {'q': q or None, 'status': status or None},
+    })
+    return jsonify({
+        'ok': True,
+        'items': page,
+        'total': total,
+        'limit': limit,
+        'offset': offset,
+        'summary': summary,
+        'generated_at': iso_utc(utc_now()),
+    })
+
+
+@bp.route('/api/root-ca')
+@require_auth('ca:read')
+def api_root_ca_info():
+    info = _root_ca_info()
+    audit('ROOT_CA_INFO', 'root_ca', {'ok': info.get('ok')}, success=bool(info.get('ok')))
+    if not info.get('ok'):
+        resp = jsonify(info)
+        resp.status_code = 503
+        return resp
+    return jsonify({'ok': True, **info})
+
+
+@bp.route('/root-ca.crt')
+@require_auth('ca:read')
+def download_root_ca():
+    try:
+        with open(app.config['CA_ROOT_CERT'], 'rb') as fh:
+            raw = fh.read()
+    except OSError:
+        abort_json(503, 'root_ca_unreadable', 'No se pudo leer la raíz de la CA')
+    sha256 = hashlib.sha256(raw).hexdigest()
+    audit('ROOT_CA_DOWNLOAD', 'root_ca', {'sha256': sha256})
+    return Response(
+        raw,
+        mimetype='application/x-pem-file',
+        headers={
+            'Content-Disposition': 'attachment; filename="GAMEA-Root-CA.crt"',
+            'X-Content-SHA256': sha256,
+        },
+    )
+
+
 def _query_int(name: str, default: int, minimum: int, maximum: int) -> int:
     raw = request.args.get(name)
     if raw is None or raw == '':
@@ -574,18 +1175,13 @@ def _query_int(name: str, default: int, minimum: int, maximum: int) -> int:
     return value
 
 
-@bp.route('/api/audit')
-@require_auth('audit:read')
-def api_audit():
-    limit = _query_int('limit', 100, 1, 200)
-    offset = _query_int('offset', 0, 0, 100000)
+def _filtered_audit_entries() -> Tuple[List[Dict], Dict]:
     user_filter = request.args.get('user') or None
     action_filter = request.args.get('action') or None
     success_filter = request.args.get('success') or None
     since = request.args.get('since') or None
     if success_filter is not None and success_filter.lower() not in ('true', 'false'):
         abort_json(400, 'bad_request', 'success debe ser true o false')
-
     entries = []
     for entry in audit_store.read_entries():
         if user_filter and entry.get('user') != user_filter:
@@ -601,20 +1197,28 @@ def api_audit():
         if since and str(entry.get('timestamp', '')) < since:
             continue
         entries.append(entry)
-
     entries.sort(key=lambda item: str(item.get('timestamp', '')), reverse=True)
+    filters = {
+        'user': user_filter,
+        'action': action_filter,
+        'success': success_filter,
+        'since': since,
+    }
+    return entries, filters
+
+
+@bp.route('/api/audit')
+@require_auth('audit:read')
+def api_audit():
+    limit = _query_int('limit', 100, 1, 200)
+    offset = _query_int('offset', 0, 0, 100000)
+    entries, filters = _filtered_audit_entries()
     total = len(entries)
     page = entries[offset:offset + limit]
-
     audit('AUDIT_READ', 'audit', {
         'returned': len(page),
         'total': total,
-        'filters': {
-            'user': user_filter,
-            'action': action_filter,
-            'success': success_filter,
-            'since': since,
-        },
+        'filters': filters,
     })
     return jsonify({
         'ok': True,
@@ -625,241 +1229,40 @@ def api_audit():
     })
 
 
+@bp.route('/api/audit/export')
+@require_auth('audit:read')
+def api_audit_export():
+    fmt = (request.args.get('format') or 'json').strip().lower()
+    if fmt not in ('json', 'csv'):
+        abort_json(400, 'bad_request', 'format debe ser json o csv')
+    entries, filters = _filtered_audit_entries()
+    audit('AUDIT_EXPORT', 'audit', {'format': fmt, 'count': len(entries), 'filters': filters})
+    if fmt == 'json':
+        return Response(
+            json.dumps(entries, ensure_ascii=False, indent=2),
+            mimetype='application/json',
+            headers={'Content-Disposition': 'attachment; filename="gamea-pki-audit.json"'},
+        )
+    output = io.StringIO()
+    fieldnames = [
+        'timestamp', 'action', 'resource', 'user', 'name', 'email',
+        'groups', 'ip', 'success', 'details',
+    ]
+    writer = csv.DictWriter(output, fieldnames=fieldnames)
+    writer.writeheader()
+    for entry in entries:
+        row = {field: entry.get(field, '') for field in fieldnames}
+        row['groups'] = ';'.join(entry.get('groups') or [])
+        row['details'] = json.dumps(entry.get('details') or {}, ensure_ascii=False)
+        writer.writerow(row)
+    return Response(
+        output.getvalue(),
+        mimetype='text/csv',
+        headers={'Content-Disposition': 'attachment; filename="gamea-pki-audit.csv"'},
+    )
+
+
 app.register_blueprint(bp)
-
-
-# =============================================================================
-# Plantilla del dashboard (sin recursos externos, CSP con nonce)
-# =============================================================================
-
-DASHBOARD_TEMPLATE = """
-<!DOCTYPE html>
-<html lang="es">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GAMEA PKI — Panel administrativo</title>
-    <style nonce="{{ nonce }}">
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-               background: #f2f4f7; color: #1f2933; line-height: 1.55; }
-        header { background: #14213d; color: #fff; padding: 1rem 2rem;
-                 display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between;
-                 align-items: center; }
-        header h1 { font-size: 1.25rem; font-weight: 600; }
-        .identity { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; font-size: .9rem; }
-        .pill { background: #1f3a68; padding: .2rem .7rem; border-radius: 999px; }
-        a.logout { color: #fff; background: #6b7280; padding: .35rem .8rem; border-radius: 4px;
-                   text-decoration: none; font-size: .85rem; }
-        a.logout:hover { background: #4b5563; }
-        .banner { background: #fff4d6; color: #7a4b00; border-bottom: 1px solid #f0d58a;
-                  padding: .55rem 2rem; font-size: .88rem; }
-        main { max-width: 1100px; margin: 1.5rem auto; padding: 0 1rem; }
-        .tabs { display: flex; gap: .25rem; border-bottom: 1px solid #d9dee7; margin-bottom: 1rem; }
-        .tab { background: none; border: none; border-bottom: 2px solid transparent;
-               padding: .7rem 1.1rem; cursor: pointer; font-size: .95rem; color: #475569; }
-        .tab.active { color: #14213d; border-bottom-color: #14213d; font-weight: 600; }
-        .panel { display: none; }
-        .panel.active { display: block; }
-        .card { background: #fff; border: 1px solid #dde3ec; border-radius: 8px;
-                padding: 1.25rem; margin-bottom: 1rem; }
-        .card h2 { font-size: 1rem; margin-bottom: .75rem; color: #14213d; }
-        .row { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-bottom: .75rem; }
-        .btn { background: #14213d; color: #fff; border: none; border-radius: 4px;
-               padding: .5rem .9rem; cursor: pointer; font-size: .88rem; }
-        .btn:hover { background: #1f3a68; }
-        .btn[disabled] { opacity: .5; cursor: not-allowed; }
-        input, select { padding: .45rem .55rem; border: 1px solid #cbd5e1; border-radius: 4px;
-                        font-size: .9rem; background: #fff; }
-        output, pre { display: block; white-space: pre-wrap; word-break: break-word;
-                      background: #0f172a; color: #e2e8f0; border-radius: 6px; padding: .85rem;
-                      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-                      font-size: .82rem; max-height: 420px; overflow: auto; }
-        output.error { background: #7f1d1d; }
-        table { width: 100%; border-collapse: collapse; font-size: .85rem; }
-        th, td { text-align: left; padding: .45rem .5rem; border-bottom: 1px solid #e5e9f0;
-                 vertical-align: top; }
-        .ok { color: #166534; font-weight: 600; }
-        .bad { color: #b91c1c; font-weight: 600; }
-        .perm { display: flex; justify-content: space-between; padding: .3rem 0;
-                border-bottom: 1px dashed #e5e9f0; }
-        .muted { color: #64748b; font-size: .85rem; }
-        code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-               background: #eef2f7; padding: .05rem .3rem; border-radius: 3px; }
-        .spaced-top { margin-top: .75rem; }
-    </style>
-</head>
-<body>
-    <header>
-        <h1>GAMEA PKI · Panel administrativo</h1>
-        <div class="identity">
-            <span class="pill">{{ identity['name'] or identity['user'] }} ({{ identity['user'] }})</span>
-            <span class="pill">{{ identity['email'] or 'sin correo' }}</span>
-            <a class="logout" href="/auth/api/logout">Cerrar sesión</a>
-        </div>
-    </header>
-    <div class="banner">
-        Panel de <strong>solo lectura</strong>: consulta estado de la CA, raíces y auditoría.
-        La emisión, renovación y revocación se realizan por CLI con aprobación (docs/05).
-    </div>
-    <main>
-        <div class="tabs" role="tablist">
-            <button class="tab active" data-tab="resumen" type="button">Resumen</button>
-            <button class="tab" data-tab="ca" type="button">Autoridad Certificadora</button>
-            <button class="tab" data-tab="auditoria" type="button">Auditoría</button>
-        </div>
-
-        <section id="panel-resumen" class="panel active">
-            <div class="card">
-                <h2>Identidad y permisos</h2>
-                <p class="muted">Grupos: {{ identity['groups'] | join(', ') or 'ninguno' }}</p>
-                <div class="spaced-top">
-                    {% for perm in all_permissions %}
-                    <div class="perm">
-                        <span>{{ perm }}</span>
-                        <span class="{{ 'ok' if perm in perms else 'bad' }}">
-                            {{ 'permitido' if perm in perms else 'denegado' }}
-                        </span>
-                    </div>
-                    {% endfor %}
-                </div>
-            </div>
-        </section>
-
-        <section id="panel-ca" class="panel">
-            <div class="card">
-                <h2>Estado de la CA</h2>
-                <div class="row">
-                    <button class="btn" type="button" data-action="health">Consultar /health</button>
-                    <button class="btn" type="button" data-action="version">Consultar versión</button>
-                    <button class="btn" type="button" data-action="roots">Ver raíces</button>
-                    <button class="btn" type="button" data-action="crl">Ver CRL</button>
-                    {% if 'provisioners:read' in perms %}
-                    <button class="btn" type="button" data-action="provisioners">Ver provisioners</button>
-                    {% endif %}
-                </div>
-                <output id="ca-output" hidden></output>
-            </div>
-        </section>
-
-        <section id="panel-auditoria" class="panel">
-            <div class="card">
-                <h2>Log de auditoría del panel</h2>
-                <div class="row">
-                    <input id="audit-user" type="text" placeholder="Usuario" aria-label="Filtrar por usuario">
-                    <input id="audit-action" type="text" placeholder="Acción" aria-label="Filtrar por acción">
-                    <select id="audit-success" aria-label="Filtrar por resultado">
-                        <option value="">Todos</option>
-                        <option value="true">Éxito</option>
-                        <option value="false">Fallido</option>
-                    </select>
-                    <button class="btn" type="button" data-action="audit">Buscar</button>
-                </div>
-                <output id="audit-output" hidden></output>
-            </div>
-        </section>
-    </main>
-
-    <script nonce="{{ nonce }}">
-    (function () {
-        'use strict';
-        var BASE = '/admin';
-
-        function el(id) { return document.getElementById(id); }
-
-        function showOutput(id, payload, isError) {
-            var node = el(id);
-            node.hidden = false;
-            node.classList.toggle('error', Boolean(isError));
-            node.textContent = typeof payload === 'string'
-                ? payload
-                : JSON.stringify(payload, null, 2);
-        }
-
-        function activateTab(name) {
-            document.querySelectorAll('.tab').forEach(function (tab) {
-                tab.classList.toggle('active', tab.getAttribute('data-tab') === name);
-            });
-            document.querySelectorAll('.panel').forEach(function (panel) {
-                panel.classList.toggle('active', panel.id === 'panel-' + name);
-            });
-        }
-
-        async function apiGet(path) {
-            var resp = await fetch(BASE + path, {
-                method: 'GET',
-                credentials: 'same-origin',
-                headers: { 'Accept': 'application/json' }
-            });
-            var data;
-            try {
-                data = await resp.json();
-            } catch (e) {
-                data = { ok: false, error: 'invalid_response' };
-            }
-            var ok = resp.ok && data && data.ok !== false;
-            return { ok: ok, status: resp.status, data: data };
-        }
-
-        var CA_ENDPOINTS = {
-            health: '/api/ca/health',
-            version: '/api/ca/version',
-            roots: '/api/ca/roots',
-            crl: '/api/ca/crl',
-            provisioners: '/api/ca/provisioners'
-        };
-
-        async function queryCa(kind) {
-            var path = CA_ENDPOINTS[kind];
-            if (!path) { return; }
-            showOutput('ca-output', 'Consultando ' + path + ' ...', false);
-            try {
-                var res = await apiGet(path);
-                showOutput('ca-output', res.data, !res.ok);
-            } catch (e) {
-                showOutput('ca-output', 'Error de red: ' + e.message, true);
-            }
-        }
-
-        async function queryAudit() {
-            var params = new URLSearchParams();
-            var user = el('audit-user').value.trim();
-            var action = el('audit-action').value.trim();
-            var success = el('audit-success').value;
-            if (user) { params.set('user', user); }
-            if (action) { params.set('action', action); }
-            if (success) { params.set('success', success); }
-            params.set('limit', '100');
-            showOutput('audit-output', 'Consultando auditoría ...', false);
-            try {
-                var res = await apiGet('/api/audit?' + params.toString());
-                showOutput('audit-output', res.data, !res.ok);
-            } catch (e) {
-                showOutput('audit-output', 'Error de red: ' + e.message, true);
-            }
-        }
-
-        document.querySelectorAll('.tab').forEach(function (tab) {
-            tab.addEventListener('click', function () {
-                activateTab(tab.getAttribute('data-tab'));
-            });
-        });
-
-        document.querySelectorAll('[data-action]').forEach(function (button) {
-            button.addEventListener('click', function () {
-                var action = button.getAttribute('data-action');
-                if (action === 'audit') {
-                    queryAudit();
-                } else {
-                    queryCa(action);
-                }
-            });
-        });
-    })();
-    </script>
-</body>
-</html>
-"""
 
 
 if __name__ == '__main__':
