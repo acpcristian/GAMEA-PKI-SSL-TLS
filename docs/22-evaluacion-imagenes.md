@@ -340,7 +340,9 @@ Pendientes que permanecen abiertos (al 2026-12-21):
 ### 8.6 Cierre de pendientes de §8.5 (2026-12-22)
 
 - **(2) Ventana `step-ca 0.31.0`: ejecutada** (`ea2107a`, deploy
-  `pddsn5rcm…`); resultados en §9.5 y `docs/23` §11.
+  `pddsn5rcm…`); resultados en §9.5 y `docs/23` §11. El escaneo nativo
+  posterior se completó el 2026-12-22 02:38–02:43Z (CA `update_available`,
+  9 C / 37 H únicas; portal y PostgreSQL `ok`).
 - **(3) Rotación de passphrase: ejecutada** sobre el provisioner real
   `clientes` (no existe `certificado`), conservando `kid` y clave pública;
   emisión y revocación validadas; la passphrase anterior ya no descifra.
@@ -441,5 +443,4 @@ en `docs/23` §11.
   `GHSA-f5wc-c3c7-36mc`, `GHSA-rm3j-f69w-wqmq` (`x/crypto`), y `GO-2026-6612`
   repetida en `x/net` y `stdlib`; todas corregibles solo recompilando el
   binario upstream. Seguimiento: actualizar a `0.31.1` estable cuando salga.
-- **Pendiente:** el escáner nativo de Coolify aún no había procesado la nueva
-  etiqueta `ea2107a` al cierre (último dato: imagen `01568ff`, 11 C / 47 H).
+- **Escaneo nativo (completado 2026-12-22):** Coolify escaneó las tres imágenes nuevas: portal `ok` (02:43:16Z), PostgreSQL `ok` (02:38:37Z) y CA `update_available` (02:41:03Z). Resumen de la app: **46 problemas (9 C / 37 H), 0 explotados**, frente a 58 (11 C / 47 H) de `01568ff`. El detalle de hallazgos de la CA sigue siendo Go embebido (`x/crypto`, `x/net`, `stdlib`) con fix solo recompilando; el estado `update_available` persistirá hasta `0.31.1` estable. Nota: la API de detalle lista además hallazgos de portal/PostgreSQL pese a su estado `ok` (criterio/deduplicación del escáner); se registra el resumen oficial de la app.

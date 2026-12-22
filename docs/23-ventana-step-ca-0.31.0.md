@@ -412,7 +412,7 @@ Actualizar en el mismo día:
 | Grype producción 0.30.2 (misma base) | 61 C / 297 H / 136 M / 17 B (+6 unknown) |
 | Grype candidata 0.31.0 | 5 C / 34 H / 12 M / 1 B, 0 unknown |
 | Grype imagen desplegada | 5 C / 34 H / 12 M / 1 B (idéntico a la candidata) |
-| Escaneo nativo (estado) | Pendiente sobre la etiqueta nueva `ea2107a`; el último dato de Coolify corresponde a `01568ff` (11 C / 47 H, escaneada 02:13–02:15Z) |
+| Escaneo nativo (estado) | **Completado 2026-12-22:** portal `ok` (02:43:16Z), PostgreSQL `ok` (02:38:37Z), CA `update_available` (02:41:03Z; etiqueta `ea2107a`). Resumen app: **46 problemas (9 C / 37 H)**, 0 explotados, frente a 58 (11 C / 47 H) de `01568ff`; el detalle sigue siendo Go embebido (`x/crypto`, `x/net`, `stdlib`) |
 | Emisión de prueba | `prueba-ventana.elalto.gob.bo` serial `34668560437534477071152698239768249587` → revocada; `prueba-ventana2.elalto.gob.bo` serial `160900076311503699355423769781420368387` → revocada |
 | Revocación de prueba | OK en ambos casos (`step ca revoke --cert --key`) |
 | Custodia / portal / BD | `root_ca_key` ausente; `intermediate_ca_key` presente; portal HTTP/HTTPS 200; `pg_isready` acepta; monitor `FAIL=0` (WARN=1) |
