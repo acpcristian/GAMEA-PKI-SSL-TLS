@@ -7,7 +7,8 @@
 # - TLS hacia la CA verificado contra la raíz pública montada en solo lectura
 #   (/etc/gamea-pki/root_ca.crt, la prepara auth/scripts/desplegar-app-admin.sh).
 # - Contraseña de PostgreSQL en Docker secret (/etc/gamea-pki/admin-db.pass,
-#   archivo host 0600; dentro del contenedor se monta en /run/secrets/...).
+#   archivo host 0640 root:10001; dentro del contenedor se monta en
+#   /run/secrets/admin_db_password y solo lo lee el usuario appuser).
 # - Router con prioridad 300 (mayor que el portal 200, menor que Authelia 400).
 #
 # Despliegue (clase C, ventana y autorización):

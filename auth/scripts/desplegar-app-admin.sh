@@ -120,10 +120,10 @@ check_prereqs() {
   [[ -f "${APP_DIR}/templates/dashboard.html" ]] || fail "No existe ${APP_DIR}/templates/dashboard.html"
   ok "Archivos de la app v2 presentes"
 
-  if [[ -s "${DB_SECRET_FILE}" && "$(stat -c '%a' "${DB_SECRET_FILE}")" == "600" ]]; then
-    ok "Secreto de PostgreSQL presente (${DB_SECRET_FILE}, 0600)"
+  if [[ -s "${DB_SECRET_FILE}" && "$(stat -c '%a' "${DB_SECRET_FILE}")" == "640" && "$(stat -c '%g' "${DB_SECRET_FILE}")" == "10001" ]]; then
+    ok "Secreto de PostgreSQL presente (${DB_SECRET_FILE}, 0640 root:10001)"
   else
-    fail "Falta ${DB_SECRET_FILE} o no tiene modo 0600 (crear rol pki_admin_ro antes de desplegar)"
+    fail "Falta ${DB_SECRET_FILE} o no tiene modo 0640 y GID 10001 (legible por appuser; crear rol pki_admin_ro antes de desplegar)"
   fi
 
   if docker network inspect "${APP_NETWORK}" >/dev/null 2>&1; then

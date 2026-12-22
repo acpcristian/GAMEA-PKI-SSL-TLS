@@ -60,6 +60,7 @@ WARNS=0
 if [[ "${DRY_RUN}" -eq 0 ]]; then
   mkdir -p "${STATE_DIR}" || { echo "ERROR: no se pudo crear ${STATE_DIR}" >&2; exit 2; }
   [[ -f "${STATE_FILE}" ]] || : > "${STATE_FILE}"
+  chmod 0644 "${STATE_FILE}" 2>/dev/null || true
   [[ -f "${HISTORY_FILE}" ]] || : > "${HISTORY_FILE}"
 fi
 
@@ -77,6 +78,7 @@ state_set() {
     awk -F '\t' -v k="${key}" '$1 != k' "${STATE_FILE}" > "${tmp}"
   fi
   printf '%s\t%s\t%s\n' "${key}" "${status}" "${NOW_ISO}" >> "${tmp}"
+  chmod 0644 "${tmp}" 2>/dev/null || true
   mv -f "${tmp}" "${STATE_FILE}"
 }
 
