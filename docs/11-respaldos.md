@@ -42,7 +42,7 @@ systemctl list-timers gamea-pki-backup.timer
 
 ## Verificación de respaldo
 
-`scripts/verificar-respaldo.sh` descifra el respaldo en `/dev/shm` (RAM), valida que no contenga `root_ca_key`, comprueba `step/config/ca.json`, `step/secrets/password`, `step/secrets/intermediate_ca_key` y `stepca.dump`, y ejecuta `pg_restore -l`.
+`scripts/verificar-respaldo.sh` descifra el respaldo en `/dev/shm` (RAM), valida que no contenga `root_ca_key`, comprueba `step/config/ca.json`, `step/secrets/password`, `step/secrets/intermediate_ca_key` y `stepca.dump`, inspecciona `crl.enabled`, `crl.generateOnRevoke`, `crl.idpURL` y `authority.enableAdmin` de `ca.json`, y ejecuta `pg_restore -l`.
 
 ```bash
 BACKUP_PASSPHRASE_FILE=/root/.config/gamea-pki/backup.pass \
@@ -56,7 +56,7 @@ BACKUP_PASSPHRASE_FILE=/root/.config/gamea-pki/backup.pass \
   ./scripts/verificar-respaldo.sh /var/backups/gamea-pki/gamea-stepca-20261210-043420.tar.gz.gpg --restore-test
 ```
 
-El modo `--restore-test` crea un contenedor `postgres:16-alpine` efímero, restaura el dump y cuenta los provisioners. No usa el puerto de la CA ni el volumen de producción.
+El modo `--restore-test` crea un contenedor `postgres:16-alpine` efímero, restaura el dump y cuenta los provisioners y las filas de `authority_policies` (política de emisión almacenada en PostgreSQL). No usa el puerto de la CA ni el volumen de producción.
 
 Para el estado de Authelia (desde 2026-12-13) la prueba equivalente es `auth/scripts/prueba-restauracion.sh`, que arranca una copia aislada sin red ni puertos, valida el descifrado de la base (`storage encryption check --verbose`), la supervivencia del TOTP y la política `two_factor`, y repite con una clave distinta como control negativo:
 
@@ -75,3 +75,12 @@ Ambas pruebas son de solo lectura sobre producción: no detienen servicios ni mo
 - `auth/scripts/prueba-restauracion.sh`: B2a (arranque), B2b (descifrado), B2c (TOTP de `cponce` y política `two_factor`) y B3 (control negativo) → PASS; `gamea-authelia` en producción quedó `running`.
 - Advertencia observada: el respaldo no incluía `db.sqlite3-wal`; el TOTP de `cponce` sobrevivió a la restauración. Para consistencia total, la copia en caliente puede complementarse con una ventana que detenga `gamea-authelia` durante el respaldo (no aplicado en esta prueba).
 - Copia externa realizada el 2026-12-18 en `D:\respaldo` de la estación de trabajo: `gamea-stepca-20261218-033651.tar.gz.gpg` y su `.sha256`; `Get-FileHash -Algorithm SHA256` coincidió con el hash remoto (`4320aba67968c55d092bfcca1ff57e3176eba2091db7aa0aa2b078c68a41961e`) → `COPIA EXTERNA OK`. Si la política exige copia fuera de sitio/instalación, replicar estos archivos al medio institucional correspondiente.
+
+## Evidencia de verificación (2026-12-22, posterior a política y CRL)
+
+- Respaldo generado con `BACKUP_PASSPHRASE_FILE=/root/.config/gamea-pki/backup.pass bash scripts/backup.sh`: `gamea-stepca-20261222-043622.tar.gz.gpg` (2026-12-22T04:36:22Z), posterior a la política en PostgreSQL y a la habilitación de CRL.
+- `sha256sum -c gamea-stepca-20261222-043622.tar.gz.gpg.sha256` → `OK`.
+- `scripts/verificar-respaldo.sh --restore-test` (script mejorado en `678ecd9`): contenido esperado y sin `root_ca_key`; `ca.json crl.enabled=true crl.generateOnRevoke=true crl.idpURL=https://ssl.ca.elalto.gob.bo:9000/1.0/crl authority.enableAdmin=true`; `pg_restore -l` (100 líneas); restauración temporal completada con `provisioners=2` y `authority_policies=1`.
+- Advertencia observada: Authelia incluido sin `db.sqlite3-wal` (copia en caliente); no bloqueó la restauración y el TOTP ya fue validado en el simulacro del 2026-12-18. Para consistencia total de sesiones/TOTP recientes, considerar detener `gamea-authelia` durante una ventana de respaldo.
+- Copia externa realizada en `D:\respaldo` de la estación de trabajo: `gamea-stepca-20261222-043622.tar.gz.gpg` y su `.sha256`; `Get-FileHash -Algorithm SHA256` local `959A913D2F4DCB797B0D9DF84CFA3D437D35C9BBE3AB03BC57AB6F80884C0A05` coincide con el remoto (`959a913d2f4dcb797b0d9df84cfa3d437d35c9bbe3ab03bc57ab6f80884c0a05`) → `COPIA EXTERNA OK`.
+- El respaldo `gamea-stepca-20261222-040126.tar.gz.gpg` (también copiado a `D:\respaldo`, SHA-256 `A91D35BE…8A56F3`) es anterior a política/CRL; usar `20261222-043622` como respaldo vigente. La réplica al almacenamiento institucional fuera de sitio sigue pendiente (`docs/20`, bloque 6.1).
