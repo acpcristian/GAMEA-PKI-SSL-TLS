@@ -63,6 +63,22 @@ custodia: aislar el respaldo, no borrarlo sin autorización, verificar la copia
 offline sellada y activar el procedimiento de recuperación con el custodio
 institucional.
 
+### 2.3 Revocación y CRL
+
+La CRL está habilitada desde el 2026-12-22 (`/1.0/crl`, DER
+`application/pkix-crl`, regeneración al revocar; ver `docs/26` §2). Para
+revocar un certificado:
+
+- con la clave del certificado: `step ca revoke --cert <crt> --key <key>`;
+- por serial: generar token con `step ca token --revoke <serial> ...` y
+  ejecutar `step ca revoke --token ... <serial>` (no usar `--provisioner` en
+  `revoke`);
+- verificar que el serial aparezca en la CRL y registrar motivo/fecha UTC.
+- **Limitación conocida:** step-ca `0.31.0` no emite `crlDistributionPoints`
+  en hojas; `openssl verify -crl_check` puede fallar con `error 44 different
+  CRL scope` aunque el serial esté revocado. No confundir con una revocación
+  fallida.
+
 ## 3. Vencimiento masivo o renovación fallida
 
 1. **Detectar alcance:** listar certificados afectados y fechas con

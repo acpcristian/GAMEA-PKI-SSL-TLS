@@ -63,3 +63,38 @@ Notas:
 - Un provisioner JWK compartido no implementa aprobación por solicitud: es un *stopgap*. El objetivo institucional es OIDC (AD/IdP) o ACME con DNS-01 cuando estén disponibles.
 - Validar primero en un entorno de prueba si se dispone de uno; en producción, emitir un certificado descartable y revocarlo.
 - Reversión: `step ca provisioner remove clientes`, `shred -u /home/step/secrets/clientes-password` y restaurar el admin a 720 h si fuera necesario.
+
+## Política de emisión en producción (2026-12-22)
+
+Con `authority.enableAdmin=true`, **step-ca 0.31.0 carga provisioners, admins y la política de emisión desde PostgreSQL** (`authority_policies`); la sección `authority.policy` de `ca.json` se ignora. La política activa debe administrarse con la CLI oficial y credenciales de `Admin JWK` (sujeto admin `step`):
+
+```bash
+CONT=$(docker ps --filter 'name=gamea-step-ca' --format '{{.Names}}' | head -n1)
+ADMIN=(--admin-subject step --admin-provisioner "Admin JWK"
+  --admin-password-file /home/step/secrets/password
+  --ca-url https://ssl.ca.elalto.gob.bo:9000
+  --root /home/step/certs/root_ca.crt)
+
+# Ver política vigente (puede mostrar "No admin credentials found" y aun así funcionar)
+docker exec "$CONT" step ca policy authority view "${ADMIN[@]}"
+
+# Permitir dominios institucionales (agregar/actualizar sin quitar 'step')
+docker exec "$CONT" step ca policy authority x509 allow dns "*.elalto.gob.bo" "${ADMIN[@]}"
+docker exec "$CONT" step ca policy authority x509 allow dns "elalto.gob.bo" "${ADMIN[@]}"
+docker exec "$CONT" step ca policy authority x509 allow dns "*.ca.elalto.gob.bo" "${ADMIN[@]}"
+docker exec "$CONT" step ca policy authority x509 allow dns "*.gamea.gob.bo" "${ADMIN[@]}"
+docker exec "$CONT" step ca policy authority x509 allow dns "gamea.gob.bo" "${ADMIN[@]}"
+
+# Denegar nombres comodín literales (*.dominio) y mantener SAN IP denegados
+docker exec "$CONT" step ca policy authority x509 wildcards deny "${ADMIN[@]}"
+```
+
+Estado activo el 2026-12-22:
+
+- `allow.dns`: `step`, `*.elalto.gob.bo`, `elalto.gob.bo`, `*.ca.elalto.gob.bo`, `*.gamea.gob.bo`, `gamea.gob.bo`.
+- `allowWildcardNames: false`; sin `allow.ip`, por lo que los SAN IP quedan denegados.
+- **`step` debe permanecer permitido:** step-ca valida el sujeto del admin (`step`) contra la política; si se retira, la actualización falla con bloqueo de admin (`AdminLockOut`).
+- Pruebas de aceptación: FQDN institucional emitido y revocado; `example.com` rechazado con `dns name "example.com" not allowed`; SAN `10.0.0.1` rechazado con `ip name "10.0.0.1" not allowed`. Evidencia completa en `docs/26-politica-crl-red.md`.
+- ACME interno sigue **deshabilitado**: no hay registro DNS público/NAT entrante confirmado ni credenciales DNS-01.
+- `scripts/aplicar-politica.sh` ahora detecta `enableAdmin=true` y se niega a modificar `ca.json` para evitar una falsa sensación de política aplicada; `config/ca-policy-template.json` se conserva como referencia y respaldo de la política.
+- Respaldo/rollback de la política: la base se respalda con `scripts/backup.sh`; para retirar la política activa (clase C) usar `step ca policy authority remove ...` solo con autorización, o restaurar el respaldo verificado. No editar `authority_policies` directamente en SQL.

@@ -5,9 +5,18 @@ umask 077
 # Prepara (y opcionalmente aplica) authority.claims + authority.policy
 # en el ca.json de la CA, preservando db, tls y el resto de la configuracion.
 #
+# IMPORTANTE (step-ca 0.31.0 con authority.enableAdmin=true):
+#   step-ca carga provisioners, admins y la politica de emision desde
+#   PostgreSQL (tabla authority_policies). En ese modo authority.policy de
+#   ca.json NO se aplica. La politica activa se gestiona con:
+#     step ca policy authority x509 ...
+#   Ver docs/05-provisioners.md y docs/26-politica-crl-red.md.
+#   Este script se niega a continuar si detecta enableAdmin=true, salvo que
+#   se exporte FORCE_CA_JSON=1 (solo para claims/config, no para politica).
+#
 # Nota: el certificado TLS propio de step-ca NO se configura desde ca.json.
-# En step-ca 0.30.2 su vigencia es fija (24 h) y se renueva sola a 2/3 de la
-# vida; tls.duration/type/certFile/keyFile solo aplican a apps embebidas.
+# Su vigencia es fija (24 h) y se renueva sola a 2/3 de la vida;
+# tls.duration/type/certFile/keyFile solo aplican a apps embebidas.
 #
 # Uso:
 #   ./scripts/aplicar-politica.sh          # solo prepara y muestra; no toca la CA
@@ -43,6 +52,25 @@ NEW="/root/ca.json.new"
 echo "==> Copiando ca.json actual a ${BACKUP}"
 docker cp "${CONTAINER_NAME}:/home/step/config/ca.json" "${BACKUP}"
 chmod 600 "${BACKUP}"
+
+ENABLE_ADMIN=$(python3 - "${BACKUP}" <<'PY'
+import json
+import sys
+d = json.load(open(sys.argv[1]))
+print("true" if d.get("authority", {}).get("enableAdmin") is True else "false")
+PY
+)
+if [[ "${ENABLE_ADMIN}" == "true" ]]; then
+  echo "AVISO: authority.enableAdmin=true detectado." >&2
+  echo "step-ca carga provisioners, admins y politica desde PostgreSQL; authority.policy de ca.json NO se aplica." >&2
+  echo "La politica activa se gestiona con 'step ca policy authority x509 ...' (docs/05, docs/26)." >&2
+  if [[ "${FORCE_CA_JSON:-0}" != "1" ]]; then
+    echo "ERROR: no se modifica ca.json para evitar una falsa sensacion de politica aplicada." >&2
+    echo "Si solo se desean actualizar claims en ca.json (la politica seguira en PostgreSQL), ejecutar con FORCE_CA_JSON=1." >&2
+    exit 1
+  fi
+  echo "FORCE_CA_JSON=1: se actualizara claims/policy en ca.json, pero la politica activa sigue en PostgreSQL." >&2
+fi
 
 echo "==> Preparando ${NEW} (preserva db/tls; reemplaza claims/policy)"
 python3 - "${TEMPLATE}" "${BACKUP}" "${NEW}" <<'PY'

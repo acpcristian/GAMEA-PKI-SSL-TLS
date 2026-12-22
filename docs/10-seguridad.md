@@ -167,8 +167,8 @@ sudo iptables -X GAMEA-PKI
 Auditoría del 2026-12-12:
 
 - `ens160` **no** tiene IPv6 global ni ULA; solo link-local (`fe80::/64`).
-- La red Docker `coolify` tiene `EnableIPv6=true` con ULA `fd5a:6e25:5339::/64`.
-- Docker publica `80/443/8000/8080/9000/6001/6002` en `[::]` y agrega reglas `DOCKER` IPv6 para los contenedores de Coolify (`::6`, `::7`).
+- La red Docker `coolify` tenía `EnableIPv6=true` con ULA `fd5a:6e25:5339::/64` (auditoría 2026-12-12). **Actualización 2026-12-22:** se recreó la red sin IPv6 (`EnableIPv6=false`, id `64e1f1ef…`, solo `10.0.1.0/24`), con respaldo en `/var/backups/gamea-pki/network-coolify-20261222T041952Z` y parche en `/data/coolify/source/upgrade.sh`; ver `docs/26-politica-crl-red.md` §4.
+- Docker publica `80/443/8000/8080/9000/6001/6002` en `[::]` y agrega reglas `DOCKER` IPv6 para los contenedores de Coolify (`::6`, `::7`). Aunque la red `coolify` ya no tenga IPv6, los listeners `[::]` de `docker-proxy` pueden persistir; el filtro IPv6 de esta sección sigue siendo el control efectivo.
 - `DOCKER-USER` IPv6 estaba **vacío**: un equipo del mismo L2 podía alcanzar `8000/8080/6001/6002` por la link-local del servidor y saltarse `ADMIN_CIDRS`. No había logging IPv6.
 
 `linux/firewall-ipv6.sh` y `linux/systemd/gamea-pki-firewall6.service` cierran ese camino:
@@ -200,7 +200,7 @@ Rollback: `sudo bash /var/backups/gamea-pki/ventana-ipv6-<fecha>/rollback.sh`.
 
 > El rollback **no** es parte de la validación: elimina las cadenas IPv6 y reabre el bypass. Ejecutarlo solo para revertir de verdad. La ruta exacta la imprime la ventana al final.
 
-Pendiente estructural (ventana aparte, con reinicio de contenedores): quitar `EnableIPv6` de la red `coolify` y recrearla. Los listeners `[::]` de `docker-proxy` se mantienen aunque el backend no tenga IPv6; el filtro de esta sección es el control efectivo mientras tanto. Recrear la red reinicia Traefik/Coolify y podría reactivarse si la red se vuelve a crear con `--ipv6`; la unidad `gamea-pki-firewall6.service` sigue siendo el control durable. No aplicar `disable_ipv6=1` en `ens160` sin revisar antes si algo depende de la link-local.
+**Hecho 2026-12-22 (bloque 1.4):** se retiró `EnableIPv6` de la red `coolify` y se recreó con solo IPv4 (`10.0.1.0/24`); los 8 contenedores se reconectaron preservando IPv4 y alias, y `upgrade.sh` quedó parcheado para no volver a crearla con `--ipv6`. Evidencia, respaldos y rollback en `docs/26-politica-crl-red.md` §4. Los listeners `[::]` de `docker-proxy` se mantienen aunque el backend no tenga IPv6; el filtro de esta sección sigue siendo el control durable. No aplicar `disable_ipv6=1` en `ens160` sin revisar antes si algo depende de la link-local.
 
 ## Ventana P0 automatizada (firewall etapa 1 + timer TLS)
 
