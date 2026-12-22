@@ -1,0 +1,92 @@
+# 24. Plan Maestro de Implementación — Fases y Olas Pendientes
+
+> **Fecha:** 2026-12-22  
+> **Clase:** A (documento de planificación; cada cambio en producción se clasifica individualmente según `AGENTS.md` §3).  
+> **Fuentes:** `AGENTS.md` §6–§7, `docs/14-analisis-brecha-prompt-vs-produccion.md`, `docs/20-pendientes.md`, `docs/22-evaluacion-imagenes.md` y `docs/23-ventana-step-ca-0.31.0.md`.
+
+---
+
+## 1. Línea base verificada en producción (2026-12-22)
+
+### 1.1 Componentes cerrados y validados
+- **Plataforma y red:** Ubuntu Server 24.04 LTS (`srv-sslpanel`, `172.16.100.120`), kernel `6.8.0-155-generic` (`FAIL=0 WARN=0` en `docs/18`), NTP sincronizado, Coolify `4.7.13` con 2FA, Traefik `3.8.3`, Docker `29.10.1`, paridad `docker_compose` verificada (`bcf5378`).
+- **PKI interna (`step-ca` + PostgreSQL):** `smallstep/step-ca:0.31.0` + `postgres:16-alpine`, `root_ca_key` retirada offline, provisioners separados (`clientes` con passphrase rotada), clave SSH temporal retirada.
+- **Portal y autenticación:** portal HTTPS (`https://ssl.ca.elalto.gob.bo/`) con certificado interno y timer de renovación, pie actualizado a `step-ca:0.31.0` (`dfbh58pe2r7i3a78ojaszjns`); Authelia (`/auth` + TOTP + `forward-auth` `A1`–`A17` y `B1`–`B3`); panel `/admin` v1 de solo lectura desplegado detrás de `authelia@file`.
+- **Firewall, monitoreo y respaldos:** firewall IPv4/IPv6 (`CA_CIDRS` depurado en Etapa 2); `gamea-pki-monitor.service` cada 6 h (`history.log`, `state.tsv`, deduplicación); `backup.sh` cifrado AES-256 (CA + `pg_dump` + Authelia) con prueba de restauración y copia externa en `D:\respaldo`.
+
+---
+
+## 2. Bloques de ejecución pendientes
+
+### Bloque 1 — Cierre operativo inmediato e higiene de plataforma (Olas 1–2 / Fases 5, 8 y 9)
+
+| ID | Actividad | Clase | Prerrequisitos / Puerta | Procedimiento resumido | Criterio de aceptación / Validación | Reversión |
+|---|---|---|---|---|---|---|
+| 1.1 | Distribuir nueva passphrase de `clientes` y cerrar custodia/destrucción de la anterior | A | Rotación `2026-12-22T02:29Z` ya aplicada (`docs/23` §7.2) | Entregar passphrase nueva por canal cifrado/presencial a operadores autorizados; probar emisión en un cliente; destruir copia temporal anterior (`shred -u` / borrado seguro), conservando respaldos cifrados históricos | Emisión exitosa en cliente con passphrase nueva; passphrase anterior sin copias activas | No aplica (respaldos históricos cifrados conservados) |
+| 1.2 | Activar notificaciones de monitoreo (`NOTIFY_CMD`) | B/C | Credenciales SMTP institucionales verificadas | Configurar `monitor.env` (`chmod 600`, fuera de Git) usando `scripts/notificar-smtp.py` y `linux/systemd/monitor.env.example`; probar envío controlado sin exponer secretos en logs/chat | Correo recibido en buzón institucional; `journalctl -u gamea-pki-monitor` sin errores | Comentar `NOTIFY_CMD` en `monitor.env` y reiniciar timer |
+| 1.3 | Actualizar a `step-ca 0.31.1` estable cuando upstream la publique | C | Publicación oficial de tag estable `0.31.1` en Docker Hub (hoy solo `0.31.1-rc1`) | Fijar digest en `ca/Dockerfile`, respaldar con `backup.sh`, desplegar en ventana siguiendo `docs/23`, verificar `:9000/health` y re-escanear con Grype/Coolify | `/version` `0.31.1`, 0 CVE críticos en módulos Go corregidos por upstream, portal/CA `200` | Revertir `ca/Dockerfile` al digest `0.31.0@sha256:6ff915…` y redesplegar |
+| 1.4 | Retirar `EnableIPv6` de la red Docker `coolify` y evaluar repo privado | C | Ventana dedicada (reinicia Traefik/Coolify) | Respaldar config de red/proxy; recrear red `coolify` sin IPv6; si se decide repo privado, configurar Deploy Key / GitHub App en Coolify antes de cambiar visibilidad | `docker network inspect coolify` con `EnableIPv6: false`; Coolify haciendo pull normal | Recrear red con configuración previa / restaurar visibilidad |
+
+---
+
+### Bloque 2 — Identidad nominal y Panel `/admin` v2 (Olas 2–3 / Fase 6)
+
+| ID | Actividad | Clase | Prerrequisitos / Puerta | Procedimiento resumido | Criterio de aceptación / Validación | Reversión |
+|---|---|---|---|---|---|---|
+| 2.1 | Alta de cuentas nominales con MFA y prueba de baja/revocación | B/C | Lista nominal aprobada de administradores, operadores y auditores | Añadir usuarios en `auth/users.yml` (hash Argon2id); enrolar TOTP presencialmente (`auth/scripts/enrolar-totp.sh`). Crear usuario de prueba, validar login 2FA, luego retirarlo de `users.yml`, recrear `gamea-authelia` y revocar sesiones/TOTP por CLI | Login 2FA OK para nominales; usuario retirado rechazado (`401`); evidencia en `docs/17` | Restaurar respaldo previo de `users.yml` y recrear `gamea-authelia` |
+| 2.2 | Inventario real de certificados en `/admin` (solo lectura SQL) | C | Aprobación de arquitectura y respaldo previo de DB | Crear rol PostgreSQL de **solo lectura** (`SELECT` únicamente en tablas x509 de `stepca`); conectar backend `/admin` mediante secreto en Coolify; aplicar RBAC (`pki-admins`, `pki-operators`, `pki-auditors`) | `/admin` lista serial, CN, SANs, emisión, vencimiento y estado; usuario sin grupo autorizado recibe `403` | Deshabilitar endpoint/rol SQL y volver a `/admin` v1 |
+| 2.3 | Flujo de solicitudes/aprobación y emisión controlada desde `/admin` | C | Decisión expresa + diseño de custodia de provisioner dedicado | Implementar tabla de solicitudes (`pending`/`approved`/`rejected`), separación solicitante ≠ aprobador, bitácora inmutable de auditoría (`actor`, `acción`, `objetivo`, `IP`, `UTC`) y proxy server-side hacia CA | Solicitud aprobada emite y audita; intento sin rol `pki-admins` o sin MFA rechazado (`401`/`403`) | Desactivar provisioner dedicado y revertir a `/admin` solo lectura |
+
+---
+
+### Bloque 3 — Políticas de `step-ca`, ACME interno y CRL (Ola 3 / Fase 5)
+
+| ID | Actividad | Clase | Prerrequisitos / Puerta | Procedimiento resumido | Criterio de aceptación / Validación | Reversión |
+|---|---|---|---|---|---|---|
+| 3.1 | Completar política/claims y evaluar provisioner ACME interno | C/D | Backup verificado de `ca.json` y DB; decisión sobre SANs IP | Completar `config/ca-policy-template.json` y aplicar con `scripts/aplicar-politica.sh` (vigencias, dominios `*.elalto.gob.bo` / `*.gamea.gob.bo`); si se habilita ACME interno, restringirlo por `CA_CIDRS` y política | Emisión permitida para dominios institucionales y rechazada para dominios externos | Restaurar `ca.json` desde respaldo y reiniciar `gamea-step-ca` |
+| 3.2 | Habilitar CRL y `crlDistributionPoints` | C/D | Respaldo previo de `ca.json` y DB; ventana aprobada | Configurar bloque `crl` en `ca.json`, exponer endpoint CRL interno, añadir `crlDistributionPoints` en plantillas y planificar renovación gradual de certificados existentes | Cert revocado con `step ca revoke` aparece en CRL y falla verificación `openssl verify -crl_check` | Restaurar `ca.json` sin `crl` desde respaldo |
+| 3.3 | Validación aislada de rotación de CA Intermedia | B | CA raíz offline accesible en entorno controlado | Ejecutar simulacro en ambiente aislado siguiendo `docs/19-runbooks-incidentes.md` | Cadena nueva validada contra `root_ca.crt` sin tocar producción | No aplica (ambiente aislado) |
+
+---
+
+### Bloque 4 — Certificados Públicos: Cert Warden + ACME DNS-01 / `acme-dns` (Ola 4 / Fases 4 y 11)
+
+| ID | Actividad | Clase | Prerrequisitos / Puerta | Procedimiento resumido | Criterio de aceptación / Validación | Reversión |
+|---|---|---|---|---|---|---|
+| 4.1 | Auditoría de red pública, NAT y DNS autoritativo | A | Ninguno (solo lectura) | Confirmar IP pública y NAT entrante; verificar NS público real de `elalto.gob.bo` (`ns1.elalto.gob.bo` / Cloudflare según zona) y `gamea.gob.bo` (`ns.gamea.gob.bo`), y método disponible (API, RFC2136/TSIG o `CNAME`) | Informe con IP pública/NAT confirmada y mecanismo DNS-01 viable sin exponer `172.16.100.2` | No aplica |
+| 4.2 | Despliegue aislado de `acme-dns` + Cert Warden | C | Puerta 4.1 cerrada + token/delegación `CNAME` `_acme-challenge` | Desplegar como app separada en Coolify (sin compartir red/volúmenes con `gamea-step-ca`); probar emisión contra **Let's Encrypt Staging** antes de producción | Certificado público de prueba emitido en staging vía DNS-01 y renovación automática verificada | Detener app en Coolify y retirar registros `CNAME` de prueba |
+
+---
+
+### Bloque 5 — Distribución y Automatización en Linux y Windows (Ola 5 / Fase 7)
+
+| ID | Actividad | Clase | Prerrequisitos / Puerta | Procedimiento resumido | Criterio de aceptación / Validación | Reversión |
+|---|---|---|---|---|---|---|
+| 5.1 | Prueba real de `windows/solicitar-certificado.ps1` en Windows Server + IIS | B | Acceso a Windows Server de pruebas / SIREGAR (`172.16.0.41`) con PS 5.1 y puerto `9000` habilitado | Ejecutar `windows/instalar-ca.ps1`, `solicitar-certificado.ps1` (`-KeepPrivateKey`, `-SkipIis` y con IIS) y `renovar-certificado.ps1`; programar tarea en Task Scheduler | Binding HTTPS en IIS operando con cadena confiable; archivos `.pfx`/`.pass.tmp` eliminados tras importar | Restaurar binding IIS previo y eliminar cert de prueba de `Cert:\LocalMachine\My` |
+| 5.2 | Estandarización de renovación automática en clientes Linux | B/C | Prueba en host Linux de staging (Nginx/Apache) | Desplegar `linux/instalar-ca.sh`, `solicitar-certificado.sh` y unidad `systemd` + `timer` de `renovar-certificado.sh` con validación previa (`nginx -t` / `apachectl configtest`) | Renovación ejecutada sin error y recarga limpia del servicio web | Restaurar par `.crt`/`.key` previo y recargar servicio |
+| 5.3 | Orquestación ligera por inventario de hosts | B | Bloque 5.1 y 5.2 validados | Mantener inventario (`fqdn`, `ip`, `so`, `servicio`, `responsable`) y automatización idempotente (Ansible o scripts controlados) para distribución de raíz y auditoría de vencimientos | 100% de servidores objetivo inventariados y reportando vigencia | Mantener operación por host sin impacto en certificados activos |
+
+---
+
+### Bloque 6 — Continuidad DR, Batería de 17 Pruebas y Cierre Institucional (Ola 6 / Fase 10)
+
+| ID | Actividad | Clase | Prerrequisitos / Puerta | Procedimiento resumido | Criterio de aceptación / Validación | Reversión |
+|---|---|---|---|---|---|---|
+| 6.1 | Copia externa fuera de sitio y simulacro cronometrado RPO/RTO | B | Copia actual en `D:\respaldo` verificada (`docs/11`) | Replicar `.tar.gz.gpg` y `.sha256` a medio/repositorio externo institucional; ejecutar restauración completa en entorno aislado midiendo **RTO** y **RPO** | Restauración completa (`running:healthy`) documentada con tiempos reales RPO/RTO y `sha256sum -c` OK | No aplica (ambiente aislado) |
+| 6.2 | Ejecución integral de las 17 pruebas (`docs/13` + `docs/17`) | A/B | Bloques 1–5 cerrados según alcance | Ejecutar y registrar evidencia de DNS, conectividad desde SIREGAR (`172.16.0.41`), health CA, huella raíz, emisión/revocación/CRL, Linux, Windows IIS, renovación, DR y RBAC `/admin` | 17/17 pruebas con evidencia redactada, fecha UTC y responsable | Según prueba individual |
+| 6.3 | Capacitación operativa y entrega de runbooks finales | A | Runbooks `docs/19` actualizados | Sesión práctica con equipo GAMEA: emisión/revocación, break-glass Authelia, rotación de passphrases y respuesta a incidentes | Acta/registro de transferencia operativa | No aplica |
+
+---
+
+## 3. Hoja de ruta recomendada
+
+1. **Corto plazo (inmediato):** `1.1` (cierre passphrase) → `5.1` (prueba real PowerShell en Windows Server / SIREGAR) → `1.2` (`NOTIFY_CMD` SMTP cuando existan credenciales).
+2. **Mediano plazo:** `1.3` (`step-ca 0.31.1` estable al publicarse) → `2.1` (cuentas nominales + prueba de baja) → `2.2`–`2.3` (`/admin` v2 con inventario SQL solo lectura) → `3.1`–`3.2` (política ACME interna y CRL).
+3. **Largo plazo:** `4.1`–`4.2` (auditoría DNS público + Cert Warden / `acme-dns`) → `5.2`–`5.3` (estandarización Linux + inventario) → `6.1`–`6.3` (simulacro DR RPO/RTO, 17 pruebas y capacitación).
+
+---
+
+## 4. Reglas de control durante la ejecución
+
+- Ninguna acción **Clase C/D** se ejecuta sin respaldo previo verificado (`sha256sum` + `verificar-respaldo.sh`), ventana y autorización expresa (`AGENTS.md` §2–§3).
+- Cada hito completado debe registrarse con evidencia en `docs/20-pendientes.md` antes de marcarse como cerrado.
