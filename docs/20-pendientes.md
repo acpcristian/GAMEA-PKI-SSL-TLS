@@ -69,7 +69,7 @@ están en el repositorio:
 | Confirmar el escaneo nativo de Coolify sobre las imágenes nuevas `ea2107a` | A | **Hecho 2026-12-22 02:38–02:43Z:** portal `ok` (02:43:16Z), PostgreSQL `ok` (02:38:37Z), CA `update_available` (02:41:03Z). Resumen app: 46 problemas (9 C / 37 H), 0 explotados (antes 58: 11 C / 47 H). El residuo es Go embebido; el estado persistirá hasta `0.31.1` estable. Grype manual: 5 C / 34 H / 12 M / 1 B |
 | Actualizar el pie del portal desplegado (`step-ca:0.31.0`) | B | **Hecho 2026-12-22.** Tras el deploy `dfbh58pe2r7i3a78ojaszjns`, `http://panelssl.172.16.100.120.sslip.io/`, `http://ssl.ca.elalto.gob.bo/` y `https://ssl.ca.elalto.gob.bo/` responden `200` mostrando `step-ca:0.31.0` |
 | Reinicio/parcheo de host y kernel | C | **Hecho** 2026-12-15 (`docs/18`); mantener ventanas periódicas de parcheo |
-| Prueba del script PowerShell en Windows Server real | B | `windows/solicitar-certificado.ps1`; falta probar en un Windows Server real (PS 5.1) |
+| Prueba del script PowerShell en Windows Server real | B | `windows/solicitar-certificado.ps1`; falta probar en un Windows Server real (PS 5.1). Reintento de conectividad 2026-12-22 desde `srv-sslpanel` a `172.16.0.41:9000` (timeout 5 s): sin respuesta TCP, ruta vía `172.16.100.65`; confirmar firewall/segmento con el administrador de red |
 | Cierre de matriz `docs/17` §4 y criterios de aceptación | A | Actualizado con evidencia del 2026-12-16; mantener al día con cada prueba |
 
 ## 3. Pendientes de alcance mayor (roadmap `docs/14` §14.8)

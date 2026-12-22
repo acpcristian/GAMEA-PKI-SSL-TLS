@@ -152,6 +152,10 @@ en hojas pendiente por limitación de la versión.
 - La estación de administración (`172.16.230.5/26`) alcanza
   `ssl.ca.elalto.gob.bo` en `80/443/9000`; al estar en red interna, esto
   **no** demuestra NAT público entrante.
+- Prueba desde `srv-sslpanel` hacia SIREGAR `172.16.0.41:9000` (timeout 5 s):
+  **sin respuesta TCP**; la ruta sale por gateway `172.16.100.65` (`src
+  172.16.100.120`). Confirmar firewall/segmento con el administrador de red;
+  bloquea la prueba real de Windows/IIS (5.1) y el inventario (5.3).
 - Salida a Internet/NAT observada desde el servidor mediante servicio de
   consulta de IP; la IP pública de salida **no se registra en el
   repositorio**. NAT entrante / IP pública institucional: **pendiente de
