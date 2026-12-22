@@ -29,13 +29,33 @@
 
 ---
 
-### Bloque 2 — Identidad nominal y Panel `/admin` v2 (Olas 2–3 / Fase 6)
+### Bloque 2 — Dashboard Interactivo de Administración (`/admin` v2) e Identidad Nominal (Olas 2–3 / Fase 6)
+
+> **Base existente:** hoy opera `auth/app-admin/` **v1 de solo lectura** (todo método distinto de `GET` responde `405`, sin clave de provisioner en el contenedor). Evolucionarlo a **Dashboard Interactivo v2** permite operar y administrar el ciclo de vida completo de la PKI desde la web, manteniendo el aislamiento detrás de `authelia@file` (MFA obligatorio).
+
+#### 2.1 Requisitos previos de seguridad (para habilitar escritura desde `/admin`)
+1. **Protección CSRF y control de origen:** validar `Origin` / `Referer` (`https://ssl.ca.elalto.gob.bo`) + token CSRF por sesión en todo `POST`/`PUT`/`DELETE` (hoy bloqueados con `405` en v1).
+2. **RBAC estricto por grupos de Authelia:**
+   - `pki-admins`: operación total (aprobar/rechazar solicitudes, emitir, revocar, gestionar inventario y configuración).
+   - `pki-operators`: registrar solicitudes, consultar inventario/salud, descargar artefactos; **sin** aprobación final ni revocación.
+   - `pki-auditors`: solo lectura de inventario, bitácora de auditoría y estado del sistema.
+3. **Custodia de credenciales en backend:** el navegador **nunca** recibe tokens JWK ni contraseñas de provisioner; el backend lee un **provisioner dedicado** (p. ej. `admin-panel`, distinto de `clientes`) montado solo como secreto de Coolify.
+
+#### 2.2 Módulos funcionales del Dashboard Interactivo (`auth/app-admin/` v2)
+1. **Vista Resumen y Salud Operativa:** estado en vivo de `step-ca` (`:9000/health`, versión), PostgreSQL `stepca`, portal HTTPS, Traefik, resultados del monitor (`state.tsv` / `history.log`), estado de timers `systemd` (`backup`, `portal-tls`, `monitor`) y alertas de certificados próximos a vencer (`≤30` / `≤7` días).
+2. **Inventario Centralizado de Certificados:** consulta en tiempo real mediante rol PostgreSQL de **solo lectura** (`SELECT` en tablas x509 de `stepca`) enriquecida con metadatos institucionales (servidor, IP, responsable, unidad, servicio Nginx/Apache/IIS), búsqueda y filtros por estado (`activo`, `por vencer`, `revocado`, `expirado`).
+3. **Flujo de Solicitudes y Aprobación Administrativa:** formulario para solicitar certificados (FQDN, SANs, IP, servidor, vigencia, justificación, CSR), cola de revisión y aprobación/rechazo con separación de funciones (quien solicita ≠ quien aprueba).
+4. **Emisión, Renovación y Revocación Controlada:** emisión asistida desde solicitud aprobada (validando política de dominios `elalto.gob.bo` / `gamea.gob.bo`), descarga segura del certificado público + cadena, y revocación con motivo (`step ca revoke` + actualización de CRL al habilitar Bloque 3.2) con doble confirmación.
+5. **Centro de Distribución y Plantillas:** descarga directa de `GAMEA-Root-CA.crt` con huella SHA-256 oficial y generador de comandos listos para copiar (`linux/instalar-ca.sh`, `windows/instalar-ca.ps1`, `solicitar-certificado.ps1` para IIS/Nginx/Apache).
+6. **Bitácora de Auditoría y Trazabilidad:** visor filtrable de `/data/audit.log` (y eventos DB) con `timestamp UTC`, `Remote-User`, `Remote-Groups`, IP origen, acción, objetivo y resultado (`200`/`403`/error), exportable en CSV/JSON para auditoría.
+
+#### 2.3 Tareas de implementación del Bloque 2
 
 | ID | Actividad | Clase | Prerrequisitos / Puerta | Procedimiento resumido | Criterio de aceptación / Validación | Reversión |
 |---|---|---|---|---|---|---|
 | 2.1 | Alta de cuentas nominales con MFA y prueba de baja/revocación | B/C | Lista nominal aprobada de administradores, operadores y auditores | Añadir usuarios en `auth/users.yml` (hash Argon2id); enrolar TOTP presencialmente (`auth/scripts/enrolar-totp.sh`). Crear usuario de prueba, validar login 2FA, luego retirarlo de `users.yml`, recrear `gamea-authelia` y revocar sesiones/TOTP por CLI | Login 2FA OK para nominales; usuario retirado rechazado (`401`); evidencia en `docs/17` | Restaurar respaldo previo de `users.yml` y recrear `gamea-authelia` |
-| 2.2 | Inventario real de certificados en `/admin` (solo lectura SQL) | C | Aprobación de arquitectura y respaldo previo de DB | Crear rol PostgreSQL de **solo lectura** (`SELECT` únicamente en tablas x509 de `stepca`); conectar backend `/admin` mediante secreto en Coolify; aplicar RBAC (`pki-admins`, `pki-operators`, `pki-auditors`) | `/admin` lista serial, CN, SANs, emisión, vencimiento y estado; usuario sin grupo autorizado recibe `403` | Deshabilitar endpoint/rol SQL y volver a `/admin` v1 |
-| 2.3 | Flujo de solicitudes/aprobación y emisión controlada desde `/admin` | C | Decisión expresa + diseño de custodia de provisioner dedicado | Implementar tabla de solicitudes (`pending`/`approved`/`rejected`), separación solicitante ≠ aprobador, bitácora inmutable de auditoría (`actor`, `acción`, `objetivo`, `IP`, `UTC`) y proxy server-side hacia CA | Solicitud aprobada emite y audita; intento sin rol `pki-admins` o sin MFA rechazado (`401`/`403`) | Desactivar provisioner dedicado y revertir a `/admin` solo lectura |
+| 2.2 | Inventario real + Dashboard de salud y auditoría (`/admin` v2 lectura enriquecida) | C | Aprobación de arquitectura y respaldo previo de DB | Crear rol PostgreSQL de **solo lectura** (`SELECT` únicamente en tablas x509 de `stepca`); implementar UI interactiva (tablas, filtros, semáforo de vencimientos, visor de auditoría y salud) en `auth/app-admin/` | `/admin` lista serial, CN, SANs, emisión, vencimiento y estado; usuario sin grupo autorizado recibe `403` | Volver a la imagen/etiqueta de `auth/app-admin/` v1 |
+| 2.3 | Habilitar acciones interactivas de escritura (solicitudes, aprobación, emisión y revocación) | C | 2.2 validado + aprobación expresa + provisioner dedicado + CSRF/Origin | Implementar endpoints `POST` con CSRF + RBAC, base SQLite/PostgreSQL de solicitudes, integración server-side con `step-ca` para emisión/revocación y registro obligatorio en `audit.log` | Solicitud aprobada emite y audita; revocación actualiza estado; peticiones sin CSRF o sin rol `pki-admins` devuelven `403` | Desactivar provisioner dedicado y revertir `auth/app-admin/` a v1 solo lectura (`405` en POST) |
 
 ---
 
