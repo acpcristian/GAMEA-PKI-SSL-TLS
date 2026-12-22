@@ -58,9 +58,10 @@ def password() -> str | None:
     path = env("SMTP_PASSWORD_FILE")
     if path:
         try:
-            return Path(path).read_text(encoding="utf-8").rstrip("\r\n")
+            value = Path(path).read_text(encoding="utf-8").rstrip("\r\n")
         except OSError as exc:
             raise ValueError(f"no se pudo leer SMTP_PASSWORD_FILE: {exc}") from exc
+        return value or None
     value = os.environ.get("SMTP_PASSWORD")
     return value if value else None
 
@@ -92,6 +93,10 @@ def send(text: str) -> None:
 
     if encryption not in {"starttls", "ssl", "none"}:
         raise ValueError("SMTP_ENCRYPTION debe ser starttls, ssl o none")
+    if username and secret is None:
+        raise ValueError(
+            "SMTP_USERNAME requiere SMTP_PASSWORD_FILE o SMTP_PASSWORD con contenido"
+        )
 
     context = ssl.create_default_context()
     if encryption == "ssl":
@@ -107,8 +112,6 @@ def send(text: str) -> None:
 
     try:
         if username:
-            if secret is None:
-                raise ValueError("SMTP_USERNAME requiere SMTP_PASSWORD_FILE o SMTP_PASSWORD")
             client.login(username, secret)
         client.send_message(msg)
     finally:
