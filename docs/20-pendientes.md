@@ -69,8 +69,13 @@
 
 Estos puntos dependen de ejecución en `srv-sslpanel`; los scripts ya están en el
 repositorio. El 2026-12-23 se usó acceso administrativo temporal para ejecutar
-pruebas aisladas y lecturas; rotar o retirar esa credencial temporal al cierre
-(no se almacena en el repositorio).
+pruebas aisladas y lecturas. **Retiro ejecutado 2026-12-23T03:07:31Z:** se
+eliminó el usuario temporal `certificado` con `userdel -f -r` (`rc=0`), junto
+con su home y grupo primario; no tenía crontab, archivo en `/etc/sudoers.d` ni
+datos propios (solo esqueleto de shell). Evidencia:
+`/var/backups/gamea-pki/retiro-usuario-certificado-20261223T030731Z.log`;
+CA `/health` OK y 5 contenedores `gamea-*` activos tras el retiro. El acceso
+administrativo restante es la cuenta nominal `cponce`.
 
 | Pendiente | Clase | Referencia / comando |
 |---|---|---|
