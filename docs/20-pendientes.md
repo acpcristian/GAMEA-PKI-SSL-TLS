@@ -16,8 +16,14 @@
 > **Revisión de solo lectura 2026-12-23 (tarde):** `step-ca 0.31.1` sigue solo
 > como `rc1` en Docker Hub (última estable `0.31.0`); Auto Deploy de
 > `gamea-step-ca` confirmado desactivado (evento de auditoría
-> `2026-12-23T05:45:03Z`, campo `is_auto_deploy_enabled`); app `running:healthy`
-> en el commit `a60c475`. La rama `fix/panel-huella-revocados-auditoria` (4
+> `2026-12-23T05:45:03Z`, campo `is_auto_deploy_enabled`); app `running:healthy`.
+> **Escaneo vigente confirmado (2026-12-23T21:38Z):** el despliegue
+> `oprzudmdeytnmpjjyaqlwrfo` (18:15Z) reutilizó las imágenes construidas para
+> `5f0b5d6` (`force_rebuild=false`; log `Images found with the same Git Commit SHA
+> and build inputs. Build step skipped`), por lo que los escaneos nativos de
+> 13:54–13:59Z corresponden a las imágenes vigentes: CA `update_available`
+> (46 problemas: 9 C / 37 H, 0 explotados), portal y PostgreSQL `ok`, sin
+> despliegues abiertos. La rama `fix/panel-huella-revocados-auditoria` (4
 > commits sobre `main`) pasa la validación local: `auth/app-admin/tests`
 > `14 passed, 1 skipped`, `linux/test/test-renovar.sh` `PASS=33 FAIL=0`,
 > `bash -n` OK en scripts y parser Windows PowerShell 5.1 `PASS` en

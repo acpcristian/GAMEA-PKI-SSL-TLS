@@ -9,7 +9,7 @@
 | # | Bloqueo | Evidencia actual | Solicitud concreta | Criterio de cierre |
 |---|---|---|---|---|
 | 1 | Acceso desde `srv-sslpanel` (`172.16.100.120`) a SIREGAR (`172.16.0.41`) | Timeout TCP en `9000`; RDP `3389` también sin respuesta; ruta vía gateway `172.16.100.65` | Habilitar o confirmar ruta/firewall para TCP `9000` desde `172.16.100.120` hacia `172.16.0.41`; confirmar acceso RDP `3389` para la prueba en ventana acordada | `nc -vz -w 5 172.16.0.41 9000` o `Test-NetConnection 172.16.0.41 -Port 9000` con `TcpTestSucceeded: True` |
-| 2 | Relay SMTP institucional | `correo.gamea.gob.bo` responde HTTP `200` en `443`, pero `25/465/587` dan timeout desde `srv-sslpanel`; `notificar-smtp.py --test` devuelve `ERROR SMTP: timed out` | Confirmar relay interno/alternativo, puerto, TLS, usuario/remitente y regla de egreso desde `172.16.100.120`; entregar credenciales por canal seguro | `scripts/notificar-smtp.py --test` con entrega verificada en el buzón institucional; solo entonces habilitar `NOTIFY_CMD` |
+| 2 | Relay SMTP institucional | `correo.gamea.gob.bo` responde HTTP `200` en `443` y TCP `25` con banner `220 correo.gamea.gob.bo ESMTP Postfix` desde la estación interna de administración (`172.16.230.5`); `465/587` no responden desde la estación y `25/465/587` dan timeout desde `srv-sslpanel`; `notificar-smtp.py --test` devuelve `ERROR SMTP: timed out` | Confirmar relay interno/alternativo, puerto, TLS, usuario/remitente y regla de egreso desde `172.16.100.120` (o habilitar `25/587` hacia `correo.gamea.gob.bo`); entregar credenciales por canal seguro | `scripts/notificar-smtp.py --test` con entrega verificada en el buzón institucional; solo entonces habilitar `NOTIFY_CMD` |
 | 3 | Confirmación de NAT/IP pública y mecanismo DNS-01 | Auditoría de solo lectura hecha: NS públicos `elalto.gob.bo` → `ns1.elalto.gob.bo` y `gamea.gob.bo` → `ns.gamea.gob.bo`; sin NAT entrante/IP pública confirmada ni mecanismo DNS-01 definido | Confirmar si existe IP pública/NAT para `80/443`, quién administra las zonas públicas y qué mecanismo DNS-01 es viable: API, RFC2136/TSIG o delegación `CNAME` a `acme-dns` | Mecanismo documentado y prueba controlada de creación/borrado de registro `_acme-challenge` sin exponer el DNS interno |
 
 ## 2. Mensaje listo para enviar
@@ -33,10 +33,13 @@ coordinación; agradecemos su confirmación y ventana propuesta.
   hacia 172.16.0.41, e indicar una ventana para RDP 3389?
 
 2) Relay SMTP institucional
-- correo.gamea.gob.bo responde en 443, pero 25/465/587 dan timeout desde
-  srv-sslpanel; el helper de notificaciones falla con "ERROR SMTP: timed out".
-- ¿Cuál es el relay interno/alternativo autorizado, puerto, modo TLS y cuenta
-  remitente? La contraseña debe entregarse por canal seguro, no por correo.
+- correo.gamea.gob.bo responde en 443 y, desde la estación de administración,
+  TCP 25 devuelve banner Postfix (465/587 no responden desde la estación).
+  Desde srv-sslpanel, 25/465/587 dan timeout y el helper de notificaciones falla
+  con "ERROR SMTP: timed out".
+- ¿Nos confirman el relay interno/alternativo, puerto, modo TLS y cuenta
+  remitente, o la regla de egreso desde 172.16.100.120 hacia ese relay?
+  La contraseña debe entregarse por canal seguro, no por correo.
 - Necesitamos una prueba de envío al buzón institucional antes de activar
   NOTIFY_CMD.
 
