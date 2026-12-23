@@ -23,7 +23,7 @@ for cmd in docker gpg tar openssl; do
   command -v "${cmd}" >/dev/null 2>&1 || { echo "ERROR: falta ${cmd}" >&2; exit 1; }
 done
 
-TS="$(date +%Y%m%dT%H%M%SZ)"
+TS="$(date -u +%Y%m%dT%H%M%SZ)"
 PROD_CA="$(docker ps --filter 'publish=9000' --format '{{.Names}}' | head -n1)"
 PROD_DB="$(docker ps --filter 'name=gamea-step-db' --format '{{.Names}}' | head -n1)"
 [[ -n "${PROD_CA}" && -n "${PROD_DB}" ]] || { echo "ERROR: no se encontraron CA/DB de produccion." >&2; exit 1; }

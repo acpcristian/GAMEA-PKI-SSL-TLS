@@ -812,6 +812,7 @@
       lines.push('  -Fqdn "' + fqdn + '"' + (platform === 'windows-iis' ? ' -IisSiteName "Default Web Site"' : skipIis));
       lines.push('');
       lines.push('# El script pide la passphrase del provisioner clientes por teclado y no la guarda en disco.');
+      lines.push('# La clave privada se borra al terminar; para renovar con renovar-certificado.ps1, agregar -KeepPrivateKey.');
     }
     out.textContent = lines.join('\n');
     out.hidden = false;

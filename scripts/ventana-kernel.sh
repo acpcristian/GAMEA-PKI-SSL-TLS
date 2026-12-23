@@ -136,7 +136,7 @@ if [[ "${MODE}" == "dry-run" ]]; then
 7. Reiniciar SOLO con --reboot y CONFIRM_REBOOT=YES.
 
 Kernel actual: ${RUNNING_KERNEL} -> objetivo: ${TARGET_KERNEL}
-Para preparar: sudo bash ${REPO_DIR}/scripts/ventana-kernel.sh --apply${DO_UPGRADE:+ --upgrade}
+Para preparar: sudo bash ${REPO_DIR}/scripts/ventana-kernel.sh --apply$([[ "${DO_UPGRADE}" -eq 1 ]] && printf ' --upgrade')
 EOF
   exit 0
 fi

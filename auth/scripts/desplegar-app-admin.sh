@@ -3,7 +3,8 @@
 #
 # Clase C: publicar /admin exige ventana y autorización expresa.
 # No contiene secretos de step-ca: no hay token ni clave de provisioner.
-# La contraseña de PostgreSQL se guarda en /etc/gamea-pki/admin-db.pass (0600)
+# La contraseña de PostgreSQL se guarda en /etc/gamea-pki/admin-db.pass
+# (0640 root:10001)
 # y se monta como Docker secret; el rol pki_admin_ro solo tiene SELECT.
 #
 # Uso:
@@ -253,7 +254,7 @@ except urllib.error.HTTPError as e:
 external_code() {
   local path="${1:-/admin/}"
   curl -k -sS -o /dev/null -w '%{http_code}' --max-time 10 \
-    "https://ssl.ca.elalto.gob.bo${path}" 2>/dev/null || echo "000"
+    "https://ssl.ca.elalto.gob.bo${path}" 2>/dev/null || true
 }
 
 abort_deploy() {
@@ -357,14 +358,20 @@ ACTION="${1:---preflight}"
 case "${ACTION}" in
   --preflight|--apply|--status|--remove) ;;
   -h|--help)
-    sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 0
     ;;
   *) fail "Acción desconocida: ${ACTION} (use --preflight, --apply, --status o --remove)" ;;
 esac
 
 check_root
-check_prereqs
+
+# --status y --remove no exigen el preflight completo: la reversión debe poder
+# ejecutarse aunque falten la CA, la red, el secreto o el middleware.
+case "${ACTION}" in
+  --preflight|--apply) check_prereqs ;;
+  *) have docker || fail "Docker no disponible" ;;
+esac
 
 case "${ACTION}" in
   --preflight)

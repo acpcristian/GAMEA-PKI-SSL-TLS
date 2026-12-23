@@ -39,7 +39,7 @@ command -v curl >/dev/null 2>&1 || { printf '[FAIL] curl no disponible.\n' >&2; 
 
 probe() {
   curl -k -sS -o /dev/null -w '%{http_code}' --max-time 10 --noproxy '*' \
-    --resolve "${DOMAIN}:443:127.0.0.1" "https://${DOMAIN}$1" 2>/dev/null || echo '000'
+    --resolve "${DOMAIN}:443:127.0.0.1" "https://${DOMAIN}$1" 2>/dev/null || true
 }
 
 # ---------------------------------------------------------------------------

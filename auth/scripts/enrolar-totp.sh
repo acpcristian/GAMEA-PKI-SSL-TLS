@@ -87,7 +87,9 @@ fi
 # El URI contiene el secreto compartido: se escribe solo en la terminal
 # (/dev/tty), de modo que ni un pipe (`| tee`) ni una redirección (`> archivo`)
 # lo capturen. Si no hay terminal, se aborta en vez de filtrarlo.
-if [[ ! -w /dev/tty ]]; then
+# Se abre de verdad: `-w` solo mira permisos y root los pasa sin terminal, con
+# lo que el TOTP se regeneraría (--force) y el secreto nuevo se perdería.
+if ! { : > /dev/tty; } 2>/dev/null; then
   die "Sin terminal interactiva (/dev/tty). Ejecutar directamente en la consola."
 fi
 salida="$("${cmd[@]}" 2>&1)" || {
