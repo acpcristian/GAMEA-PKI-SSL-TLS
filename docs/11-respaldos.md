@@ -84,3 +84,12 @@ Ambas pruebas son de solo lectura sobre producción: no detienen servicios ni mo
 - Advertencia observada: Authelia incluido sin `db.sqlite3-wal` (copia en caliente); no bloqueó la restauración y el TOTP ya fue validado en el simulacro del 2026-12-18. Para consistencia total de sesiones/TOTP recientes, considerar detener `gamea-authelia` durante una ventana de respaldo.
 - Copia externa realizada en `D:\respaldo` de la estación de trabajo: `gamea-stepca-20261222-043622.tar.gz.gpg` y su `.sha256`; `Get-FileHash -Algorithm SHA256` local `959A913D2F4DCB797B0D9DF84CFA3D437D35C9BBE3AB03BC57AB6F80884C0A05` coincide con el remoto (`959a913d2f4dcb797b0d9df84cfa3d437d35c9bbe3ab03bc57ab6f80884c0a05`) → `COPIA EXTERNA OK`.
 - El respaldo `gamea-stepca-20261222-040126.tar.gz.gpg` (también copiado a `D:\respaldo`, SHA-256 `A91D35BE…8A56F3`) es anterior a política/CRL; usar `20261222-043622` como respaldo vigente. La réplica al almacenamiento institucional fuera de sitio sigue pendiente (`docs/20`, bloque 6.1).
+
+## Evidencia de simulacro DR cronometrado (2026-12-23)
+
+- Script nuevo `scripts/simulacro-dr.sh` (clase B): descifra el respaldo en `/dev/shm`, restaura PostgreSQL y `/home/step` en una red Docker interna sin puertos publicados, arranca un `step-ca` temporal invocando explícitamente `/usr/local/bin/ca-entrypoint.sh` (la imagen base no lo usa por defecto), valida health y una emisión de prueba, mide RTO/RPO y limpia contenedores, red y temporales con `trap`.
+- Ejecución 2026-12-23T02:49:46Z–02:50:02Z con `gamea-stepca-20261222-043622.tar.gz.gpg`: contenido esperado OK y sin `root_ca_key`; `provisioners=2`, `authority_policies=1`; CA temporal `healthy`; certificado `drill-20261223T024946Z.elalto.gob.bo` emitido y cadena verificada.
+- **RTO=16s** (inicio → CA healthy + emisión verificada) y **RPO=80001s (~22h13m21s)** medido como edad del último respaldo al inicio (mtime `2026-12-22T04:36:25Z`).
+- Sin contenedores, redes ni directorios temporales residuales; producción intacta.
+- Authelia con el mismo respaldo (`auth/scripts/prueba-restauracion.sh`): B2a, B2b, B2c y B3 PASS; advertencia esperada por ausencia de `db.sqlite3-wal`; `gamea-authelia` de producción quedó `running`.
+- Nota: el RTO mide solo CA + PostgreSQL + emisión en laboratorio aislado; no incluye aprovisionamiento de host, DNS, firewall, Traefik ni Authelia. La réplica al medio externo institucional sigue pendiente (bloque 6.1).

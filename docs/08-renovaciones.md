@@ -87,7 +87,7 @@ CA real; requiere bash y openssl):
 
 ```bash
 bash linux/test/test-renovar.sh
-# Resultado esperado: PASS=31 FAIL=0
+# Resultado esperado: PASS=33 FAIL=0
 ```
 
 ## 4. Reversión
@@ -107,10 +107,26 @@ sudo nginx -t && sudo systemctl reload nginx   # o apache2ctl configtest / apach
 
 ## 5. Estado de validación
 
-- **Preparado y probado en aislamiento (2026-12-22):** `linux/test/test-renovar.sh`
-  `PASS=31 FAIL=0` (renovación nginx/apache2, umbral automático, `FORCE=1`,
+- **Preparado y probado en aislamiento (2026-12-22/23):** `linux/test/test-renovar.sh`
+  `PASS=33 FAIL=0` en Git Bash y en `srv-sslpanel` (Ubuntu 24.04, OpenSSL
+  3.0.13), cubriendo renovación nginx/apache2, umbral automático, `FORCE=1`,
   certificado vigente sin recarga, SAN incorrecto, `nginx -t` fallido, fallo de
-  `step` con escritura parcial y fallo de recarga, con restauración verificada).
+  `step` con escritura parcial, fallo de recarga y orden de opciones de
+  `step ca renew`, con restauración verificada.
+- **Defectos corregidos durante la validación (2026-12-23):** OpenSSL 3.0
+  devuelve código 0 en `x509 -checkhost` aunque el nombre no coincida; ahora se
+  valida el texto `does match certificate` en `renovar-certificado.sh` y
+  `solicitar-certificado.sh`. Además, `step ca renew` real rechaza
+  `--ca-url`/`--root` después de los argumentos posicionales; el script ahora
+  pasa todas las opciones antes de `<crt> <key>`.
+- **Prueba de integración contra la CA real (2026-12-23T02:47Z, sin tocar
+  servicios de producción):** se emitió con `clientes` el certificado temporal
+  `prueba-renovacion-20261223T024723Z.elalto.gob.bo`, se copió a un directorio
+  temporal y se ejecutó `renovar-certificado.sh` con `FORCE=1` y `nginx`/
+  `systemctl` simulados en `PATH`. Resultado: `rc=0`, serial
+  `759DE764…` → `C81ECD61…`, cadena de 2 certificados, validación SAN/clave/
+  cadena OK, `nginx -t` y `systemctl reload nginx` invocados; ambos
+  certificados de prueba fueron revocados al finalizar y no quedaron restos.
 - **Pendiente (5.2):** ejecutar la instalación y una renovación real en un host
-  Linux de staging con Nginx/Apache y registrar evidencia (fecha UTC,
-  `journalctl`, `openssl x509`, recarga limpia y rollback probado).
+  Linux de staging con Nginx/Apache y `systemd` reales, y registrar evidencia
+  (fecha UTC, `journalctl`, `openssl x509`, recarga limpia y rollback probado).

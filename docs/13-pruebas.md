@@ -7,3 +7,9 @@
 5. **Emisión y verificación:** emitir certificado de prueba y validar SAN, emisor y vigencia con `./scripts/verificar-certificados.sh`.
 6. **Nginx / Apache / IIS:** confirmar HTTPS sin advertencias en clientes con la CA raíz instalada.
 7. **Renovación y restauración:** probar `step ca renew` y una restauración de respaldo en entorno aislado.
+
+## Evidencias recientes (2026-12-23)
+
+- Renovación Linux: `linux/test/test-renovar.sh` `PASS=33 FAIL=0` en Git Bash y `srv-sslpanel`; integración contra CA real con certificado temporal, `nginx`/`systemctl` simulados y certificados de prueba revocados (`docs/08`).
+- DR cronometrado aislado CA+DB: `scripts/simulacro-dr.sh` con `RTO=16s`, `RPO=80001s` (~22h13m21s); restauración Authelia B2a/B2b/B2c/B3 PASS (`docs/11`).
+- Rotación aislada de intermedia: `scripts/lab-rotacion-intermedia.sh` `PASS=8 FAIL=0` con raíz sintética (`docs/19` §2.1).

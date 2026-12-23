@@ -51,6 +51,10 @@ prueba verificada por CLI en ventana si el incidente tocó la base.
    - generación de nueva intermedia firmada por la raíz;
    - publicación de la nueva cadena y reemisión controlada de certificados
      internos (los ya emitidos deben evaluarse según política institucional).
+   **Simulacro aislado (2026-12-23):** `bash scripts/lab-rotacion-intermedia.sh`
+   genera una raíz sintética, una intermedia vieja y una nueva, emite hojas y
+   valida cadenas y frontera de rotación (`PASS=8 FAIL=0`) sin tocar producción.
+   No sustituye la ejecución real con la raíz offline (clase D).
 4. Documentar cronología, alcance y decisiones. No ejecutar `retirar-root-key.sh`
    ni tocar la custodia offline sin autorización.
 
@@ -116,6 +120,12 @@ Procedimiento base en `docs/12-recuperacion.md`; verificación previa en
    ```
    `--restore-test` restaura el dump en un PostgreSQL 16 temporal aislado y
    cuenta provisioners; no toca la CA.
+   **Simulacro cronometrado aislado:** `sudo bash scripts/simulacro-dr.sh`
+   descifra el último respaldo en `/dev/shm`, restaura PostgreSQL y `/home/step`
+   en una red Docker interna, arranca `step-ca` temporal con
+   `/usr/local/bin/ca-entrypoint.sh`, valida health y una emisión, y reporta
+   RTO/RPO limpiando todo al salir. Evidencia 2026-12-23: `RTO=16s`,
+   `RPO=80001s` (~22h13m21s); ver `docs/11`.
 2. **Ventana y respaldo del estado actual** antes de reemplazar volúmenes
    (`step_ca_data`, `step_db_data`). El procedimiento completo de reemplazo de
    volúmenes es clase D: requiere autorización expresa, consola de rescate y

@@ -1,6 +1,6 @@
 # 24. Plan Maestro de Implementación — Fases y Olas Pendientes
 
-> **Fecha:** 2026-12-22  
+> **Fecha:** 2026-12-23
 > **Clase:** A (documento de planificación; cada cambio en producción se clasifica individualmente según `AGENTS.md` §3).  
 > **Fuentes:** `AGENTS.md` §6–§7, `docs/14-analisis-brecha-prompt-vs-produccion.md`, `docs/20-pendientes.md`, `docs/22-evaluacion-imagenes.md` y `docs/23-ventana-step-ca-0.31.0.md`.
 
@@ -11,7 +11,7 @@
 ### 1.1 Componentes cerrados y validados
 - **Plataforma y red:** Ubuntu Server 24.04 LTS (`srv-sslpanel`, `172.16.100.120`), kernel `6.8.0-155-generic` (`FAIL=0 WARN=0` en `docs/18`), NTP sincronizado, Coolify `4.7.13` con 2FA, Traefik `3.8.3`, Docker `29.10.1`, paridad `docker_compose` verificada (`bcf5378`).
 - **PKI interna (`step-ca` + PostgreSQL):** `smallstep/step-ca:0.31.0` + `postgres:16-alpine`, `root_ca_key` retirada offline, provisioners separados (`clientes` con passphrase rotada), clave SSH temporal retirada.
-- **Portal y autenticación:** portal HTTPS (`https://ssl.ca.elalto.gob.bo/`) con certificado interno y timer de renovación, pie actualizado a `step-ca:0.31.0` (`dfbh58pe2r7i3a78ojaszjns`); Authelia (`/auth` + TOTP + `forward-auth` `A1`–`A17` y `B1`–`B3`); panel `/admin` v1 de solo lectura desplegado detrás de `authelia@file`.
+- **Portal y autenticación:** portal HTTPS (`https://ssl.ca.elalto.gob.bo/`) con certificado interno y timer de renovación, pie actualizado a `step-ca:0.31.0` (`dfbh58pe2r7i3a78ojaszjns`); Authelia (`/auth` + TOTP + `forward-auth` `A1`–`A17` y `B1`–`B3`); panel `/admin` v2 de solo lectura desplegado detrás de `authelia@file`.
 - **Firewall, monitoreo y respaldos:** firewall IPv4/IPv6 (`CA_CIDRS` depurado en Etapa 2); `gamea-pki-monitor.service` cada 6 h (`history.log`, `state.tsv`, deduplicación); `backup.sh` cifrado AES-256 (CA + `pg_dump` + Authelia) con prueba de restauración y copia externa en `D:\respaldo`.
 
 ---
@@ -65,7 +65,7 @@
 |---|---|---|---|---|---|---|
 | 3.1 | Completar política/claims y evaluar provisioner ACME interno | C/D | Backup verificado de `ca.json` y DB; decisión sobre SANs IP | Completar `config/ca-policy-template.json` y aplicar con `scripts/aplicar-politica.sh` (vigencias, dominios `*.elalto.gob.bo` / `*.gamea.gob.bo`); si se habilita ACME interno, restringirlo por `CA_CIDRS` y política | Emisión permitida para dominios institucionales y rechazada para dominios externos | Restaurar `ca.json` desde respaldo y reiniciar `gamea-step-ca` |
 | 3.2 | Habilitar CRL y `crlDistributionPoints` | C/D | Respaldo previo de `ca.json` y DB; ventana aprobada | Configurar bloque `crl` en `ca.json`, exponer endpoint CRL interno, añadir `crlDistributionPoints` en plantillas y planificar renovación gradual de certificados existentes | Cert revocado con `step ca revoke` aparece en CRL y falla verificación `openssl verify -crl_check` | Restaurar `ca.json` sin `crl` desde respaldo |
-| 3.3 | Validación aislada de rotación de CA Intermedia | B | CA raíz offline accesible en entorno controlado | Ejecutar simulacro en ambiente aislado siguiendo `docs/19-runbooks-incidentes.md` | Cadena nueva validada contra `root_ca.crt` sin tocar producción | No aplica (ambiente aislado) |
+| 3.3 | Validación aislada de rotación de CA Intermedia | B | CA raíz offline accesible en entorno controlado | **Cerrado 2026-12-23 (simulacro aislado):** `scripts/lab-rotacion-intermedia.sh` con raíz sintética, intermedia vieja/nueva y hojas; `PASS=8 FAIL=0`, cadena nueva válida y frontera de rotación comprobada, sin tocar producción (`docs/19` §2.1). La rotación real con la raíz offline sigue siendo clase D | Cadena nueva validada contra `root_ca.crt` sintética sin tocar producción; ejecución real pendiente de custodia offline y autorización | No aplica (ambiente aislado) |
 
 ---
 
@@ -83,7 +83,7 @@
 | ID | Actividad | Clase | Prerrequisitos / Puerta | Procedimiento resumido | Criterio de aceptación / Validación | Reversión |
 |---|---|---|---|---|---|---|
 | 5.1 | Prueba real de `windows/solicitar-certificado.ps1` en Windows Server + IIS | B | Acceso a Windows Server de pruebas / SIREGAR (`172.16.0.41`) con PS 5.1 y puerto `9000` habilitado | Ejecutar `windows/instalar-ca.ps1`, `solicitar-certificado.ps1` (`-KeepPrivateKey`, `-SkipIis` y con IIS) y `renovar-certificado.ps1`; programar tarea en Task Scheduler | Binding HTTPS en IIS operando con cadena confiable; archivos `.pfx`/`.pass.tmp` eliminados tras importar | Restaurar binding IIS previo y eliminar cert de prueba de `Cert:\LocalMachine\My` |
-| 5.2 | Estandarización de renovación automática en clientes Linux | B/C | Prueba en host Linux de staging (Nginx/Apache) | **Preparado en repositorio 2026-12-22:** `linux/renovar-certificado.sh` con validación/rollback, `linux/instalar-renovacion.sh` y unidades `gamea-pki-renew@.service/.timer`; prueba aislada `linux/test/test-renovar.sh` `PASS=31 FAIL=0`. Desplegar `linux/instalar-ca.sh`, `solicitar-certificado.sh` y el timer con validación previa (`nginx -t` / `apachectl configtest`) | Renovación ejecutada sin error y recarga limpia del servicio web | Restaurar par `.crt`/`.key` previo y recargar servicio |
+| 5.2 | Estandarización de renovación automática en clientes Linux | B/C | Prueba en host Linux de staging (Nginx/Apache) | **Preparado y probado 2026-12-23:** `linux/renovar-certificado.sh` con validación/rollback, `linux/instalar-renovacion.sh` y unidades `gamea-pki-renew@.service/.timer`; `linux/test/test-renovar.sh` `PASS=33 FAIL=0` en Git Bash y `srv-sslpanel`; integración contra la CA real con certificado temporal, `nginx`/`systemctl` simulados, serial renovado y certificados de prueba revocados (`docs/08`). Corregidos SAN con OpenSSL 3.0 y orden de flags de `step ca renew`. **Pendiente:** desplegar `linux/instalar-ca.sh`, `solicitar-certificado.sh` y el timer en un host Linux de staging con Nginx/Apache y systemd reales, validando `nginx -t`/`apachectl configtest` | Renovación ejecutada sin error y recarga limpia del servicio web en staging real | Restaurar par `.crt`/`.key` previo y recargar servicio |
 | 5.3 | Orquestación ligera por inventario de hosts | B | Bloque 5.1 y 5.2 validados | Mantener inventario (`fqdn`, `ip`, `so`, `servicio`, `responsable`) y automatización idempotente (Ansible o scripts controlados) para distribución de raíz y auditoría de vencimientos | 100% de servidores objetivo inventariados y reportando vigencia | Mantener operación por host sin impacto en certificados activos |
 
 ---
@@ -92,7 +92,7 @@
 
 | ID | Actividad | Clase | Prerrequisitos / Puerta | Procedimiento resumido | Criterio de aceptación / Validación | Reversión |
 |---|---|---|---|---|---|---|
-| 6.1 | Copia externa fuera de sitio y simulacro cronometrado RPO/RTO | B | Copia actual en `D:\respaldo` verificada (`docs/11`) | Replicar `.tar.gz.gpg` y `.sha256` a medio/repositorio externo institucional; ejecutar restauración completa en entorno aislado midiendo **RTO** y **RPO** | Restauración completa (`running:healthy`) documentada con tiempos reales RPO/RTO y `sha256sum -c` OK | No aplica (ambiente aislado) |
+| 6.1 | Copia externa fuera de sitio y simulacro cronometrado RPO/RTO | B | Copia actual en `D:\respaldo` verificada (`docs/11`) | **Simulacro cronometrado 2026-12-23:** `scripts/simulacro-dr.sh` con el respaldo `20261222-043622`: CA+DB temporal healthy, `provisioners=2`, `authority_policies=1`, emisión de prueba verificada, `RTO=16s`, `RPO=80001s` (~22h13m21s), sin restos; restauración Authelia B2a/B2b/B2c/B3 PASS. **Pendiente:** replicar `.tar.gz.gpg` y `.sha256` a medio/repositorio externo institucional (fuera de `D:\respaldo`) | Restauración completa con CA healthy (`step ca health`) y emisión verificada, RTO/RPO documentados y `sha256sum -c` OK; copia externa institucional verificada | No aplica (ambiente aislado) |
 | 6.2 | Ejecución integral de las 17 pruebas (`docs/13` + `docs/17`) | A/B | Bloques 1–5 cerrados según alcance | Ejecutar y registrar evidencia de DNS, conectividad desde SIREGAR (`172.16.0.41`), health CA, huella raíz, emisión/revocación/CRL, Linux, Windows IIS, renovación, DR y RBAC `/admin` | 17/17 pruebas con evidencia redactada, fecha UTC y responsable | Según prueba individual |
 | 6.3 | Capacitación operativa y entrega de runbooks finales | A | Runbooks `docs/19` actualizados | Sesión práctica con equipo GAMEA: emisión/revocación, break-glass Authelia, rotación de passphrases y respuesta a incidentes | Acta/registro de transferencia operativa | No aplica |
 
