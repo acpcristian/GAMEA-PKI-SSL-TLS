@@ -148,7 +148,12 @@ chmod 600 "${KEY}"
 validate_cert() {
   openssl x509 -in "${CERT}" -noout >/dev/null 2>&1 || { log "Certificado PEM invalido"; return 1; }
   openssl x509 -in "${CERT}" -noout -checkend 0 >/dev/null 2>&1 || { log "Certificado vencido"; return 1; }
-  openssl x509 -in "${CERT}" -noout -checkhost "${FQDN}" >/dev/null 2>&1 || { log "El certificado no cubre ${FQDN}"; return 1; }
+  local host_check
+  host_check="$(openssl x509 -in "${CERT}" -noout -checkhost "${FQDN}" 2>/dev/null || true)"
+  if [[ "${host_check}" != *"does match certificate"* ]]; then
+    log "El certificado no cubre ${FQDN}"
+    return 1
+  fi
 
   local cert_pub key_pub
   cert_pub="$(openssl x509 -in "${CERT}" -noout -pubkey 2>/dev/null | openssl sha256 2>/dev/null)"

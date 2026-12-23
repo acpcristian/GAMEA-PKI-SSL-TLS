@@ -76,7 +76,7 @@ if ! openssl x509 -in "${CERT}" -noout -checkend 0 >/dev/null 2>&1; then
   exit 1
 fi
 
-if ! openssl x509 -in "${CERT}" -noout -checkhost "${FQDN}" >/dev/null 2>&1; then
+if ! openssl x509 -in "${CERT}" -noout -checkhost "${FQDN}" 2>/dev/null | grep -q "does match certificate"; then
   rm -f "${CERT}" "${KEY}"
   echo "ERROR: el certificado emitido no cubre ${FQDN}." >&2
   exit 1
