@@ -22,6 +22,18 @@ Opciones útiles:
 
 Comportamiento en fallo: el PFX y el archivo de contraseña se borran siempre (`finally`); la clave privada solo se conserva con `-KeepPrivateKey`. Corregido el 2026-12-13: la versión anterior usaba process substitution, que es error de parseo en PowerShell 5.1.
 
+### Renovación de un certificado existente
+
+```powershell
+.\windows\renovar-certificado.ps1 -Fqdn "siregar.elalto.gob.bo" -IisSiteName "Default Web Site"
+```
+
+Requiere el par `C:\PKI\certs\<fqdn>.crt` y `.key` (conservado con `solicitar-certificado.ps1 -KeepPrivateKey`), `step` en `PATH`, la Root CA en `C:\PKI\GAMEA-Root-CA.crt` y consola elevada. Opciones: `-WorkDir`, `-RootCert`, `-CaUrl` y `-SkipIis` (no toca IIS).
+
+El script valida precondiciones, ejecuta `step ca renew` con las opciones antes de `<crt> <key>`, genera el PFX con contraseña aleatoria criptográfica en archivo temporal ASCII, importa en `Cert:\LocalMachine\My`, actualiza el binding HTTPS existente (falla si no existe) y elimina siempre PFX/contraseña; conserva `.crt`/`.key` para la siguiente renovación.
+
+**Corregido 2026-12-23:** la versión anterior pasaba `--ca-url`/`--root` después de los argumentos posicionales y el `step ca renew` real los rechaza. También se reordenaron las opciones de `step` en `instalar-ca.ps1` y `solicitar-certificado.ps1`, y se añadieron precondiciones de `step`/administrador en `instalar-ca.ps1`. Validación estática: parser de Windows PowerShell 5.1 `PASS` en los tres scripts. **Pendiente:** prueba real en Windows Server + IIS (bloque 5.1), bloqueada por falta de acceso a SIREGAR `172.16.0.41` (`9000`/`3389` sin respuesta).
+
 ## 3. Alternativa sin `step`: bootstrap HTTP + huella
 
 ```powershell

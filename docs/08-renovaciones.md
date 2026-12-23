@@ -4,7 +4,7 @@
 - **Linux (`systemd` timer):** ejecutar la renovación cada 12 horas mediante
   `linux/renovar-certificado.sh <fqdn> <nginx|apache2>` y las unidades
   `gamea-pki-renew@.service` / `gamea-pki-renew@.timer`.
-- **Windows (`Task Scheduler`):** Ejecutar `windows/renovar-certificado.ps1 -Fqdn <fqdn>` diariamente.
+- **Windows (`Task Scheduler`):** Ejecutar `windows/renovar-certificado.ps1 -Fqdn <fqdn>` diariamente (ver §6).
 - **Coolify:** No sobrescribir certificados del proxy Traefik; usar volúmenes o hooks dedicados si un servicio requiere certificado interno de Smallstep.
 
 ## 1. Renovación Linux: comportamiento del script
@@ -130,3 +130,24 @@ sudo nginx -t && sudo systemctl reload nginx   # o apache2ctl configtest / apach
 - **Pendiente (5.2):** ejecutar la instalación y una renovación real en un host
   Linux de staging con Nginx/Apache y `systemd` reales, y registrar evidencia
   (fecha UTC, `journalctl`, `openssl x509`, recarga limpia y rollback probado).
+
+## 6. Renovación Windows (preparada, pendiente de prueba real)
+
+`windows/renovar-certificado.ps1 -Fqdn <fqdn>` renueva un par
+`C:\PKI\certs\<fqdn>.crt`/`.key` existente, importa el PFX en
+`Cert:\LocalMachine\My` y actualiza el binding HTTPS de IIS. Requiere PowerShell
+5.1, `step` en `PATH`, Root CA local y consola elevada; `-SkipIis` omite IIS.
+
+- **Corregido 2026-12-23:** `step ca renew` debe recibir `--force`, `--ca-url` y
+  `--root` **antes** de `<crt> <key>`; la versión anterior los pasaba después y
+  el CLI real los rechaza. Se añadieron precondiciones (`step`, Root CA,
+  certificado/clave, administrador), RNG criptográfico para la contraseña del
+  PFX, archivo temporal ASCII con limpieza garantizada, validación de binding
+  existente y opción `-SkipIis`. También se reordenaron las opciones de `step`
+  en `instalar-ca.ps1` y `solicitar-certificado.ps1`.
+- **Validación estática:** parser de Windows PowerShell 5.1 (`5.1.26100.8115`)
+  `PASS` en los tres scripts `windows/*.ps1`; `step ca renew` con opciones antes
+  de posicionales validado contra la CA real en la prueba Linux del 2026-12-23.
+- **Pendiente (5.1):** ejecutar emisión, renovación y Task Scheduler en un
+  Windows Server + IIS reales; SIREGAR `172.16.0.41` no responde en `9000` ni
+  `3389` desde la estación de trabajo ni desde `srv-sslpanel`.

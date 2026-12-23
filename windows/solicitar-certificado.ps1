@@ -78,7 +78,7 @@ $KeyPath = Join-Path $WorkDir "$Fqdn.key"
 $PfxPath = Join-Path $WorkDir "$Fqdn.pfx"
 $PassFile = Join-Path $WorkDir "$Fqdn.pass.tmp"
 
-& step ca certificate $Fqdn $CrtPath $KeyPath --san $Fqdn --ca-url $CaUrl --root $RootCert
+& step ca certificate --san $Fqdn --ca-url $CaUrl --root $RootCert $Fqdn $CrtPath $KeyPath
 if ($LASTEXITCODE -ne 0) {
     throw "Error emitiendo el certificado para $Fqdn (step exit $LASTEXITCODE)."
 }
@@ -100,7 +100,7 @@ try {
     # PowerShell 5.1 no soporta process substitution: siempre archivo temporal.
     Set-Content -LiteralPath $PassFile -Value $TempPass -NoNewline -Encoding Ascii
 
-    & step certificate p12 $PfxPath $CrtPath $KeyPath --password-file $PassFile --force
+    & step certificate p12 --password-file $PassFile --force $PfxPath $CrtPath $KeyPath
     if ($LASTEXITCODE -ne 0) {
         throw "Error generando el PFX (step exit $LASTEXITCODE)."
     }

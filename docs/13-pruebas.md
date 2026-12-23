@@ -13,3 +13,4 @@
 - Renovación Linux: `linux/test/test-renovar.sh` `PASS=33 FAIL=0` en Git Bash y `srv-sslpanel`; integración contra CA real con certificado temporal, `nginx`/`systemctl` simulados y certificados de prueba revocados (`docs/08`).
 - DR cronometrado aislado CA+DB: `scripts/simulacro-dr.sh` con `RTO=16s`, `RPO=80001s` (~22h13m21s); restauración Authelia B2a/B2b/B2c/B3 PASS (`docs/11`).
 - Rotación aislada de intermedia: `scripts/lab-rotacion-intermedia.sh` `PASS=8 FAIL=0` con raíz sintética (`docs/19` §2.1).
+- Windows (validación estática): parser Windows PowerShell 5.1 `PASS` en `windows/instalar-ca.ps1`, `windows/solicitar-certificado.ps1` y `windows/renovar-certificado.ps1`; corregido en `renovar-certificado.ps1` el orden de flags de `step ca renew` y endurecidas precondiciones/limpieza (`docs/07`, `docs/08`). Falta prueba real en Windows Server + IIS (bloque 5.1).
