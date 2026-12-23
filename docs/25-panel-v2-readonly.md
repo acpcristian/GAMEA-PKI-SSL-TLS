@@ -60,7 +60,8 @@
   - Si no se puede leer `revoked_x509_certs`, `/admin/api/inventory` responde `503 revocation_data_unavailable` y la salud pasa a `degraded`; antes los revocados aparecían como activos.
   - La huella mostrada es la del certificado (SHA-256 del DER, la de `step certificate fingerprint`), en el campo `fingerprint_sha256` (antes `sha256`, que era el hash del archivo PEM). El portal usa el mismo criterio.
   - La auditoría conserva 5 archivos rotados (`AUDIT_BACKUPS`) y la consulta y la exportación los incluyen; antes solo se leía el archivo actual.
-  - Pruebas: `auth/app-admin/tests/`.
+  - Pruebas: `auth/app-admin/tests/` (`14 passed, 1 skipped` el 2026-12-23; la que invoca `openssl` se omite si no está en el `PATH`).
+- **Dashboard rediseñado en el repositorio el 2026-12-23, pendiente de despliegue (clase C):** navegación lateral, tema claro/oscuro, versión móvil, resumen con certificados que requieren atención, servicios y tareas, inventario con filtros/paginación/detalle y mensajes claros ante fallos, sesión caducada o falta de permisos. La prueba de compatibilidad con CSP comprueba que no hay estilos, scripts ni manejadores en línea. Procedimiento: `docs/28`.
 - Los metadatos institucionales (servidor, IP, responsable, unidad, servicio) son opcionales: si existe `/data/cert-meta.json` con claves por serial o CN, se muestran; no se inventaron datos.
 - El estado de timers muestra habilitado y último disparo visible por stamp file; el próximo disparo exacto requiere consultar systemd en el host.
 - `state.tsv` del monitor pasa a modo `0644` (sin secretos) para lectura por el contenedor; el script `scripts/monitor-salud.sh` conserva ese modo en ejecuciones futuras.

@@ -12,6 +12,17 @@
 > real en Windows Server/IIS, la réplica externa institucional y las decisiones
 > humanas/red indicadas abajo. Checklist para el administrador de red:
 > `docs/27-checklist-red-pendientes.md`.
+>
+> **Revisión de solo lectura 2026-12-23 (tarde):** `step-ca 0.31.1` sigue solo
+> como `rc1` en Docker Hub (última estable `0.31.0`); Auto Deploy de
+> `gamea-step-ca` confirmado desactivado (evento de auditoría
+> `2026-12-23T05:45:03Z`, campo `is_auto_deploy_enabled`); app `running:healthy`
+> en el commit `a60c475`. La rama `fix/panel-huella-revocados-auditoria` (4
+> commits sobre `main`) pasa la validación local: `auth/app-admin/tests`
+> `14 passed, 1 skipped`, `linux/test/test-renovar.sh` `PASS=33 FAIL=0`,
+> `bash -n` OK en scripts y parser Windows PowerShell 5.1 `PASS` en
+> `windows/*.ps1`. La matriz de estado de las 17 pruebas quedó en `docs/13`.
+> El pendiente 9 sigue a la espera de ventana y autorización (`docs/28`).
 
 > Actualizado 2026-12-22 con el cierre del bloque **1.4** (red `coolify`
 > recreada sin IPv6, `upgrade.sh` parcheado), **3.1** (política activa en
