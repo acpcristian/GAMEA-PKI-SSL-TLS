@@ -206,6 +206,7 @@ assert_cert_is new "instala el certificado renovado"
 assert_mode "644" "${CURRENT_DIR}/${FQDN}.crt" "certificado queda 0644"
 assert_mode "600" "${CURRENT_DIR}/${FQDN}.key" "clave queda 0600"
 assert_log_has "^step ca renew --expires-in" "usa umbral --expires-in automatico"
+assert_log_has "^step ca renew --expires-in [^ ]* --ca-url https://ca.test:9000 --root .*crt .*crt .*key$" "pasa opciones antes de los argumentos posicionales"
 assert_log_has "^nginx -t$" "valida configuracion nginx"
 assert_log_has "^systemctl reload nginx$" "recarga nginx"
 
@@ -250,6 +251,7 @@ echo "== FORCE=1 =="
 run_case force nginx MOCK_STEP_MODE=renew FORCE=1
 assert_rc_zero "renovacion forzada devuelve 0"
 assert_log_has "^step ca renew --force " "usa --force"
+assert_log_has "^step ca renew --force --ca-url https://ca.test:9000 --root .*crt .*crt .*key$" "pasa opciones antes de los argumentos posicionales al forzar"
 assert_log_lacks "--expires-in" "omite --expires-in al forzar"
 
 echo "== servicio no soportado =="

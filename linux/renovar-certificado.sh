@@ -121,7 +121,7 @@ else
   fi
   STEP_ARGS+=(--expires-in "${EXPIRES_VALUE}")
 fi
-STEP_ARGS+=("${CERT}" "${KEY}" --ca-url "${CA_URL}" --root "${ROOT_CRT}")
+STEP_ARGS+=(--ca-url "${CA_URL}" --root "${ROOT_CRT}" "${CERT}" "${KEY}")
 
 if [[ "${DRY_RUN}" == "1" ]]; then
   log "DRY-RUN: step ${STEP_ARGS[*]}"
