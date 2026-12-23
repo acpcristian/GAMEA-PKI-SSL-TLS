@@ -1,9 +1,9 @@
 # 28. Ventana: correcciones del panel y del portal
 
-> **Estado: ejecutado técnicamente el 2026-12-23 (ventana 20:01–20:09 UTC).**
-> Clase **C**: ejecutado en ventana y con autorización expresa. Cierra
-> técnicamente el pendiente 9 de `docs/20` §1; la confirmación visual de las
-> seis comprobaciones con sesión 2FA queda en el operador. Evidencia en §8.
+> **Estado: ejecutado y cerrado el 2026-12-23 (ventana 20:01–20:09 UTC; cierre
+> del operador 20:15 UTC).** Clase **C**: ejecutado en ventana y con
+> autorización expresa. Cierra el pendiente 9 de `docs/20` §1 tras la
+> confirmación visual de las seis comprobaciones con sesión 2FA. Evidencia en §8.
 
 ## 1. Alcance
 
@@ -287,7 +287,7 @@ otro pull request y repetir **un** redeploy. Implica otro posible reinicio de la
 | Etiqueta de rollback del panel | `gamea-pki-admin:rollback-20261223T200520Z`; conservadas `gamea-step-ca:pre-20261223T200155Z` y `gamea-pki-portal:pre-20261223T200155Z` |
 | `validar-app-admin.sh` antes / después | `OK=30 WARN=0 FAIL=0` / `OK=30 WARN=0 FAIL=0`; monitor `Result=success`, `ExecMainStatus=0`, `FAIL=0 WARN=1` |
 | Huellas coincidentes | `7b7e00d92296b001524872b309b2a5e1595b46c617b7e57ea2a5a034860438a8` (CA, `roots.pem` y panel); `revoked_x509_certs=11` = inventario `revoked=11` |
-| Incidencias o rollback | Sin rollback. Sin cambio en CA/DB/portal durante la ventana. La comprobación visual de las seis filas de §6 con sesión 2FA queda pendiente del operador |
+| Incidencias o rollback | Sin rollback. Sin cambio en CA/DB/portal durante la ventana. Las seis comprobaciones visuales de §6 con sesión 2FA fueron confirmadas por el operador el 2026-12-23T20:15Z; ventana cerrada |
 
 **Notas de ejecución (2026-12-23):**
 
@@ -297,3 +297,4 @@ otro pull request y repetir **un** redeploy. Implica otro posible reinicio de la
 - Comprobación funcional interna (cabeceras `Remote-*` simuladas solo dentro del contenedor): dashboard `200` con CSP y nonce, cinco secciones presentes; `/api/system/health` `status=ok`, `degraded_by=[]`, `root_ca.fingerprint_sha256=7b7e…`; inventario `36` (`15` vencidos, `10` por vencer, `11` revocados, `0` errores); auditoría `42` entradas y export CSV `200` (`44` líneas); `/api/me` con permisos esperados. Queda la comprobación visual en navegador con 2FA real.
 - Acceso temporal: se restauró `/root/.ssh/authorized_keys` desde `authorized_keys.pre-ventana-20261223T195700Z`; solo permanece la clave `coolify` (`SHA256:tfZ3jL58ObAfJdfU6K/mEPV9QUJFEvJ5xPV0P38Llo0`); `sshd -t` OK y nuevo intento con la clave temporal denegado. Respaldo previo al retiro conservado en el directorio de evidencia.
 - Comprobación posterior a los 5 minutos del despliegue del panel (2026-12-23T20:11:45Z, desde la estación y Coolify MCP): `/health` `{"status":"ok"}`, `/1.0/version` `{"version":"0.31.0"}`, aplicación `running:healthy`, sin despliegues abiertos; el push de documentación `caaa9ce` no disparó ningún despliegue.
+- Cierre del operador (2026-12-23T20:15Z): confirmó las seis comprobaciones visuales de §6 con sesión 2FA en `https://ssl.ca.elalto.gob.bo/admin/`; con `FAIL=0` en la validación y en el monitor, la ventana queda cerrada.
