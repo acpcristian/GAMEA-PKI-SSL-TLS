@@ -10,7 +10,8 @@
 > Windows PowerShell 5.1 `PASS` en los tres scripts `windows/*.ps1`. Queda
 > pendiente el host Linux de staging con Nginx/Apache/systemd reales, la prueba
 > real en Windows Server/IIS, la réplica externa institucional y las decisiones
-> humanas/red indicadas abajo.
+> humanas/red indicadas abajo. Checklist para el administrador de red:
+> `docs/27-checklist-red-pendientes.md`.
 
 > Actualizado 2026-12-22 con el cierre del bloque **1.4** (red `coolify`
 > recreada sin IPv6, `upgrade.sh` parcheado), **3.1** (política activa en
