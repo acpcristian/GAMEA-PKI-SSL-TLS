@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -216,6 +217,16 @@ class PanelTest(unittest.TestCase):
 
     def test_dashboard_se_renderiza(self):
         self.assertEqual(self.get('/').status_code, 200)
+
+    def test_dashboard_compatible_con_csp(self):
+        """La CSP solo admite bloques con nonce: nada en línea ni de otros sitios."""
+        resp = self.get('/')
+        html = resp.data.decode('utf-8')
+        nonce = re.search(r"script-src 'nonce-([^']+)'", resp.headers['Content-Security-Policy']).group(1)
+        self.assertEqual(re.findall(r'<(?:style|script)[^>]*>', html),
+                         [f'<style nonce="{nonce}">', f'<script nonce="{nonce}">'])
+        self.assertIsNone(re.search(r'<[^>]*\s(?:style|on\w+)=|https?://', html))
+        self.assertNotIn('innerHTML', html)
 
 
 if __name__ == '__main__':

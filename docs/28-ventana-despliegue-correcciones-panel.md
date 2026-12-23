@@ -10,7 +10,7 @@
 | Componente | Cambio | Cómo se despliega |
 |---|---|---|
 | Portal | Comandos correctos para verificar la huella de la raíz | Redeploy de `gamea-step-ca` en Coolify |
-| Panel `/admin` | Huella del certificado, revocados, causa de `degraded`, auditoría rotada | `auth/scripts/desplegar-app-admin.sh --apply` |
+| Panel `/admin` | Huella del certificado, revocados, causa de `degraded`, auditoría rotada y nuevo diseño del dashboard | `auth/scripts/desplegar-app-admin.sh --apply` |
 
 Detalle de las correcciones: `docs/25` §4. No cambian `ca.json`, la política, la
 CRL, el compose de la CA, los volúmenes ni los certificados emitidos.
@@ -23,6 +23,11 @@ no dependen de ese reinicio. Al desplegar el panel, `/admin` se corta un momento
 
 **Orden:** primero el portal (con la CA y la base) y después el panel, para que
 el panel se valide contra la red y la base definitivas.
+
+**Se pueden separar.** El panel es un compose propio que se despliega en el host,
+no desde Coolify: publicarlo no reconstruye ni reinicia la CA, PostgreSQL ni el
+portal. Para sacar solo el dashboard: §3.1, §3.2, §4, §5.2, §6 y, si falla, §7.1.
+El portal puede esperar a otra ventana.
 
 ## 2. Autorización
 
@@ -108,8 +113,15 @@ Desde la estación de trabajo, mediante un pull request de
 
 - comprobar que no hay otros commits pendientes de desplegar que toquen `ca/`,
   `portal/` o `docker-compose.yml`;
-- comprobar en Coolify que integrar en `main` no dispara un despliegue
-  automático. Si lo dispara, integrar solo dentro de la ventana.
+- comprobar en Coolify, en `gamea-step-ca`, que integrar en `main` no dispara un
+  despliegue automático (reiniciaría la CA): **Auto Deploy** en la configuración
+  avanzada, la rama vigilada en el origen Git y el historial de despliegues. Si
+  está activo, desactivarlo o integrar solo dentro de la ventana.
+  Consulta del 2026-12-23: **Auto Deploy activado**, rama `main`, commit `HEAD`;
+  el historial (38 despliegues) solo ofrece los orígenes manual, API y MCP, ninguno
+  de webhook. El mismo día, con autorización, se cambió a **Manual deployments
+  only** sin redesplegar. Comprobar que sigue así antes de integrar; para volver
+  atrás, elegir «Deploy on push (webhooks)» en la misma pantalla.
 
 Anotar en §2 el commit resultante. Después, en el servidor:
 
@@ -202,8 +214,9 @@ En el navegador, con sesión 2FA, en `https://ssl.ca.elalto.gob.bo/admin/`:
 | 3 | Revocados del inventario | Coinciden con el conteo de la base; si no, explicar la diferencia antes de cerrar |
 | 4 | Auditoría | Conserva las entradas previas y la exportación funciona |
 | 5 | Certificados por vencer | Anotar servidor y responsable de cada uno, o si es de prueba |
+| 6 | Dashboard nuevo | Las cinco secciones cargan, sin errores de CSP en la consola del navegador |
 
-La ventana se cierra con `FAIL=0` en la validación y en el monitor, y las cinco
+La ventana se cierra con `FAIL=0` en la validación y en el monitor, y las seis
 comprobaciones cumplidas.
 
 ## 7. Reversión
