@@ -1,9 +1,9 @@
 # 28. Ventana: correcciones del panel y del portal
 
-> **Estado: preparado el 2026-12-23, NO ejecutado.** Clase **C**: requiere
-> ventana y autorización expresa. Cierra el pendiente 9 de `docs/20` §1.
-> Los comandos no se han probado en el servidor; el preflight (§3) confirma los
-> supuestos antes de cambiar nada.
+> **Estado: ejecutado técnicamente el 2026-12-23 (ventana 20:01–20:09 UTC).**
+> Clase **C**: ejecutado en ventana y con autorización expresa. Cierra
+> técnicamente el pendiente 9 de `docs/20` §1; la confirmación visual de las
+> seis comprobaciones con sesión 2FA queda en el operador. Evidencia en §8.
 
 ## 1. Alcance
 
@@ -33,10 +33,10 @@ El portal puede esperar a otra ventana.
 
 | Dato | Valor |
 |---|---|
-| Fecha y hora (UTC) | _por definir_ |
-| Autoriza | _por definir_ |
-| Ejecuta | _por definir_ |
-| Commit de `main` a desplegar | _por definir (§4)_ |
+| Fecha y hora (UTC) | 2026-12-23, preflight 20:01:55Z; cierre 20:09:30Z |
+| Autoriza | Operador de la plataforma GAMEA-PKI-SSL-TLS (autorización expresa en la conversación de ventana) |
+| Ejecuta | Agente IA como `root` en `srv-sslpanel`, mediante clave SSH temporal retirada al cierre |
+| Commit de `main` a desplegar | `5f0b5d6ae527af2f65d28f0f216cb15aacfc8d9d` (`5f0b5d6`) (§4) |
 
 Reservar 60 minutos. Evitar los trabajos programados: respaldo 03:30,
 certificado del portal 04:15 y monitor 00/06/12/18:20 (hora del servidor;
@@ -279,12 +279,20 @@ otro pull request y repetir **un** redeploy. Implica otro posible reinicio de la
 
 | Evidencia | Valor |
 |---|---|
-| Inicio / fin (UTC) | |
-| Commit anterior / desplegado | |
-| Respaldo y SHA-256 | |
-| UUID del despliegue | |
-| ¿Cambió la imagen de la CA? | |
-| Etiqueta de rollback del panel | |
-| `validar-app-admin.sh` antes / después | |
-| Huellas coincidentes | |
-| Incidencias o rollback | |
+| Inicio / fin (UTC) | 2026-12-23T20:01:55Z / 2026-12-23T20:09:30Z |
+| Commit anterior / desplegado | `10658502ddaaf77d24a191353b5acff8b79424d5` / `5f0b5d6ae527af2f65d28f0f216cb15aacfc8d9d` |
+| Respaldo y SHA-256 | `gamea-stepca-20261223-200346.tar.gz.gpg`; `sha256sum -c` OK; SHA-256 `36b39152d3e6fd3d414b3a9fb1440aec3d4723e678cef895f5b2458cb116ec24`; `--restore-test`: `provisioners=2`, `authority_policies=1`; copia en `D:\respaldo` con hash coincidente |
+| UUID del despliegue | Portal: `oprzudmdeytnmpjjyaqlwrfo` (18:15:15Z–18:16:22Z, commit `5f0b5d6`, ya desplegado y verificado; no se relanzó otro redeploy). Panel: despliegue local con `desplegar-app-admin.sh --apply` |
+| ¿Cambió la imagen de la CA? | No: `sha256:5fdf04bd1e630d670bbb537ef4ba96314617a0cf6a6451ded9bcc61882e3b1f5`; versión `0.31.0`; provisioners `Admin JWK` y `clientes` sin cambios; CRL `200` |
+| Etiqueta de rollback del panel | `gamea-pki-admin:rollback-20261223T200520Z`; conservadas `gamea-step-ca:pre-20261223T200155Z` y `gamea-pki-portal:pre-20261223T200155Z` |
+| `validar-app-admin.sh` antes / después | `OK=30 WARN=0 FAIL=0` / `OK=30 WARN=0 FAIL=0`; monitor `Result=success`, `ExecMainStatus=0`, `FAIL=0 WARN=1` |
+| Huellas coincidentes | `7b7e00d92296b001524872b309b2a5e1595b46c617b7e57ea2a5a034860438a8` (CA, `roots.pem` y panel); `revoked_x509_certs=11` = inventario `revoked=11` |
+| Incidencias o rollback | Sin rollback. Sin cambio en CA/DB/portal durante la ventana. La comprobación visual de las seis filas de §6 con sesión 2FA queda pendiente del operador |
+
+**Notas de ejecución (2026-12-23):**
+
+- Evidencia principal en `/var/backups/gamea-pki/ventana-panel-20261223T200155Z/`; el respaldo y su `.sha256` se copiaron a `D:\respaldo` y `Get-FileHash` coincidió (`COPIA_EXTERNA_OK`). Advertencia conocida del respaldo: Authelia sin `db.sqlite3-wal`; no bloqueó la restauración.
+- El portal ya estaba en el commit objetivo por el despliegue `oprzudmdeytnmpjjyaqlwrfo` (inicio 18:15:15Z, fin 18:16:22Z) y la página viva ya contenía `step certificate fingerprint`. No se lanzó un segundo redeploy para evitar otro reinicio de CA/PostgreSQL; se validaron CA, PostgreSQL, CRL, provisioners y portal actuales.
+- Panel: estado previo en `/var/backups/gamea-pki/app-admin-20261223T200514Z/`; `healthz`/`readyz` internos OK; `/admin/` sin sesión `302`; `/adminX` `200`; contenedor `healthy`; `validar-app-admin.sh` final `OK=30 WARN=0 FAIL=0`.
+- Comprobación funcional interna (cabeceras `Remote-*` simuladas solo dentro del contenedor): dashboard `200` con CSP y nonce, cinco secciones presentes; `/api/system/health` `status=ok`, `degraded_by=[]`, `root_ca.fingerprint_sha256=7b7e…`; inventario `36` (`15` vencidos, `10` por vencer, `11` revocados, `0` errores); auditoría `42` entradas y export CSV `200` (`44` líneas); `/api/me` con permisos esperados. Queda la comprobación visual en navegador con 2FA real.
+- Acceso temporal: se restauró `/root/.ssh/authorized_keys` desde `authorized_keys.pre-ventana-20261223T195700Z`; solo permanece la clave `coolify` (`SHA256:tfZ3jL58ObAfJdfU6K/mEPV9QUJFEvJ5xPV0P38Llo0`); `sshd -t` OK y nuevo intento con la clave temporal denegado. Respaldo previo al retiro conservado en el directorio de evidencia.
