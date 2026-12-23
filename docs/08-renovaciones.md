@@ -1,6 +1,116 @@
 # 08. Automatización de Renovaciones
 
 - **Vigencia recomendada inicial:** 30 días (`720h`), renovando al cumplir ~2/3 de su vida útil (día 20).
-- **Linux (`systemd` timer):** Ejecutar `linux/renovar-certificado.sh <fqdn> <nginx|apache2>` cada 12 horas.
+- **Linux (`systemd` timer):** ejecutar la renovación cada 12 horas mediante
+  `linux/renovar-certificado.sh <fqdn> <nginx|apache2>` y las unidades
+  `gamea-pki-renew@.service` / `gamea-pki-renew@.timer`.
 - **Windows (`Task Scheduler`):** Ejecutar `windows/renovar-certificado.ps1 -Fqdn <fqdn>` diariamente.
 - **Coolify:** No sobrescribir certificados del proxy Traefik; usar volúmenes o hooks dedicados si un servicio requiere certificado interno de Smallstep.
+
+## 1. Renovación Linux: comportamiento del script
+
+`linux/renovar-certificado.sh <fqdn> [nginx|apache2]`:
+
+1. Valida FQDN, servicio (`nginx` o `apache2`), existencia de certificado/clave
+   y Root CA confiada.
+2. Evita ejecuciones concurrentes con `flock` (`/run/lock/gamea-pki-renew-<fqdn>.lock`).
+3. Respalda certificado y clave en un directorio temporal (`0600`/`0700`).
+4. Ejecuta `step ca renew --expires-in <umbral>`:
+   - Por defecto el umbral es `auto` = **1/3 de la vigencia del certificado**
+     (para 30 días renueva cuando quedan ≤ 10 días, día 20). Se puede fijar
+     `EXPIRES_IN=240h` o forzar con `FORCE=1`.
+   - Si el certificado aún no está por vencer, `step` no lo modifica y el script
+     termina sin recargar el servicio.
+5. Si el certificado cambió, normaliza permisos (`0644`/`0600`) y valida:
+   - PEM legible y vigente (`openssl x509 -checkend 0`).
+   - El certificado cubre el FQDN (`openssl x509 -checkhost`).
+   - La clave privada corresponde al certificado (comparación de clave pública).
+   - La cadena valida contra la Root CA (`openssl verify -CAfile ...`).
+6. Valida la configuración del servicio **antes** de recargar:
+   - `nginx -t` para `nginx`.
+   - `apache2ctl configtest` (o `apachectl configtest`) para `apache2`.
+7. Recarga con `systemctl reload <servicio>` solo si el servicio está activo.
+8. Ante cualquier fallo posterior a la renovación (certificado inválido,
+   configuración inválida o fallo de recarga), **restaura** el certificado y la
+   clave previos y devuelve error.
+
+Variables opcionales: `CA_URL`, `ROOT_CRT`, `CERT_DIR`, `EXPIRES_IN`,
+`FORCE=1`, `DRY_RUN=1`, `LOCK_FILE`, `SKIP_LOCK=1` (solo pruebas).
+
+## 2. Instalación del timer por FQDN
+
+Dry-run (no modifica nada):
+
+```bash
+sudo ./linux/instalar-renovacion.sh --fqdn app.elalto.gob.bo --service nginx
+```
+
+Aplicar (requiere el certificado ya emitido; use `--allow-missing-cert` si se
+instala antes de emitir):
+
+```bash
+sudo ./linux/instalar-renovacion.sh --fqdn app.elalto.gob.bo --service nginx --apply
+```
+
+El instalador:
+- Copia `renovar-certificado.sh` a `/usr/local/sbin/gamea-pki-renovar.sh` (`0755`).
+- Instala `gamea-pki-renew@.service` y `gamea-pki-renew@.timer` en
+  `/etc/systemd/system/`.
+- Crea `/etc/gamea-pki/renew/<fqdn>.env` (`0600`) con `FQDN`, `SERVICE`,
+  `CA_URL`, `ROOT_CRT`, `CERT_DIR`, `EXPIRES_IN`.
+- Respalda archivos previos en `/var/backups/gamea-pki/renovacion-<UTC>/`.
+- Ejecuta `systemctl daemon-reload` y `systemctl enable --now gamea-pki-renew@<fqdn>.timer`
+  (usar `--no-enable` para omitir la habilitación).
+
+Timer: `OnCalendar=*-*-* 00,12:15:00`, `Persistent=true`,
+`RandomizedDelaySec=30m`.
+
+## 3. Validación y operación
+
+```bash
+# Prueba manual (una ejecución)
+sudo systemctl start gamea-pki-renew@app.elalto.gob.bo.service
+
+# Resultado y registro
+systemctl status gamea-pki-renew@app.elalto.gob.bo.service
+journalctl -u gamea-pki-renew@app.elalto.gob.bo.service -n 50 --no-pager
+
+# Timers activos
+systemctl list-timers 'gamea-pki-renew@*'
+
+# Verificación del certificado servido
+openssl x509 -in /etc/ssl/gamea/app.elalto.gob.bo.crt -noout -subject -issuer -dates -ext subjectAltName
+```
+
+Prueba aislada de regresión del script (sin tocar systemd, nginx/apache ni la
+CA real; requiere bash y openssl):
+
+```bash
+bash linux/test/test-renovar.sh
+# Resultado esperado: PASS=31 FAIL=0
+```
+
+## 4. Reversión
+
+```bash
+# Deshabilitar y retirar el timer del FQDN
+sudo systemctl disable --now 'gamea-pki-renew@<fqdn>.timer'
+sudo rm -f '/etc/systemd/system/gamea-pki-renew@<fqdn>.timer'
+sudo systemctl daemon-reload
+
+# Restaurar certificado/clave previos desde el respaldo del host
+# (el respaldo temporal del script se elimina al terminar cada ejecución)
+sudo install -m 0644 <crt-previo> /etc/ssl/gamea/<fqdn>.crt
+sudo install -m 0600 <key-previo> /etc/ssl/gamea/<fqdn>.key
+sudo nginx -t && sudo systemctl reload nginx   # o apache2ctl configtest / apache2
+```
+
+## 5. Estado de validación
+
+- **Preparado y probado en aislamiento (2026-12-22):** `linux/test/test-renovar.sh`
+  `PASS=31 FAIL=0` (renovación nginx/apache2, umbral automático, `FORCE=1`,
+  certificado vigente sin recarga, SAN incorrecto, `nginx -t` fallido, fallo de
+  `step` con escritura parcial y fallo de recarga, con restauración verificada).
+- **Pendiente (5.2):** ejecutar la instalación y una renovación real en un host
+  Linux de staging con Nginx/Apache y registrar evidencia (fecha UTC,
+  `journalctl`, `openssl x509`, recarga limpia y rollback probado).

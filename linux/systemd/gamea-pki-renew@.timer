@@ -1,0 +1,11 @@
+[Unit]
+Description=Renovacion automatica GAMEA-PKI cada 12 h para %i
+
+[Timer]
+OnCalendar=*-*-* 00,12:15:00
+Persistent=true
+RandomizedDelaySec=30m
+Unit=gamea-pki-renew@%i.service
+
+[Install]
+WantedBy=timers.target

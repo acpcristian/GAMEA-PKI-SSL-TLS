@@ -1,0 +1,14 @@
+[Unit]
+Description=Renovacion de certificado GAMEA-PKI para %i
+Documentation=file:///root/gamea-pki/docs/08-renovaciones.md
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/gamea-pki/renew/%i.env
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/gamea-pki/renew/%i.env
+ExecStart=/usr/local/sbin/gamea-pki-renovar.sh ${FQDN} ${SERVICE}
+# La renovacion valida PEM/SAN/clave/cadena y la configuracion del servicio web
+# antes de recargar; si falla, restaura el certificado y la clave previos.
+Nice=10

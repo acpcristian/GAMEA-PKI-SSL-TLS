@@ -8,7 +8,11 @@
 > limitación de step-ca `0.31.0`) y **4.1** (auditoría de red/DNS/NAT; NAT
 > entrante y DNS-01 aún sin confirmar), con evidencia en `docs/26`. Se
 > revalidó el bloque **2.2** tras la recreación de red (`validar-app-admin.sh`
-> `OK=30 WARN=0 FAIL=0`). Se generó y verificó el respaldo fresco posterior a
+> `OK=30 WARN=0 FAIL=0`). También se preparó el bloque **5.2** en repositorio
+> (script de renovación con validación/rollback, instalador, unidades systemd
+> y prueba aislada `PASS=31 FAIL=0`; falta prueba en host Linux de staging) y se
+> verificó el 2026-12-22 que `step-ca 0.31.1` sigue solo como `rc1` (sin
+> estable). Se generó y verificó el respaldo fresco posterior a
 > política/CRL (`gamea-stepca-20261222-043622.tar.gz.gpg`; `--restore-test` con
 > `provisioners=2`, `authority_policies=1`, `crl.enabled=true`) y se copió a
 > `D:\respaldo` con hash coincidente (`docs/11`). También se registra el cierre del bloque 2.2
@@ -83,7 +87,7 @@ están en el repositorio:
 | 3 | Inventario de certificados en el panel | **Hecho (solo lectura) 2026-12-22:** `/admin` v2 consulta PostgreSQL con rol `pki_admin_ro` y lista serial, CN, SAN, emisión, vencimiento, estado y provisioner; `docs/25`. Metadatos institucionales opcionales vía `/data/cert-meta.json`; acciones de escritura siguen pendientes (2.3) |
 | 3 | Revocación/CRL y rotación de intermedia documentadas | **Parcial (2026-12-22):** runbooks en `docs/19`; CRL habilitada, endpoint `/1.0/crl` y regeneración al revocar verificados (`docs/26` §2). `crlDistributionPoints` en hojas y validación automática `openssl verify -crl_check` pendientes por limitación de step-ca `0.31.0`/reemisión; rotación de intermedia sigue siendo clase D |
 | 4 | Cert Warden + DNS-01 acme-dns | **No implementado**; bloque 4.1 auditado en lectura (`docs/26` §3): sin DNS público para `ssl.ca...` ni NAT entrante confirmado, y sin mecanismo DNS-01 (token/API/CNAME); depende de decisiones DNS y del NS real |
-| 5 | Agentes de distribución Linux/Windows con validación y rollback | **Parcial:** scripts manuales en `linux/` y `windows/`; sin agentes ni orquestación |
+| 5 | Agentes de distribución Linux/Windows con validación y rollback | **Parcial (2026-12-22):** `linux/renovar-certificado.sh` reforzado (umbral automático 1/3 de vigencia, `flock`, respaldo/rollback, validación PEM/SAN/clave/cadena y `nginx -t`/`apache2ctl configtest`, recarga solo si el certificado cambió); `linux/solicitar-certificado.sh` corregido (root, validación, no sobrescribe); `linux/instalar-renovacion.sh` + unidades `gamea-pki-renew@.service/.timer`; prueba aislada `linux/test/test-renovar.sh` `PASS=31 FAIL=0`. **Pendiente:** validación real en host Linux de staging (5.2) y Windows Server/IIS (5.1); agentes/orquestación (5.3) |
 | 6 | Simulacro DR RPO/RTO, 17 pruebas con evidencia, capacitación | **Pendiente**; runbooks y plantilla de evidencia en `docs/19` |
 
 ## 4. Regla de cierre
