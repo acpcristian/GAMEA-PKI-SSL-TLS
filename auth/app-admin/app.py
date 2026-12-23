@@ -28,7 +28,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from functools import wraps
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterator, List, Optional, Tuple
 
 import psycopg
 import requests
@@ -155,6 +155,7 @@ class Config:
 
     AUDIT_LOG_FILE = os.getenv('AUDIT_LOG_FILE', '/data/audit.log')
     AUDIT_MAX_BYTES = _env_int('AUDIT_MAX_BYTES', 5242880, 65536, 104857600)
+    AUDIT_BACKUPS = _env_int('AUDIT_BACKUPS', 5, 1, 50)
 
     RATE_LIMIT_PER_MINUTE = _env_int('RATE_LIMIT_PER_MINUTE', 60, 1, 10000)
     TRUSTED_PROXY_HOPS = _env_int('TRUSTED_PROXY_HOPS', 1, 0, 5)
@@ -200,6 +201,7 @@ app.config.update(
     INVENTORY_META_FILE=Config.INVENTORY_META_FILE,
     AUDIT_LOG_FILE=Config.AUDIT_LOG_FILE,
     AUDIT_MAX_BYTES=Config.AUDIT_MAX_BYTES,
+    AUDIT_BACKUPS=Config.AUDIT_BACKUPS,
     RATE_LIMIT_PER_MINUTE=Config.RATE_LIMIT_PER_MINUTE,
     TRUSTED_PROXY_HOPS=Config.TRUSTED_PROXY_HOPS,
 )
@@ -265,11 +267,12 @@ class SlidingWindowLimiter:
 
 
 class AuditLog:
-    """Auditoría JSONL con rotación acotada (un respaldo .1)."""
+    """Auditoría JSONL con rotación acotada (.1 el más reciente, .N el más antiguo)."""
 
-    def __init__(self, path: str, max_bytes: int):
+    def __init__(self, path: str, max_bytes: int, backups: int):
         self.path = path
         self.max_bytes = max_bytes
+        self.backups = backups
         self._lock = threading.Lock()
         parent = os.path.dirname(path)
         if parent:
@@ -283,40 +286,64 @@ class AuditLog:
             size = os.path.getsize(self.path)
         except OSError:
             return
-        if size + incoming > self.max_bytes:
-            os.replace(self.path, self.path + '.1')
+        if size + incoming <= self.max_bytes:
+            return
+        for index in range(self.backups - 1, 0, -1):
+            source = f'{self.path}.{index}'
+            if os.path.exists(source):
+                os.replace(source, f'{self.path}.{index + 1}')
+        os.replace(self.path, f'{self.path}.1')
 
     def write(self, entry: Dict) -> None:
         line = json.dumps(entry, ensure_ascii=False, separators=(',', ':'))
         try:
             with self._lock:
-                self._rotate_if_needed(len(line) + 1)
+                self._rotate_if_needed(len(line.encode('utf-8')) + 1)
                 with open(self.path, 'a', encoding='utf-8') as fh:
                     fh.write(line + '\n')
         except OSError as exc:
             logger.error('No se pudo escribir auditoría: %s', exc)
         logger.info('AUDIT %s', line)
 
-    def read_entries(self) -> List[Dict]:
-        entries: List[Dict] = []
+    def iter_entries(self) -> Iterator[Dict]:
+        """Recorre el historial completo, del evento más nuevo al más antiguo.
+
+        Los archivos se abren juntos bajo el lock para que una rotación
+        simultánea no omita ni duplique eventos. Se carga un archivo a la vez:
+        el contenedor tiene 256 MiB y no debe materializar todo el historial.
+        """
+        paths = [self.path] + [f'{self.path}.{i}' for i in range(1, self.backups + 1)]
+        snapshot = []
+        with self._lock:
+            for path in paths:
+                try:
+                    fh = open(path, 'rb')
+                except FileNotFoundError:
+                    continue
+                snapshot.append((fh, os.fstat(fh.fileno()).st_size))
+        return self._iter_snapshot(snapshot)
+
+    @staticmethod
+    def _iter_snapshot(snapshot) -> Iterator[Dict]:
         try:
-            with open(self.path, 'r', encoding='utf-8') as fh:
-                for line in fh:
-                    line = line.strip()
-                    if not line:
-                        continue
+            for fh, size in snapshot:
+                for line in reversed(fh.read(size).splitlines()):
                     try:
                         entry = json.loads(line)
-                    except json.JSONDecodeError:
+                    except ValueError:
                         continue
                     if isinstance(entry, dict):
-                        entries.append(entry)
-        except FileNotFoundError:
-            return []
-        return entries
+                        yield entry
+        finally:
+            for fh, _size in snapshot:
+                fh.close()
 
 
-audit_store = AuditLog(app.config['AUDIT_LOG_FILE'], app.config['AUDIT_MAX_BYTES'])
+audit_store = AuditLog(
+    app.config['AUDIT_LOG_FILE'],
+    app.config['AUDIT_MAX_BYTES'],
+    app.config['AUDIT_BACKUPS'],
+)
 limiter = SlidingWindowLimiter(app.config['RATE_LIMIT_PER_MINUTE'], 60.0)
 
 
@@ -694,6 +721,10 @@ def _parse_cert(serial: str, der: bytes, data_raw: Optional[bytes],
     }
 
 
+class RevocationDataError(RuntimeError):
+    """Sin la lista de revocados no se puede afirmar qué certificados están activos."""
+
+
 def _inventory_items() -> Tuple[List[Dict], int]:
     rows = db_client.query(
         'SELECT c.nkey, c.nvalue, d.nvalue '
@@ -705,8 +736,9 @@ def _inventory_items() -> Tuple[List[Dict], int]:
         )
         revoked = {str(row[0]) for row in revoked_rows}
     except Exception as exc:
-        logger.warning('No se pudo leer revoked_x509_certs: %s', exc.__class__.__name__)
-        revoked = set()
+        # Falla cerrado: con una lista vacía los revocados figurarían como activos.
+        logger.error('No se pudo leer revoked_x509_certs: %s', exc.__class__.__name__)
+        raise RevocationDataError('revocation_data_unavailable') from exc
 
     meta_map = _load_inventory_meta()
     now = utc_now()
@@ -738,6 +770,18 @@ def _inventory_summary(items: List[Dict]) -> Dict:
         if status in summary:
             summary[status] += 1
     return summary
+
+
+def _inventory_alerts(items: List[Dict], limit: int = 20) -> List[Dict]:
+    """Primero lo accionable (por vencer); luego vencidos, del más reciente al más antiguo.
+
+    Espera `items` ordenados por `not_after` ascendente, como los entrega
+    `_inventory_items`.
+    """
+    expiring = [item for item in items if item['status'] == 'expiring']
+    expired = [item for item in reversed(items) if item['status'] == 'expired']
+    fields = ('serial', 'cn', 'not_after', 'days_left', 'status', 'severity')
+    return [{field: item[field] for field in fields} for item in (expiring + expired)[:limit]]
 
 
 def _filter_inventory(items: List[Dict], q: str, status: str) -> List[Dict]:
@@ -786,7 +830,9 @@ def _root_ca_info() -> Dict:
         not_after = getattr(cert, 'not_valid_after_utc', None) or _aware_utc(cert.not_valid_after)
         return {
             'ok': True,
-            'sha256': hashlib.sha256(raw).hexdigest(),
+            # Huella del certificado (DER): la que exige `step ca root --fingerprint`.
+            # No es el hash del archivo PEM.
+            'fingerprint_sha256': cert.fingerprint(hashes.SHA256()).hex(),
             'subject': cert.subject.rfc4514_string(),
             'issuer': cert.issuer.rfc4514_string(),
             'not_before': iso_utc(_aware_utc(not_before)),
@@ -904,18 +950,9 @@ def _system_health_payload() -> Dict:
             items, parse_errors = _inventory_items()
             inventory_summary = _inventory_summary(items)
             inventory_summary['parse_errors'] = parse_errors
-            inventory_alerts = [
-                {
-                    'serial': item['serial'],
-                    'cn': item['cn'],
-                    'not_after': item['not_after'],
-                    'days_left': item['days_left'],
-                    'status': item['status'],
-                    'severity': item['severity'],
-                }
-                for item in items
-                if item['status'] in ('expiring', 'expired')
-            ][:20]
+            inventory_alerts = _inventory_alerts(items)
+        except RevocationDataError as exc:
+            inventory_error = str(exc)
         except Exception as exc:
             inventory_error = exc.__class__.__name__
     else:
@@ -927,12 +964,17 @@ def _system_health_payload() -> Dict:
         name for name, check in checks.items()
         if not check.get('ok') and name not in ('traefik',)
     ]
-    if inventory_summary and inventory_summary.get('expired', 0) > 0:
-        critical.append('inventory_expired')
+    # Los vencidos se informan en el resumen y las alertas, pero no degradan el
+    # estado: x509_certs conserva el histórico y un vencido nunca desaparece.
+    # Los del portal y la CA los vigilan portal_https, ca_health y el monitor; los
+    # de otros hosts solo se ven aquí, en las alertas.
+    if inventory_error:
+        critical.append('inventory')
     return {
         'ok': True,
         'timestamp': iso_utc(utc_now()),
         'status': 'degraded' if critical else 'ok',
+        'degraded_by': critical,
         'checks': checks,
         'root_ca': _root_ca_info(),
         'inventory': {
@@ -1102,6 +1144,10 @@ def api_inventory():
 
     try:
         items, parse_errors = _inventory_items()
+    except RevocationDataError as exc:
+        audit('INVENTORY_READ', 'inventory', {'error': str(exc)}, success=False)
+        abort_json(503, str(exc), 'No se pudo leer la lista de revocados; '
+                                  'no se muestra el inventario para no dar revocados por activos')
     except Exception as exc:
         logger.warning('Inventario no disponible: %s', exc.__class__.__name__)
         audit('INVENTORY_READ', 'inventory', {'error': exc.__class__.__name__}, success=False)
@@ -1175,36 +1221,31 @@ def _query_int(name: str, default: int, minimum: int, maximum: int) -> int:
     return value
 
 
-def _filtered_audit_entries() -> Tuple[List[Dict], Dict]:
+def _filtered_audit_entries() -> Tuple[Iterator[Dict], Dict]:
     user_filter = request.args.get('user') or None
     action_filter = request.args.get('action') or None
     success_filter = request.args.get('success') or None
     since = request.args.get('since') or None
     if success_filter is not None and success_filter.lower() not in ('true', 'false'):
         abort_json(400, 'bad_request', 'success debe ser true o false')
-    entries = []
-    for entry in audit_store.read_entries():
+    wanted_success = None if success_filter is None else success_filter.lower() == 'true'
+
+    def matches(entry: Dict) -> bool:
         if user_filter and entry.get('user') != user_filter:
-            continue
+            return False
         if action_filter and entry.get('action') != action_filter:
-            continue
-        if success_filter is not None:
-            is_success = bool(entry.get('success'))
-            if success_filter.lower() == 'true' and not is_success:
-                continue
-            if success_filter.lower() == 'false' and is_success:
-                continue
-        if since and str(entry.get('timestamp', '')) < since:
-            continue
-        entries.append(entry)
-    entries.sort(key=lambda item: str(item.get('timestamp', '')), reverse=True)
+            return False
+        if wanted_success is not None and bool(entry.get('success')) != wanted_success:
+            return False
+        return not (since and str(entry.get('timestamp', '')) < since)
+
     filters = {
         'user': user_filter,
         'action': action_filter,
         'success': success_filter,
         'since': since,
     }
-    return entries, filters
+    return filter(matches, audit_store.iter_entries()), filters
 
 
 @bp.route('/api/audit')
@@ -1213,8 +1254,12 @@ def api_audit():
     limit = _query_int('limit', 100, 1, 200)
     offset = _query_int('offset', 0, 0, 100000)
     entries, filters = _filtered_audit_entries()
-    total = len(entries)
-    page = entries[offset:offset + limit]
+    total = 0
+    page = []
+    for entry in entries:
+        if offset <= total < offset + limit:
+            page.append(entry)
+        total += 1
     audit('AUDIT_READ', 'audit', {
         'returned': len(page),
         'total': total,
@@ -1235,31 +1280,49 @@ def api_audit_export():
     fmt = (request.args.get('format') or 'json').strip().lower()
     if fmt not in ('json', 'csv'):
         abort_json(400, 'bad_request', 'format debe ser json o csv')
+    # Dos recorridos: uno para registrar el total y otro para emitir en streaming
+    # sin cargar todo el historial. Ambos se abren antes de escribir AUDIT_EXPORT.
+    count = sum(1 for _ in _filtered_audit_entries()[0])
     entries, filters = _filtered_audit_entries()
-    audit('AUDIT_EXPORT', 'audit', {'format': fmt, 'count': len(entries), 'filters': filters})
+    audit('AUDIT_EXPORT', 'audit', {'format': fmt, 'count': count, 'filters': filters})
     if fmt == 'json':
         return Response(
-            json.dumps(entries, ensure_ascii=False, indent=2),
+            _audit_json(entries),
             mimetype='application/json',
             headers={'Content-Disposition': 'attachment; filename="gamea-pki-audit.json"'},
         )
-    output = io.StringIO()
+    return Response(
+        _audit_csv(entries),
+        mimetype='text/csv',
+        headers={'Content-Disposition': 'attachment; filename="gamea-pki-audit.csv"'},
+    )
+
+
+def _audit_json(entries: Iterator[Dict]) -> Iterator[str]:
+    separator = '[\n'
+    for entry in entries:
+        yield separator + json.dumps(entry, ensure_ascii=False)
+        separator = ',\n'
+    yield '[]\n' if separator == '[\n' else '\n]\n'
+
+
+def _audit_csv(entries: Iterator[Dict]) -> Iterator[str]:
     fieldnames = [
         'timestamp', 'action', 'resource', 'user', 'name', 'email',
         'groups', 'ip', 'success', 'details',
     ]
+    output = io.StringIO()
     writer = csv.DictWriter(output, fieldnames=fieldnames)
     writer.writeheader()
+    yield output.getvalue()
     for entry in entries:
+        output.seek(0)
+        output.truncate()
         row = {field: entry.get(field, '') for field in fieldnames}
         row['groups'] = ';'.join(entry.get('groups') or [])
         row['details'] = json.dumps(entry.get('details') or {}, ensure_ascii=False)
         writer.writerow(row)
-    return Response(
-        output.getvalue(),
-        mimetype='text/csv',
-        headers={'Content-Disposition': 'attachment; filename="gamea-pki-audit.csv"'},
-    )
+        yield output.getvalue()
 
 
 app.register_blueprint(bp)

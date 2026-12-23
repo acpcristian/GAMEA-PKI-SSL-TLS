@@ -50,7 +50,9 @@ step-ca :9000 (endpoints públicos: /health, /1.0/version, /1.0/roots, /1.0/crl,
 - **Rate limit**: 60 req/min por IP real (`X-Forwarded-For` con `ProxyFix`,
   un salto de confianza: ignora valores inyectados a la izquierda).
 - **Auditoría**: JSONL en `/data/audit.log` (volumen `pki-admin-data`) con
-  rotación acotada a 5 MiB (un respaldo `.1`). Cada entrada registra `user`,
+  rotación a 5 MiB y 5 archivos anteriores (`.1` a `.5`, ~30 MiB en total);
+  la consulta y la exportación los incluyen todos. Al superar ese tope se
+  descarta el más antiguo: exportar antes si se necesita más historial. Cada entrada registra `user`,
   `name`, `email`, `groups` e `ip` tomados de las cabeceras `Remote-*` que
   inyecta Traefik/Authelia; así el primer acceso autenticado deja evidencia de
   las cuatro cabeceras (cierre de A17 sin consultar el navegador dos veces).
@@ -133,7 +135,8 @@ app verifique TLS. Antes de desplegar se registra el estado previo en
 | `CA_TIMEOUT_SECONDS` | `5` | Timeout por consulta a la CA |
 | `CA_MAX_RESPONSE_BYTES` | `262144` | Tope de respuesta upstream |
 | `AUDIT_LOG_FILE` | `/data/audit.log` | Log JSONL en el volumen |
-| `AUDIT_MAX_BYTES` | `5242880` | Umbral de rotación (`.1`) |
+| `AUDIT_MAX_BYTES` | `5242880` | Umbral de rotación por archivo |
+| `AUDIT_BACKUPS` | `5` | Archivos rotados que se conservan (`.1` … `.N`) |
 | `RATE_LIMIT_PER_MINUTE` | `60` | Límite por IP real |
 | `TRUSTED_PROXY_HOPS` | `1` | Saltos de proxy confiados (`ProxyFix`) |
 
@@ -157,6 +160,14 @@ app verifique TLS. Antes de desplegar se registra el estado previo en
 6. **Sin puertos publicados**: `docker inspect -f '{{json .NetworkSettings.Ports}}' gamea-pki-admin` → `null`.
 7. **Regresión**: `/`, `/roots.pem`, `/health` del portal y `:9000/health` de
    la CA sin cambios; `/auth/` sigue respondiendo.
+
+## Pruebas
+
+Aisladas, sin red, base de datos ni CA real (requieren `requirements.txt`):
+
+```bash
+cd auth/app-admin && python -m unittest discover -s tests -v
+```
 
 ## Limitaciones conocidas (v1)
 

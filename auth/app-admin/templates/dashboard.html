@@ -276,7 +276,7 @@
         <a class="action-link" href="/admin/root-ca.crt" download="GAMEA-Root-CA.crt">Descargar GAMEA-Root-CA.crt</a>
       </div>
       <div class="card">
-        <div class="label">SHA-256 de la raíz</div>
+        <div class="label">Huella SHA-256 del certificado raíz</div>
         <div class="value small-mono" id="root-sha256">—</div>
         <div class="sub" id="root-validity">—</div>
       </div>
@@ -456,7 +456,7 @@
     var statusBox = el('health-status');
     statusBox.textContent = data.status === 'ok'
       ? 'Estado general: operativo'
-      : 'Estado general: degradado (revisar tarjetas y monitor)';
+      : 'Estado general: degradado (' + (data.degraded_by || []).join(', ') + ')';
     statusBox.className = 'notice ' + (data.status === 'ok' ? 'ok-text' : 'warn-text');
 
     var cards = el('health-cards');
@@ -518,7 +518,9 @@
 
     var alertsBody = el('health-alerts');
     var alerts = inv.alerts || [];
-    if (!alerts.length) {
+    if (inv.error) {
+      renderEmpty(alertsBody, 5, 'Inventario no disponible: ' + inv.error);
+    } else if (!alerts.length) {
       renderEmpty(alertsBody, 5, 'Sin certificados por vencer o vencidos');
     } else {
       clear(alertsBody);
@@ -573,7 +575,7 @@
     var root = data.root_ca || {};
     if (root.ok) {
       setText('root-subject', root.subject || '—');
-      setText('root-sha256', root.sha256 || '—');
+      setText('root-sha256', root.fingerprint_sha256 || '—');
       setText('root-validity', 'Válida: ' + fmtDate(root.not_before) + ' → ' + fmtDate(root.not_after));
     } else {
       setText('root-subject', 'No disponible');
@@ -675,6 +677,8 @@
       var box = el('inv-message');
       box.textContent = 'Error al consultar inventario: ' + err.message;
       box.className = 'notice error';
+      clear(el('inv-summary'));
+      renderEmpty(el('inventory-body'), 9, 'Inventario no disponible');
     }
   }
 
@@ -797,7 +801,11 @@
       var skipIis = platform === 'windows-skip' ? ' -SkipIis' : '';
       lines.push('# 1) Copiar GAMEA-Root-CA.crt al servidor Windows (por canal seguro)');
       lines.push('# 2) Instalar la raíz en el almacén de confianza (PowerShell como administrador)');
-      lines.push('Import-Certificate -FilePath "C:\\PKI\\GAMEA-Root-CA.crt" -CertStoreLocation "Cert:\\LocalMachine\\Root"');
+      lines.push('$raiz = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 "C:\\PKI\\GAMEA-Root-CA.crt"');
+      lines.push('[IO.File]::WriteAllBytes("C:\\PKI\\GAMEA-Root-CA.cer", $raiz.RawData)');
+      lines.push('Get-FileHash "C:\\PKI\\GAMEA-Root-CA.cer" -Algorithm SHA256');
+      lines.push('#    Continuar solo si el hash coincide con la huella indicada arriba');
+      lines.push('Import-Certificate -FilePath "C:\\PKI\\GAMEA-Root-CA.cer" -CertStoreLocation "Cert:\\LocalMachine\\Root"');
       lines.push('');
       lines.push('# 3) Solicitar el certificado (PowerShell 5.1, como administrador)');
       lines.push('powershell.exe -ExecutionPolicy Bypass -File .\\windows\\solicitar-certificado.ps1 `');

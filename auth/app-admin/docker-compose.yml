@@ -49,6 +49,7 @@ services:
       INVENTORY_META_FILE: '/data/cert-meta.json'
       AUDIT_LOG_FILE: '/data/audit.log'
       AUDIT_MAX_BYTES: '5242880'
+      AUDIT_BACKUPS: '5'
       RATE_LIMIT_PER_MINUTE: '60'
       TRUSTED_PROXY_HOPS: '1'
     secrets:

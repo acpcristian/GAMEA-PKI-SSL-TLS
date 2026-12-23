@@ -203,6 +203,11 @@ backup_state() {
   cp -a "${COMPOSE_FILE}" "${BACKUP_DIR}/docker-compose.yml.pre" 2>/dev/null || true
   if docker ps -a --filter "name=^/${APP_CONTAINER}$" --format '{{.Names}}' | grep -qx "${APP_CONTAINER}"; then
     docker cp "${APP_CONTAINER}:/data/audit.log" "${BACKUP_DIR}/audit.log.pre" >/dev/null 2>&1 || true
+    # Archivos rotados (.1 el más reciente); termina en el primero que no existe.
+    local i=1
+    while docker cp "${APP_CONTAINER}:/data/audit.log.${i}" "${BACKUP_DIR}/audit.log.${i}.pre" >/dev/null 2>&1; do
+      i=$((i + 1))
+    done
   fi
   chmod -R go-rwx "${BACKUP_DIR}" 2>/dev/null || true
   ok "Estado previo en ${BACKUP_DIR} (sin secretos)"

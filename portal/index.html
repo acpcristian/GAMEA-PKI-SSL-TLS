@@ -38,16 +38,21 @@
 
     <div class="card">
       <h2>Instalación de confianza (Raíz)</h2>
-      <p class="muted">Descargue la raíz y verifique su huella SHA-256 contra la huella publicada por el área de PKI antes de instalarla. No instale el certificado sin esta verificación.</p>
+      <p class="muted">Descargue la raíz y verifique su huella SHA-256 contra la huella publicada por el área de PKI antes de instalarla. No instale el certificado sin esta verificación: ejecute los comandos uno por uno y deténgase si la huella no coincide. La huella es la del certificado (la que muestra <code>step certificate fingerprint</code>), no el hash del archivo descargado.</p>
       <p><strong>Ubuntu / Debian:</strong></p>
-      <pre>curl -fsSL http://ssl.ca.elalto.gob.bo/roots.pem -o /tmp/gamea-root.crt
-sha256sum /tmp/gamea-root.crt
+      <pre>curl -fsSL http://ssl.ca.elalto.gob.bo/roots.pem | openssl x509 -out /tmp/gamea-root.crt
+openssl x509 -in /tmp/gamea-root.crt -outform DER | sha256sum
+# Continúe solo si la huella coincide
 sudo cp /tmp/gamea-root.crt /usr/local/share/ca-certificates/gamea-root-ca.crt
 sudo update-ca-certificates</pre>
       <p><strong>Windows (PowerShell Administrador):</strong></p>
-      <pre>Invoke-WebRequest -Uri "http://ssl.ca.elalto.gob.bo/roots.pem" -OutFile "C:\PKI\GAMEA-Root-CA.crt"
-Get-FileHash "C:\PKI\GAMEA-Root-CA.crt" -Algorithm SHA256
-Import-Certificate -FilePath "C:\PKI\GAMEA-Root-CA.crt" -CertStoreLocation "Cert:\LocalMachine\Root"</pre>
+      <pre>New-Item -ItemType Directory -Force "C:\PKI" | Out-Null
+Invoke-WebRequest -Uri "http://ssl.ca.elalto.gob.bo/roots.pem" -OutFile "C:\PKI\GAMEA-Root-CA.crt"
+$raiz = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 "C:\PKI\GAMEA-Root-CA.crt"
+[IO.File]::WriteAllBytes("C:\PKI\GAMEA-Root-CA.cer", $raiz.RawData)
+Get-FileHash "C:\PKI\GAMEA-Root-CA.cer" -Algorithm SHA256
+# Continúe solo si la huella coincide
+Import-Certificate -FilePath "C:\PKI\GAMEA-Root-CA.cer" -CertStoreLocation "Cert:\LocalMachine\Root"</pre>
       <p class="muted">Una vez instalada la raíz, use <code>https://ssl.ca.elalto.gob.bo</code>. El acceso HTTP se mantiene para el bootstrap y debe verificarse con la huella SHA-256.</p>
     </div>
   </div>

@@ -1,0 +1,222 @@
+"""Pruebas aisladas del panel: sin red, sin PostgreSQL y sin CA real."""
+
+import csv
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
+
+NOW = datetime.now(timezone.utc)
+KEY = ec.generate_private_key(ec.SECP256R1())
+
+
+def make_cert(cn, days):
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)])
+    return (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(KEY.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(NOW - timedelta(days=400))
+        .not_valid_after(NOW + timedelta(days=days, hours=1))
+        .sign(KEY, hashes.SHA256())
+    )
+
+
+TMP = tempfile.TemporaryDirectory()
+ROOT = make_cert('Raiz de prueba', 3650)
+ROOT_PATH = Path(TMP.name, 'root.crt')
+ROOT_PATH.write_bytes(ROOT.public_bytes(serialization.Encoding.PEM))
+os.environ.update(
+    CA_ROOT_CERT=str(ROOT_PATH),
+    AUDIT_LOG_FILE=str(Path(TMP.name, 'audit.log')),
+    MONITOR_STATE_DIR=TMP.name,
+    INVENTORY_META_FILE=str(Path(TMP.name, 'meta.json')),
+    RATE_LIMIT_PER_MINUTE='10000',
+)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import app as panel  # noqa: E402
+
+HEADERS = {'Remote-User': 'prueba', 'Remote-Groups': 'pki-admins'}
+
+
+class FakeDb:
+    configured = True
+
+    def __init__(self, certs, revoked=(), revoked_error=None):
+        self.rows = [
+            (str(c.serial_number).encode(), c.public_bytes(serialization.Encoding.DER), None)
+            for c in certs
+        ]
+        self.revoked = [(str(c.serial_number),) for c in revoked]
+        self.revoked_error = revoked_error
+
+    def ping(self):
+        return True, None
+
+    def query(self, sql, params=None):
+        if 'revoked_x509_certs' in sql:
+            if self.revoked_error:
+                raise self.revoked_error
+            return self.revoked
+        return self.rows
+
+
+class PanelTest(unittest.TestCase):
+    def setUp(self):
+        self.client = panel.app.test_client()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.audit_path = Path(tmp.name, 'audit.log')
+        self.use_audit(1_000_000, 5)
+        ca = {'/health': {'status': 'ok'}, '/1.0/version': {'version': 'x'}}
+        self.patch('_ca_json', lambda path: (ca[path], None))
+        self.patch('_check_http', lambda url, verify=None: {'ok': True, 'status_code': 200})
+
+    def patch(self, name, value):
+        patcher = mock.patch.object(panel, name, value)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def use_audit(self, max_bytes, backups):
+        self.patch('audit_store', panel.AuditLog(str(self.audit_path), max_bytes, backups))
+
+    def get(self, path):
+        return self.client.get('/admin' + path, headers=HEADERS)
+
+    # --- Huella de la raíz -------------------------------------------------
+
+    def test_huella_es_la_del_certificado_der(self):
+        info = self.get('/api/root-ca').get_json()
+        self.assertEqual(info['fingerprint_sha256'], ROOT.fingerprint(hashes.SHA256()).hex())
+        self.assertNotIn('sha256', info)
+
+    def test_huella_coincide_con_openssl(self):
+        try:
+            out = subprocess.run(
+                ['openssl', 'x509', '-in', str(ROOT_PATH), '-noout', '-fingerprint', '-sha256'],
+                capture_output=True, text=True, check=True,
+            ).stdout
+        except FileNotFoundError:
+            self.skipTest('openssl no disponible')
+        expected = out.strip().split('=')[1].replace(':', '').lower()
+        self.assertEqual(self.get('/api/root-ca').get_json()['fingerprint_sha256'], expected)
+
+    # --- Revocados ---------------------------------------------------------
+
+    def test_revocado_se_muestra_revocado(self):
+        cert = make_cert('revocado', 100)
+        self.patch('db_client', FakeDb([cert], revoked=[cert]))
+        self.assertEqual(self.get('/api/inventory').get_json()['items'][0]['status'], 'revoked')
+
+    def test_falla_cerrado_si_no_hay_lista_de_revocados(self):
+        cert = make_cert('revocado', 100)
+        self.patch('db_client', FakeDb([cert], [cert], RuntimeError('sin permiso')))
+        resp = self.get('/api/inventory')
+        self.assertEqual(resp.status_code, 503)
+        self.assertEqual(resp.get_json()['error'], 'revocation_data_unavailable')
+        self.assertNotIn('items', resp.get_json())
+
+        health = self.get('/api/system/health').get_json()
+        self.assertEqual(health['status'], 'degraded')
+        self.assertEqual(health['degraded_by'], ['inventory'])
+        self.assertEqual(health['inventory']['error'], 'revocation_data_unavailable')
+        self.assertIsNone(health['inventory']['summary'])
+
+    # --- Estado general y alertas -------------------------------------------
+
+    def test_vencidos_historicos_no_degradan(self):
+        self.patch('db_client', FakeDb([make_cert('viejo', -200), make_cert('activo', 100)]))
+        health = self.get('/api/system/health').get_json()
+        self.assertEqual(health['status'], 'ok')
+        self.assertEqual(health['inventory']['summary']['expired'], 1)
+        self.assertEqual(health['inventory']['alerts'][0]['cn'], 'viejo')
+
+    def test_fallo_real_si_degrada(self):
+        self.patch('db_client', FakeDb([]))
+        self.patch('_check_http', lambda url, verify=None: {'ok': False, 'error': 'SSLError'})
+        health = self.get('/api/system/health').get_json()
+        self.assertEqual(health['status'], 'degraded')
+        self.assertEqual(health['degraded_by'], ['portal_https'])
+
+    def test_por_vencer_va_antes_que_los_vencidos(self):
+        certs = [make_cert(f'viejo-{i}', -i) for i in range(1, 31)]
+        certs += [make_cert('vence-20', 20), make_cert('vence-3', 3)]
+        self.patch('db_client', FakeDb(certs))
+        alerts = self.get('/api/system/health').get_json()['inventory']['alerts']
+        self.assertEqual(len(alerts), 20)
+        self.assertEqual([a['cn'] for a in alerts[:3]], ['vence-3', 'vence-20', 'viejo-1'])
+
+    # --- Auditoría -----------------------------------------------------------
+
+    def fill(self, count):
+        for i in range(count):
+            panel.audit_store.write({
+                'timestamp': f'2026-01-01T00:00:{i:02d}Z', 'action': 'PRUEBA',
+                'user': 'ñandú', 'success': True, 'details': {'n': i},
+            })
+
+    def test_consulta_incluye_archivos_rotados(self):
+        self.use_audit(400, 10)
+        self.fill(12)
+        self.assertTrue(Path(f'{self.audit_path}.2').exists())
+        data = self.get('/api/audit?action=PRUEBA&limit=5&offset=4').get_json()
+        self.assertEqual(data['total'], 12)
+        self.assertEqual([e['details']['n'] for e in data['entries']], [7, 6, 5, 4, 3])
+
+    def test_retencion_acotada_y_tamano_en_bytes(self):
+        self.use_audit(400, 3)
+        self.fill(40)
+        files = sorted(self.audit_path.parent.iterdir())
+        self.assertEqual(
+            [f.name for f in files], ['audit.log', 'audit.log.1', 'audit.log.2', 'audit.log.3'])
+        self.assertTrue(all(f.stat().st_size <= 400 for f in files))
+        kept = [e['details']['n'] for e in panel.audit_store.iter_entries()]
+        self.assertEqual(kept, list(range(39, 39 - len(kept), -1)))
+
+    def test_lineas_danadas_se_omiten(self):
+        self.audit_path.write_bytes(b'{"action":"A"}\n\xff\xfe\n{roto\n[1]\n{"action":"B"}\n')
+        self.assertEqual([e['action'] for e in panel.audit_store.iter_entries()], ['B', 'A'])
+
+    def test_exportacion_incluye_rotados(self):
+        self.use_audit(400, 20)
+        self.fill(12)
+        # Windows no permite rotar archivos abiertos; Linux (producción) sí.
+        self.use_audit(1_000_000, 20)
+        exported = json.loads(self.get('/api/audit/export?format=json&action=PRUEBA').data)
+        self.assertEqual([e['details']['n'] for e in exported], list(range(11, -1, -1)))
+        text = self.get('/api/audit/export?format=csv&action=PRUEBA').data.decode('utf-8')
+        rows = list(csv.DictReader(io.StringIO(text, newline='')))
+        self.assertEqual(len(rows), 12)
+        self.assertEqual(rows[0]['user'], 'ñandú')
+        logged = [e for e in panel.audit_store.iter_entries() if e['action'] == 'AUDIT_EXPORT']
+        self.assertEqual([e['details']['count'] for e in logged], [12, 12])
+
+    def test_exportacion_vacia_es_json_valido(self):
+        resp = self.get('/api/audit/export?format=json&action=NO_EXISTE')
+        self.assertEqual(json.loads(resp.data), [])
+
+    def test_filtro_de_exito(self):
+        panel.audit_store.write({'action': 'X', 'success': False})
+        panel.audit_store.write({'action': 'X', 'success': True})
+        data = self.get('/api/audit?action=X&success=false').get_json()
+        self.assertEqual([e['success'] for e in data['entries']], [False])
+
+    def test_dashboard_se_renderiza(self):
+        self.assertEqual(self.get('/').status_code, 200)
+
+
+if __name__ == '__main__':
+    unittest.main()
