@@ -112,10 +112,10 @@ resolve_expires_in() {
   printf '%ss' "${threshold}"
 }
 
-STEP_ARGS=(ca renew)
-if [[ "${FORCE}" == "1" ]]; then
-  STEP_ARGS+=(--force)
-else
+# --force solo evita la pregunta de sobrescritura, que falla sin terminal (systemd).
+# Quien decide si toca renovar es --expires-in; FORCE=1 lo omite.
+STEP_ARGS=(ca renew --force)
+if [[ "${FORCE}" != "1" ]]; then
   if ! EXPIRES_VALUE="$(resolve_expires_in)"; then
     die "No se pudo calcular el umbral de renovacion; defina EXPIRES_IN (p. ej. 240h)"
   fi

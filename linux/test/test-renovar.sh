@@ -76,6 +76,11 @@ for a in "$@"; do
   esac
 done
 [[ -n "${crt}" ]] || { echo "mock step: sin argumento de certificado" >&2; exit 2; }
+# Como el CLI real: sin --force pregunta antes de sobrescribir y falla sin terminal.
+if [[ "${mode}" != "notdue" && " $* " != *" --force "* ]]; then
+  echo "mock step: se requiere confirmacion para sobrescribir ${crt}" >&2
+  exit 1
+fi
 case "${mode}" in
   renew)
     cp "${MOCK_NEW_CERT}" "${crt}"
@@ -205,8 +210,8 @@ assert_rc_zero "renovacion exitosa devuelve 0"
 assert_cert_is new "instala el certificado renovado"
 assert_mode "644" "${CURRENT_DIR}/${FQDN}.crt" "certificado queda 0644"
 assert_mode "600" "${CURRENT_DIR}/${FQDN}.key" "clave queda 0600"
-assert_log_has "^step ca renew --expires-in" "usa umbral --expires-in automatico"
-assert_log_has "^step ca renew --expires-in [^ ]* --ca-url https://ca.test:9000 --root .*crt .*crt .*key$" "pasa opciones antes de los argumentos posicionales"
+assert_log_has "^step ca renew --force --expires-in" "usa umbral --expires-in automatico"
+assert_log_has "^step ca renew --force --expires-in [^ ]* --ca-url https://ca.test:9000 --root .*crt .*crt .*key$" "pasa opciones antes de los argumentos posicionales"
 assert_log_has "^nginx -t$" "valida configuracion nginx"
 assert_log_has "^systemctl reload nginx$" "recarga nginx"
 

@@ -31,6 +31,7 @@ DOMAIN="${DOMAIN:-ssl.ca.elalto.gob.bo}"
 STATE_DIR="${STATE_DIR:-/var/lib/gamea-pki-monitor}"
 STATE_FILE="${STATE_DIR}/state.tsv"
 HISTORY_FILE="${STATE_DIR}/history.log"
+PENDING_FILE="${STATE_DIR}/notify-pending.log"
 DISK_WARN_PERCENT="${DISK_WARN_PERCENT:-80}"
 DISK_CRIT_PERCENT="${DISK_CRIT_PERCENT:-90}"
 MONITOR_TLS_ENDPOINTS="${MONITOR_TLS_ENDPOINTS-${DOMAIN}:443}"
@@ -100,7 +101,19 @@ notify_cmd() {
   fi
   # El comando lo define el administrador en /etc/gamea-pki/monitor.env (600).
   if ! printf '%s\n' "${message}" | bash -c "${NOTIFY_CMD}" >/dev/null 2>&1; then
-    echo "WARN: NOTIFY_CMD falló (se conserva el registro local)" >&2
+    echo "WARN: NOTIFY_CMD falló; el aviso se reintentará en la próxima ejecución" >&2
+    printf '%s\n' "${message}" >> "${PENDING_FILE}"
+  fi
+}
+
+# Reenvía juntos los avisos que no se pudieron entregar. Sin esto se perderían,
+# porque la deduplicación no vuelve a emitir un estado ya registrado.
+retry_pending() {
+  [[ -n "${NOTIFY_CMD}" && "${DRY_RUN}" -eq 0 && -s "${PENDING_FILE}" ]] || return 0
+  if bash -c "${NOTIFY_CMD}" < "${PENDING_FILE}" >/dev/null 2>&1; then
+    : > "${PENDING_FILE}"
+  else
+    echo "WARN: NOTIFY_CMD sigue fallando; avisos pendientes en ${PENDING_FILE}" >&2
   fi
 }
 
@@ -147,6 +160,8 @@ check_http() {
     *) FAILS=$((FAILS + 1)); emit "${key}" "bad" "${url} respondió ${code} (esperado ${expected})" ;;
   esac
 }
+
+retry_pending
 
 # 1) Salud de CA y portal
 CA_HEALTH_BODY="$(curl -k -sS --max-time 10 --noproxy '*' "https://${DOMAIN}:9000/health" 2>/dev/null || true)"

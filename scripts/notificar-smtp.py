@@ -88,7 +88,7 @@ def send(text: str) -> None:
     ehlo = env("SMTP_EHLO") or None
     timeout = float(env("SMTP_TIMEOUT", "15"))
     username = env("SMTP_USERNAME")
-    secret = password()
+    secret = password() if username else None
     msg = build_message(text)
 
     if encryption not in {"starttls", "ssl", "none"}:

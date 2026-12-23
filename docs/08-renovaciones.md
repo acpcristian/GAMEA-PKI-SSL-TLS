@@ -15,7 +15,8 @@
    y Root CA confiada.
 2. Evita ejecuciones concurrentes con `flock` (`/run/lock/gamea-pki-renew-<fqdn>.lock`).
 3. Respalda certificado y clave en un directorio temporal (`0600`/`0700`).
-4. Ejecuta `step ca renew --expires-in <umbral>`:
+4. Ejecuta `step ca renew --force --expires-in <umbral>` (`--force` solo evita la
+   pregunta de sobrescritura; el umbral sigue decidiendo si se renueva):
    - Por defecto el umbral es `auto` = **1/3 de la vigencia del certificado**
      (para 30 días renueva cuando quedan ≤ 10 días, día 20). Se puede fijar
      `EXPIRES_IN=240h` o forzar con `FORCE=1`.
@@ -127,6 +128,12 @@ sudo nginx -t && sudo systemctl reload nginx   # o apache2ctl configtest / apach
   `759DE764…` → `C81ECD61…`, cadena de 2 certificados, validación SAN/clave/
   cadena OK, `nginx -t` y `systemctl reload nginx` invocados; ambos
   certificados de prueba fueron revocados al finalizar y no quedaron restos.
+- **Corregido 2026-12-23 (renovación por timer):** sin `FORCE=1` el script no
+  pasaba `--force`, y `step` pide confirmación antes de sobrescribir el
+  certificado; bajo `systemd`, sin terminal, la renovación habría fallado. La
+  prueba contra la CA real no lo detectó porque usó `FORCE=1`. El simulador de
+  `step` de `test-renovar.sh` ahora exige `--force`. Si un host ya tiene
+  instalado `/usr/local/sbin/gamea-pki-renovar.sh`, hay que reinstalarlo.
 - **Pendiente (5.2):** ejecutar la instalación y una renovación real en un host
   Linux de staging con Nginx/Apache y `systemd` reales, y registrar evidencia
   (fecha UTC, `journalctl`, `openssl x509`, recarga limpia y rollback probado).

@@ -27,6 +27,8 @@ Implementación: `scripts/monitor-salud.sh`.
 
 - Estado en `STATE_DIR/state.tsv` (por defecto
   `/var/lib/gamea-pki-monitor/state.tsv`).
+- Si `NOTIFY_CMD` falla, el aviso queda en `STATE_DIR/notify-pending.log` y se
+  reenvía en la siguiente ejecución.
 - Historial en `STATE_DIR/history.log`.
 - Una alerta se emite solo cuando el estado cambia (p. ej. de `ok` a
   `warn:15`, o de `bad` a `ok` como resuelto); no repite el mismo aviso en cada
