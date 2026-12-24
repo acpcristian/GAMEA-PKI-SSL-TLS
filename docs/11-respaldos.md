@@ -91,6 +91,7 @@ Ambas pruebas son de solo lectura sobre producción: no detienen servicios ni mo
 - `sha256sum -c gamea-stepca-20261224-034132.tar.gz.gpg.sha256` → `OK`.
 - `scripts/verificar-respaldo.sh --restore-test`: contenido esperado y sin `root_ca_key`; `crl.enabled=true`, `crl.generateOnRevoke=true`, `authority.enableAdmin=true`; `pg_restore -l` (100 líneas); restauración temporal `provisioners=2`, `authority_policies=1`. Advertencia esperada: Authelia sin `db.sqlite3-wal`.
 - `auth/scripts/prueba-restauracion.sh` con el respaldo `20261224-034132`: B2a, B2b, B2c (TOTP de `cponce` y política `two_factor`) y B3 PASS; producción intacta (`gamea-authelia` en ejecución).
+- Simulacro DR cronometrado con el mismo respaldo (`scripts/simulacro-dr.sh`, 2026-12-24T04:40:40Z–04:40:59Z): `RTO=18s`, `RPO=3546s` (~59m6s; respaldo de 2026-12-24T03:41:35Z), PostgreSQL restaurado (`provisioners=2`, `authority_policies=1`), CA temporal `healthy`, emisión `drill-20261224T044040Z.elalto.gob.bo` verificada; sin contenedores ni redes residuales; producción `health ok`, versión `0.31.0`.
 - Copia externa en `D:\respaldo` de la estación de trabajo: archivo y `.sha256`; `Get-FileHash` SHA-256 `c15b5760b5bd8d3dfed25897368d16b66a3e87b2cc02ca190538009978942148` coincidente → `COPIA EXTERNA OK`.
 - La réplica al almacenamiento institucional fuera de sitio sigue pendiente (`docs/20`, ola 6).
 

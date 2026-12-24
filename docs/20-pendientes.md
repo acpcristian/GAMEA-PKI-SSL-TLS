@@ -29,7 +29,11 @@
 > autorizados. `monitor-salud.sh --dry-run`: `FAIL=0 WARN=1` (solo aviso de 30
 > días de `:443`, que vence `2027-01-11`); `gamea-pki-portal-tls.service`
 > diario `success` y aún sin renovación (>15 días). Sin unidades fallidas ni
-> contenedores `exited`.
+> contenedores `exited`. Simulacro DR aislado con el respaldo
+> `20261224-034132` (2026-12-24T04:40:40Z–04:40:59Z): `RTO=18s`, `RPO=3546s`
+> (~59m6s), `provisioners=2`, `authority_policies=1`, emisión de prueba
+> verificada, sin contenedores/redes residuales y producción sana (`health ok`,
+> `0.31.0`).
 >
 > **Revisión de solo lectura 2026-12-23 (tarde):** `step-ca 0.31.1` sigue solo
 > como `rc1` en Docker Hub (última estable `0.31.0`); Auto Deploy de
