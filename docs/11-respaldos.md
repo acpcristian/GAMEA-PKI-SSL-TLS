@@ -85,6 +85,15 @@ Ambas pruebas son de solo lectura sobre producción: no detienen servicios ni mo
 - Copia externa realizada en `D:\respaldo` de la estación de trabajo: `gamea-stepca-20261222-043622.tar.gz.gpg` y su `.sha256`; `Get-FileHash -Algorithm SHA256` local `959A913D2F4DCB797B0D9DF84CFA3D437D35C9BBE3AB03BC57AB6F80884C0A05` coincide con el remoto (`959a913d2f4dcb797b0d9df84cfa3d437d35c9bbe3ab03bc57ab6f80884c0a05`) → `COPIA EXTERNA OK`.
 - El respaldo `gamea-stepca-20261222-040126.tar.gz.gpg` (también copiado a `D:\respaldo`, SHA-256 `A91D35BE…8A56F3`) es anterior a política/CRL; usar `20261222-043622` como respaldo vigente. La réplica al almacenamiento institucional fuera de sitio sigue pendiente (`docs/20`, bloque 6.1).
 
+## Evidencia de verificación (2026-12-24)
+
+- Respaldo diario automático: `gamea-stepca-20261224-034132.tar.gz.gpg`; timer `gamea-pki-backup.service` con `Result=success`, `ExecMainStatus=0` (2026-12-24T03:41:36Z).
+- `sha256sum -c gamea-stepca-20261224-034132.tar.gz.gpg.sha256` → `OK`.
+- `scripts/verificar-respaldo.sh --restore-test`: contenido esperado y sin `root_ca_key`; `crl.enabled=true`, `crl.generateOnRevoke=true`, `authority.enableAdmin=true`; `pg_restore -l` (100 líneas); restauración temporal `provisioners=2`, `authority_policies=1`. Advertencia esperada: Authelia sin `db.sqlite3-wal`.
+- `auth/scripts/prueba-restauracion.sh` con el respaldo `20261224-034132`: B2a, B2b, B2c (TOTP de `cponce` y política `two_factor`) y B3 PASS; producción intacta (`gamea-authelia` en ejecución).
+- Copia externa en `D:\respaldo` de la estación de trabajo: archivo y `.sha256`; `Get-FileHash` SHA-256 `c15b5760b5bd8d3dfed25897368d16b66a3e87b2cc02ca190538009978942148` coincidente → `COPIA EXTERNA OK`.
+- La réplica al almacenamiento institucional fuera de sitio sigue pendiente (`docs/20`, ola 6).
+
 ## Evidencia de simulacro DR cronometrado (2026-12-23)
 
 - Script nuevo `scripts/simulacro-dr.sh` (clase B): descifra el respaldo en `/dev/shm`, restaura PostgreSQL y `/home/step` en una red Docker interna sin puertos publicados, arranca un `step-ca` temporal invocando explícitamente `/usr/local/bin/ca-entrypoint.sh` (la imagen base no lo usa por defecto), valida health y una emisión de prueba, mide RTO/RPO y limpia contenedores, red y temporales con `trap`.

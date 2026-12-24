@@ -13,6 +13,18 @@
 > humanas/red indicadas abajo. Checklist para el administrador de red:
 > `docs/27-checklist-red-pendientes.md`.
 >
+> **Auditoría de solo lectura 2026-12-24T04:13Z:** `scripts/auditoria-readonly.sh`
+> confirmó contenedores `gamea-*` sanos, CA `/health` `ok` y versión `0.31.0`,
+> `root_ca_key` ausente, `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0`, y monitor
+> y respaldo con `Result=success`/`ExecMainStatus=0`. El respaldo diario
+> `gamea-stepca-20261224-034132.tar.gz.gpg` pasó `sha256sum -c`,
+> `--restore-test` (`provisioners=2`, `authority_policies=1`, advertencia ya
+> conocida por ausencia de `db.sqlite3-wal`) y `prueba-restauracion.sh`
+> (B2a/B2b/B2c/B3 PASS); se copió a `D:\respaldo` con SHA-256 coincidente.
+> Observaciones de seguridad sin cambio: `passwordauthentication yes`,
+> `fail2ban` y `auditd` inactivos; actualizaciones de paquetes y Docker
+> `29.10.2` pendientes de ventana. Los bloqueos de red siguen vigentes.
+>
 > **Revisión de solo lectura 2026-12-23 (tarde):** `step-ca 0.31.1` sigue solo
 > como `rc1` en Docker Hub (última estable `0.31.0`); Auto Deploy de
 > `gamea-step-ca` confirmado desactivado (evento de auditoría

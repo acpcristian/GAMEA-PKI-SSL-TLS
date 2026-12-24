@@ -1,7 +1,8 @@
 # 27. Checklist para el administrador de red: bloqueos externos
 
-> **Fecha:** 2026-12-23
+> **Fecha:** 2026-12-23 (revalidado por lectura el 2026-12-24)
 > **Clase:** A (documento de coordinación; no ejecuta cambios).
+> **Revalidación 2026-12-24T04:13Z:** desde `srv-sslpanel`, SIREGAR `172.16.0.41:9000/3389` y `correo.gamea.gob.bo:25/465/587` siguen sin conexión; la estación de administración mantiene TCP `25` con banner Postfix. Los tres bloqueos continúan vigentes.
 > **Objetivo:** solicitar al administrador de red la confirmación o habilitación de los tres bloqueos externos que impiden cerrar tareas de la PKI. No incluir contraseñas, tokens ni secretos en correos, chat o este documento; entregarlos por canal seguro.
 
 ## 1. Resumen de bloqueos
