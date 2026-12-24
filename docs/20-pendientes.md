@@ -1,7 +1,8 @@
 # 20. Estado consolidado de pendientes
 
 > **Ventana clase C ejecutada 2026-12-24T04:46–05:04Z (`docs/29`):**
-> actualización de 154 paquetes y Docker `29.10.2` / containerd `2.4.3`
+> actualización de paquetes (154 actualizables al inicio; 4 de kernel/firmware
+> retenidos para ventana separada) y Docker `29.10.2` / containerd `2.4.3`
 > (`systemd 255.4-1ubuntu8.19`, `fwupd 2.0.20`); `fail2ban 1.0.2` y
 > `auditd 3.1.2` instalados y activos; jail `sshd` con `nftables` probada con
 > ban/unban y 11 reglas de auditoría cargadas; SSH endurecido (X11 off,
