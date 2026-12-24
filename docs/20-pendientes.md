@@ -24,6 +24,12 @@
 > Observaciones de seguridad sin cambio: `passwordauthentication yes`,
 > `fail2ban` y `auditd` inactivos; actualizaciones de paquetes y Docker
 > `29.10.2` pendientes de ventana. Los bloqueos de red siguen vigentes.
+> `auditoria-9000.sh` (2026-12-24T04:24Z): 17 intentos nuevos a `9000` en 7 días,
+> todos desde `172.16.230.5`; sin conexiones establecidas ni orígenes no
+> autorizados. `monitor-salud.sh --dry-run`: `FAIL=0 WARN=1` (solo aviso de 30
+> días de `:443`, que vence `2027-01-11`); `gamea-pki-portal-tls.service`
+> diario `success` y aún sin renovación (>15 días). Sin unidades fallidas ni
+> contenedores `exited`.
 >
 > **Revisión de solo lectura 2026-12-23 (tarde):** `step-ca 0.31.1` sigue solo
 > como `rc1` en Docker Hub (última estable `0.31.0`); Auto Deploy de
