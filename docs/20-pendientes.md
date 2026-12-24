@@ -1,5 +1,24 @@
 # 20. Estado consolidado de pendientes
 
+> **Ventana clase C ejecutada 2026-12-24T04:46–05:04Z (`docs/29`):**
+> actualización de 154 paquetes y Docker `29.10.2` / containerd `2.4.3`
+> (`systemd 255.4-1ubuntu8.19`, `fwupd 2.0.20`); `fail2ban 1.0.2` y
+> `auditd 3.1.2` instalados y activos; jail `sshd` con `nftables` probada con
+> ban/unban y 11 reglas de auditoría cargadas; SSH endurecido (X11 off,
+> `MaxAuthTries 4`, `LoginGraceTime 30`, keepalive, root `without-password`).
+> **`PasswordAuthentication yes` se mantiene** porque no hay clave persistente
+> de operador validada; deshabilitarla sigue pendiente tras instalar/probar esa
+> clave. Tras el reinicio de Docker se corrigió la colisión de IP de
+> `coolify-proxy-error-pages` (`10.0.1.2`); los 11 contenedores quedaron
+> activos/sanos y `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0`. Respaldo previo
+> `gamea-stepca-20261224-044618.tar.gz.gpg` verificado (`--restore-test`: 2/1) y
+> copiado a `D:\respaldo` con hash coincidente. **Pendientes:** reboot por
+> `libc6`/`apparmor`; kernel/firmware `6.8.0-163` y `linux-firmware` en ventana
+> separada; deshabilitar autenticación SSH por contraseña tras validar clave;
+> limpieza autorizada de `/tmp/gamea-export-20261224T041435Z`; rotar y retirar
+> la cuenta temporal `certificado`. Evidencia en
+> `/var/backups/gamea-pki/ventana-clase-c-20261224T0451Z/`.
+
 > **Actualizado 2026-12-23:** simulacro DR cronometrado aislado
 > (`scripts/simulacro-dr.sh`) con `RTO=16s`, `RPO=80001s` (~22h13m21s) y
 > restauración Authelia PASS; prueba de integración de renovación contra la CA
@@ -21,7 +40,8 @@
 > `--restore-test` (`provisioners=2`, `authority_policies=1`, advertencia ya
 > conocida por ausencia de `db.sqlite3-wal`) y `prueba-restauracion.sh`
 > (B2a/B2b/B2c/B3 PASS); se copió a `D:\respaldo` con SHA-256 coincidente.
-> Observaciones de seguridad sin cambio: `passwordauthentication yes`,
+> Observaciones de seguridad del estado previo a la ventana clase C del
+> 2026-12-24 (resueltas parcialmente después): `passwordauthentication yes`,
 > `fail2ban` y `auditd` inactivos; actualizaciones de paquetes y Docker
 > `29.10.2` pendientes de ventana. Los bloqueos de red siguen vigentes.
 > `auditoria-9000.sh` (2026-12-24T04:24Z): 17 intentos nuevos a `9000` en 7 días,
@@ -114,18 +134,23 @@
 
 Estos puntos dependen de ejecución en `srv-sslpanel`; los scripts ya están en el
 repositorio. El 2026-12-23 se usó acceso administrativo temporal para ejecutar
-pruebas aisladas y lecturas. **Retiro ejecutado 2026-12-23T03:07:31Z:** se
-eliminó el usuario temporal `certificado` con `userdel -f -r` (`rc=0`), junto
-con su home y grupo primario; no tenía crontab, archivo en `/etc/sudoers.d` ni
-datos propios (solo esqueleto de shell). Evidencia:
+pruebas aisladas y lecturas. **Retiro anterior ejecutado 2026-12-23T03:07:31Z:**
+se eliminó entonces el usuario temporal `certificado` con `userdel -f -r`
+(`rc=0`), junto con su home y grupo primario; no tenía crontab, archivo en
+`/etc/sudoers.d` ni datos propios (solo esqueleto de shell). Evidencia:
 `/var/backups/gamea-pki/retiro-usuario-certificado-20261223T030731Z.log`;
-CA `/health` OK y 5 contenedores `gamea-*` activos tras el retiro. El acceso
-administrativo restante es la cuenta nominal `cponce`.
+CA `/health` OK y 5 contenedores `gamea-*` activos tras el retiro.
+**Reautorización 2026-12-24:** el operador autorizó acceso con una cuenta
+temporal `certificado` (uid 1001, grupo `sudo`) para auditoría y la ventana
+clase C. Al cierre de la ventana la cuenta **sigue activa**; su rotura de
+contraseña y retiro (clase D) quedan pendientes de autorización expresa. La
+cuenta nominal de administración sigue siendo `cponce`.
 
 | Pendiente | Clase | Referencia / comando |
 |---|---|---|
+| Ventana clase C de paquetes/Docker y endurecimiento SSH/`fail2ban`/`auditd` | C | **Ejecutada 2026-12-24T04:46–05:04Z; evidencia en `docs/29`.** Docker `29.10.2`, containerd `2.4.3`, `systemd 255.4-1ubuntu8.19`, `fwupd 2.0.20` (corregida la incompatibilidad `libfwupd`/daemon); `fail2ban 1.0.2-3ubuntu0.1` activo con jail `sshd`/`systemd`/`nftables` y ban/unban probado; `auditd 3.1.2` activo con 11 reglas de vigilancia; SSH endurecido (`X11Forwarding no`, `MaxAuthTries 4`, `LoginGraceTime 30`, `ClientAliveInterval 300`, `PermitRootLogin without-password`). `PasswordAuthentication yes` se conserva al no existir clave persistente de operador validada. 11/11 contenedores activos/sanos (corregida colisión de IP de `coolify-proxy-error-pages` tras reinicio de Docker); `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0`; CA `0.31.0`, `/health ok`; monitor `--dry-run` `FAIL=0 WARN=1`. Respaldo `gamea-stepca-20261224-044618.tar.gz.gpg` verificado y copiado a `D:\respaldo`. **Pendientes:** reboot por `libc6`/`apparmor`, kernel/firmware `6.8.0-163`, clave SSH del operador para deshabilitar contraseña, limpieza autorizada de `/tmp/gamea-export-20261224T041435Z` y retiro de la cuenta temporal `certificado` |
 | Primera ejecución real del monitor y revisión de historial | A | **Hecho 2026-12-17T02:51:36Z** (ejecución manual de `gamea-pki-monitor.service`): `status=0/SUCCESS`; `history.log` (152 B) con `WARN` único de `:443` (26 días) y `state.tsv` (360 B) creados. **Primer disparo automático confirmado 2026-12-17T06:24:32Z:** `ExecMainStatus=0`, `Result=success`, `FAIL=0 WARN=1`; próximo disparo `12:21:18Z`. **Prueba manual 2026-12-18T03:53:23Z:** `FAIL=0 WARN=1`, `NOTIFY_CMD` desactivado y sin intento SMTP |
-| Simulacro periódico de restauración y copia externa semanal | B/C | **Verificación, simulacro y copia externa hechos 2026-12-18** con `gamea-stepca-20261218-033651.tar.gz.gpg`: `sha256sum -c` OK; `scripts/verificar-respaldo.sh --restore-test` restauró en PostgreSQL temporal (`provisioners=2`); `auth/scripts/prueba-restauracion.sh` dio B2a/B2b/B2c/B3 PASS y producción intacta. Advertencia esperada: el respaldo no incluía `db.sqlite3-wal`; el TOTP de `cponce` sobrevivió. **Copia externa:** `.tar.gz.gpg` y `.sha256` copiados a `D:\respaldo`; `Get-FileHash` coincidió (`4320aba6…41961e`) → `COPIA EXTERNA OK`. **Respaldo fresco 2026-12-18T13:35:25Z:** `gamea-stepca-20261218-133525.tar.gz.gpg` verificado (`sha256sum -c` OK; restore-test `provisioners=2`; advertencia por ausencia de `db.sqlite3-wal`) y copiado a `D:\respaldo`; SHA-256 `d95ffab7…1109125` coincide. **Respaldo fresco 2026-12-22T04:36:22Z (post política/CRL):** `gamea-stepca-20261222-043622.tar.gz.gpg`; `sha256sum -c` OK; `verificar-respaldo.sh --restore-test` (script `678ecd9`) OK: `ca.json crl.enabled=true crl.generateOnRevoke=true crl.idpURL=https://ssl.ca.elalto.gob.bo:9000/1.0/crl authority.enableAdmin=true`, `provisioners=2`, `authority_policies=1`; advertencia por ausencia de `db.sqlite3-wal`; copiado a `D:\respaldo` con `Get-FileHash` SHA-256 `959a913d…884c0a05` coincidente → `COPIA EXTERNA OK`. El respaldo `20261222-040126` es anterior a política/CRL. **Simulacro cronometrado 2026-12-23T02:49:46Z:** `scripts/simulacro-dr.sh` con el respaldo `20261222-043622`: `provisioners=2`, `authority_policies=1`, CA temporal healthy, emisión de prueba verificada, `RTO=16s`, `RPO=80001s` (~22h13m21s), sin restos; Authelia con el mismo respaldo: B2a/B2b/B2c/B3 PASS, producción intacta (`docs/11`). **Pendiente:** replicar al medio/repositorio externo institucional (fuera de `D:\respaldo`) |
+| Simulacro periódico de restauración y copia externa semanal | B/C | **Verificación, simulacro y copia externa hechos 2026-12-18** con `gamea-stepca-20261218-033651.tar.gz.gpg`: `sha256sum -c` OK; `scripts/verificar-respaldo.sh --restore-test` restauró en PostgreSQL temporal (`provisioners=2`); `auth/scripts/prueba-restauracion.sh` dio B2a/B2b/B2c/B3 PASS y producción intacta. Advertencia esperada: el respaldo no incluía `db.sqlite3-wal`; el TOTP de `cponce` sobrevivió. **Copia externa:** `.tar.gz.gpg` y `.sha256` copiados a `D:\respaldo`; `Get-FileHash` coincidió (`4320aba6…41961e`) → `COPIA EXTERNA OK`. **Respaldo fresco 2026-12-18T13:35:25Z:** `gamea-stepca-20261218-133525.tar.gz.gpg` verificado (`sha256sum -c` OK; restore-test `provisioners=2`; advertencia por ausencia de `db.sqlite3-wal`) y copiado a `D:\respaldo`; SHA-256 `d95ffab7…1109125` coincide. **Respaldo fresco 2026-12-22T04:36:22Z (post política/CRL):** `gamea-stepca-20261222-043622.tar.gz.gpg`; `sha256sum -c` OK; `verificar-respaldo.sh --restore-test` (script `678ecd9`) OK: `ca.json crl.enabled=true crl.generateOnRevoke=true crl.idpURL=https://ssl.ca.elalto.gob.bo:9000/1.0/crl authority.enableAdmin=true`, `provisioners=2`, `authority_policies=1`; advertencia por ausencia de `db.sqlite3-wal`; copiado a `D:\respaldo` con `Get-FileHash` SHA-256 `959a913d…884c0a05` coincidente → `COPIA EXTERNA OK`. El respaldo `20261222-040126` es anterior a política/CRL. **Simulacro cronometrado 2026-12-23T02:49:46Z:** `scripts/simulacro-dr.sh` con el respaldo `20261222-043622`: `provisioners=2`, `authority_policies=1`, CA temporal healthy, emisión de prueba verificada, `RTO=16s`, `RPO=80001s` (~22h13m21s), sin restos; Authelia con el mismo respaldo: B2a/B2b/B2c/B3 PASS, producción intacta (`docs/11`). **Respaldo pre-ventana clase C 2026-12-24T04:46:18Z:** `gamea-stepca-20261224-044618.tar.gz.gpg`; `sha256sum -c` OK; `--restore-test` `provisioners=2`/`authority_policies=1`; `crl.enabled=true`/`authority.enableAdmin=true`; copiado a `D:\respaldo` con SHA-256 `e7ff35f4…babe1bd` coincidente (`docs/29`). **Pendiente:** replicar al medio/repositorio externo institucional (fuera de `D:\respaldo`) |
 | Verificar/cerrar evidencia de firewall IPv4, logging de `9000` y `CA_CIDRS` | C/A | **Etapa 2 aplicada 2026-12-18T04:33:41Z.** `CA_CIDRS=172.16.100.64/26 172.16.230.5/32 172.16.0.41/32`; se retiraron `10.0.3.5/32`, `10.0.3.1/32` y `10.0.3.3/32` porque corresponden a la red Docker interna `10.0.3.0/24` (portal, bridge, CA y proxy), no a clientes externos. Unidad persistida en `a278ea6`; `systemctl restart gamea-pki-firewall.service` → `Result=success`, `ExecMainStatus=0`; snapshot previo `iptables-filter-20261218T043341Z.rules`; respaldo de unidad `gamea-pki-firewall.service.20261218T043341Z.bak`. Validado: portal HTTP/HTTPS `200`, CA `/health` OK, `GAMEA-PKI6`/`GAMEA-PKI6-IN` activos. Rollback: restaurar unidad previa y reiniciar, o `iptables-restore < snapshot` |
 | Quitar `EnableIPv6` de la red Docker `coolify` y recrearla | C | **Hecho 2026-12-22 (bloque 1.4).** Respaldo `/var/backups/gamea-pki/network-coolify-20261222T041952Z`; red recreada id `64e1f1effa7cb8a11287b968e32b44ca306b524ff850815c6de9b5906e886bdb`, `EnableIPv6=false`, IPAM solo `10.0.1.0/24`/gw `10.0.1.1`; 8 contenedores reconectados con IPv4 y alias preservados; `upgrade.sh` línea 62 parcheada para no usar `--ipv6`; `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0`; portal/auth/admin/CA OK. El primer intento falló por sintaxis del reenganche y el rollback restauró la red con IPv6 antes del segundo intento exitoso | Cerrado; evidencia y rollback en `docs/26` §4. `gamea-pki-firewall6.service` se mantiene como defensa en profundidad; decisión de repo privado sigue pendiente |
 | Revisar/completar política/claims y agregar provisioner ACME con política | C | **Hecho 3.1 el 2026-12-22 (ACME interno sigue deshabilitado).** `enableAdmin=true` hace que step-ca cargue la política desde PostgreSQL (`authority_policies`), no desde `ca.json`; política cargada con `step ca policy authority` y 1 fila activa: `allow.dns` = `step`, `*.elalto.gob.bo`, `elalto.gob.bo`, `*.ca.elalto.gob.bo`, `*.gamea.gob.bo`, `gamea.gob.bo`; `wildcards deny`; sin `allow.ip` (SAN IP denegados). Pruebas: `prueba-politica-20261222b.elalto.gob.bo` emitido/revocado; `example.com` rechazado (`dns name "example.com" not allowed`); `10.0.0.1` rechazado (`ip name "10.0.0.1" not allowed`). `scripts/aplicar-politica.sh` bloquea si `enableAdmin=true`; plantilla actualizada con `step` | Cerrado 3.1; evidencia en `docs/26` §1 y `docs/05`. ACME interno bloqueado por 4.1 (sin DNS público/NAT ni DNS-01) |
@@ -137,7 +162,7 @@ administrativo restante es la cuenta nominal `cponce`.
 | Rotar la passphrase del provisioner de clientes y confirmar el retiro de la clave SSH temporal | C/A | **Hecho 2026-12-22T02:29–02:30Z.** Provisioner real `clientes` (no existe `certificado`): misma clave (`kid X94e…`) re-cifrada con passphrase nueva y archivo reemplazado atómicamente; emisión/revocación OK, passphrase anterior rechazada, `gamea-pki-portal-tls.service` sin error. Clave SSH temporal `gamea-pki-admin@ssl.ca` (`SHA256:0+V1…`) retirada; solo queda `coolify` (`SHA256:tfZ3…`); `sshd -t` OK y acceso con la clave retirada denegado. Procedimiento corregido en `docs/23` §7.2 y `docs/05`. **2026-12-22:** passphrase nueva validada contra `encryptedKey` de `clientes` (`NEW_PASSPHRASE_OK`); copia temporal anterior rechazada (`OLD_REJECTED`) y destruida con `shred -u`; `secrets-backup/` vacío. Pendiente: distribuir la passphrase nueva a operadores por canal seguro/presencial |
 | Confirmar el escaneo nativo de Coolify sobre las imágenes nuevas `ea2107a` | A | **Hecho 2026-12-22 02:38–02:43Z:** portal `ok` (02:43:16Z), PostgreSQL `ok` (02:38:37Z), CA `update_available` (02:41:03Z). Resumen app: 46 problemas (9 C / 37 H), 0 explotados (antes 58: 11 C / 47 H). El residuo es Go embebido; el estado persistirá hasta `0.31.1` estable. Grype manual: 5 C / 34 H / 12 M / 1 B |
 | Actualizar el pie del portal desplegado (`step-ca:0.31.0`) | B | **Hecho 2026-12-22.** Tras el deploy `dfbh58pe2r7i3a78ojaszjns`, `http://panelssl.172.16.100.120.sslip.io/`, `http://ssl.ca.elalto.gob.bo/` y `https://ssl.ca.elalto.gob.bo/` responden `200` mostrando `step-ca:0.31.0` |
-| Reinicio/parcheo de host y kernel | C | **Hecho** 2026-12-15 (`docs/18`); mantener ventanas periódicas de parcheo |
+| Reinicio/parcheo de host y kernel | C | **Hecho** 2026-12-15 (`docs/18`); **2026-12-24:** ventana clase C de paquetes/Docker/SSH/`fail2ban`/`auditd` ejecutada (`docs/29`); reboot pendiente por `libc6`/`apparmor` y kernel/firmware `6.8.0-163` en ventana separada. Mantener ventanas periódicas de parcheo |
 | Prueba de scripts PowerShell en Windows Server real | B | `windows/solicitar-certificado.ps1` y `windows/renovar-certificado.ps1`; falta probar en un Windows Server real (PS 5.1). **2026-12-23:** corregido en `renovar-certificado.ps1` el orden de flags de `step ca renew` (`--force --ca-url --root` antes de `<crt> <key>`), añadidas precondiciones, RNG criptográfico y limpieza garantizada; opciones de `step` reordenadas en los tres scripts; parser Windows PowerShell 5.1 `PASS` en `windows/*.ps1`. Reintento de conectividad 2026-12-22 desde `srv-sslpanel` a `172.16.0.41:9000` (timeout 5 s): sin respuesta TCP, ruta vía `172.16.100.65`; confirmar firewall/segmento con el administrador de red |
 | Cierre de matriz `docs/17` §4 y criterios de aceptación | A | Actualizado con evidencia del 2026-12-16; mantener al día con cada prueba |
 

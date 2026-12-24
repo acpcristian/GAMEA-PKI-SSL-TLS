@@ -94,6 +94,7 @@ Ambas pruebas son de solo lectura sobre producción: no detienen servicios ni mo
 - Simulacro DR cronometrado con el mismo respaldo (`scripts/simulacro-dr.sh`, 2026-12-24T04:40:40Z–04:40:59Z): `RTO=18s`, `RPO=3546s` (~59m6s; respaldo de 2026-12-24T03:41:35Z), PostgreSQL restaurado (`provisioners=2`, `authority_policies=1`), CA temporal `healthy`, emisión `drill-20261224T044040Z.elalto.gob.bo` verificada; sin contenedores ni redes residuales; producción `health ok`, versión `0.31.0`.
 - Copia externa en `D:\respaldo` de la estación de trabajo: archivo y `.sha256`; `Get-FileHash` SHA-256 `c15b5760b5bd8d3dfed25897368d16b66a3e87b2cc02ca190538009978942148` coincidente → `COPIA EXTERNA OK`.
 - La réplica al almacenamiento institucional fuera de sitio sigue pendiente (`docs/20`, ola 6).
+- **Respaldo pre-ventana clase C (2026-12-24T04:46:18Z):** `gamea-stepca-20261224-044618.tar.gz.gpg`; `sha256sum -c` OK; `verificar-respaldo.sh --restore-test` OK (`provisioners=2`, `authority_policies=1`, `crl.enabled=true`, `authority.enableAdmin=true`; advertencia esperada de `db.sqlite3-wal` ausente). Copiado a `D:\respaldo` con archivo `.sha256`; SHA-256 `e7ff35f4eb5d741cdb83418b69844e44b7b5f503650d364b0ff8fc591babe1bd` coincidente → `COPIA EXTERNA OK` (`docs/29`).
 
 ## Evidencia de simulacro DR cronometrado (2026-12-23)
 

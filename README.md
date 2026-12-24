@@ -4,7 +4,7 @@ Infraestructura centralizada de gestión de certificados SSL/TLS para el **Gobie
 
 ## Resumen de Arquitectura
 
-- **Plataforma de despliegue:** Coolify (`4.7.10`) sobre `172.16.100.120` (Ubuntu Server 24.04.1 LTS, Docker `29.10.1`, Docker Compose `5.8.1`).
+- **Plataforma de despliegue:** Coolify (`4.7.10`) sobre `172.16.100.120` (Ubuntu Server 24.04.1 LTS, Docker `29.10.2`, Docker Compose `5.8.1`).
 - **Autoridad Certificadora:** `https://ssl.ca.elalto.gob.bo:9000` (`smallstep/step-ca:0.31.0`, digest `sha256:6ff915…`).
 - **Jerarquía PKI:** CA Raíz (retirada a custodia offline tras inicialización) → CA Intermedia operativa en Coolify.
 - **Dominios internos cubiertos:** `elalto.gob.bo` y `gamea.gob.bo`.
@@ -29,7 +29,8 @@ Infraestructura centralizada de gestión de certificados SSL/TLS para el **Gobie
 - `docs/21-monitor-salud.md`: Monitor de salud, vencimientos y disco (`scripts/monitor-salud.sh` + unidades systemd preparadas).
 - `docs/22-evaluacion-imagenes.md`: Evaluación de vulnerabilidades de imágenes, digests fijados y ventana de actualización de portal/PostgreSQL.
 - `docs/23-ventana-step-ca-0.31.0.md`: Runbook de la ventana `step-ca 0.30.2 → 0.31.0`, rotación de la passphrase del provisioner de clientes y verificación de la clave SSH temporal.
-- `docs/28-ventana-despliegue-correcciones-panel.md`: Procedimiento preparado (sin ejecutar) para desplegar las correcciones del panel y del portal.
+- `docs/28-ventana-despliegue-correcciones-panel.md`: Ventana de correcciones del panel y del portal (ejecutada 2026-12-23; despliegue, validación y rollback).
+- `docs/29-ventana-actualizacion-hardening.md`: Ventana clase C del 2026-12-24 (paquetes/Docker `29.10.2`, SSH, `fail2ban`, `auditd`, incidencias corregidas y pendientes).
 - `auth/`: Authelia para `/auth` y `/admin` (configuración, compose aislado, middleware, rutas de secretos y rollback) y la app administrativa `auth/app-admin/`. `/auth` desplegado el 2026-12-13; panel v1 de solo lectura desplegado el 2026-12-16 (`docs/16` §14.5–14.7).
 - `auth/scripts/ventana-authelia.sh`: Activación controlada de `/auth` con preflight, respaldo y rollback; dry-run por defecto.
 - `auth/scripts/prueba-restauracion.sh`: Restauración aislada de Authelia (B2) y control negativo (B3), sin tocar producción.

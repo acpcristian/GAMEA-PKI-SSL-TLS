@@ -263,3 +263,13 @@ Antes de `--apply`, confirmar:
 - [ ] Ventana de baja actividad y responsable disponible para rollback.
 
 No ejecutar la ventana desde una VPN inestable ni sin consola/SSH de rescate.
+
+## Endurecimiento SSH, `fail2ban` y `auditd` (ventana 2026-12-24)
+
+Ejecutado en `srv-sslpanel` en la ventana clase C documentada en `docs/29`:
+
+- **SSH** `/etc/ssh/sshd_config.d/60-gamea-hardening.conf`: `X11Forwarding no`, `MaxAuthTries 4`, `LoginGraceTime 30`, `ClientAliveInterval 300`, `ClientAliveCountMax 2`, `PermitRootLogin without-password`, `KbdInteractiveAuthentication no`, `PermitEmptyPasswords no`. `PasswordAuthentication` permanece en `yes` hasta validar una clave pública persistente del operador; la cuenta `cponce` no tiene `authorized_keys` y `root` solo conserva la clave de Coolify.
+- **`fail2ban`**: `/etc/fail2ban/jail.d/99-gamea-pki.local` con `ignoreip = 127.0.0.1/8 ::1 172.16.230.5/32`, `bantime = 1h`, `findtime = 10m`, `maxretry = 5`, jail `sshd` con backend `systemd` y acción `nftables` de la configuración de paquete. La tabla propia `inet f2b-table` es independiente de `GAMEA-PKI`.
+- **`auditd`**: `/etc/audit/rules.d/99-gamea-pki.rules` vigila `passwd/group/shadow/gshadow`, `sudoers*`, `sshd_config*`, `fail2ban`, `audit` y la ejecución de `auditctl` (11 reglas). Se carga con `augenrules --load`; el servicio queda habilitado.
+- **Reversión:** retirar el drop-in SSH y recargar `sshd`; `systemctl disable --now fail2ban` y retirar el `.local`; retirar las reglas propias de auditoría, `augenrules --load` y `systemctl disable --now auditd`. La evidencia previa está en `/var/backups/gamea-pki/ventana-clase-c-20261224T0451Z/`.
+- **Pendiente:** clave de operador para pasar a `PasswordAuthentication no`; reboot por `libc6`/`apparmor` y actualización de kernel/firmware en ventana separada.

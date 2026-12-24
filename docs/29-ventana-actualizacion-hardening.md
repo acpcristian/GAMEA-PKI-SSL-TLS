@@ -1,0 +1,161 @@
+# 29. Ventana clase C: actualización de paquetes/Docker y endurecimiento SSH, fail2ban y auditd
+
+> **Estado: ejecutada y validada el 2026-12-24 (04:46–05:04 UTC).** Clase **C**,
+> autorizada expresamente por el operador («autorizo ventana lase c») tras el
+> preflight de solo lectura del 2026-12-24T04:42:38Z. Evidencia de la ventana:
+> `/var/backups/gamea-pki/ventana-clase-c-20261224T0451Z/` (modo `0700`).
+
+## 1. Alcance
+
+| Componente | Cambio ejecutado |
+|---|---|
+| Paquetes Ubuntu | `apt-get update` + `apt-get upgrade` (154 paquetes actualizables al inicio) |
+| Docker | `docker-ce`/`docker-ce-cli` `29.10.1 → 29.10.2`; `containerd.io` `2.4.2 → 2.4.3` |
+| SSH | Drop-in no disruptivo: `X11Forwarding no`, `MaxAuthTries 4`, `LoginGraceTime 30`, `ClientAliveInterval 300`, `ClientAliveCountMax 2`, `PermitRootLogin without-password`, `KbdInteractiveAuthentication no`, `PermitEmptyPasswords no` |
+| `fail2ban` | Instalado `1.0.2-3ubuntu0.1`, habilitado/activo, jail `sshd` con backend `systemd` y acción `nftables` |
+| `auditd` | Instalado `1:3.1.2-2.1ubuntu0.1`, habilitado/activo, 11 reglas de vigilancia |
+| Servicios de host | Reiniciados los recomendados por `needrestart`: `cron`, `rsyslog`, `polkit`, `udisks2`, `upower`; `fwupd` actualizado y reactivado; `ssh` reiniciado |
+| No modificado | `ca.json`, política, CRL, certificados, volúmenes de CA/PostgreSQL/Authelia, DNS, firewall `GAMEA-PKI` |
+
+### Impacto y orden
+
+1. Evidencia previa y respaldo cifrado fresco (`verificar-respaldo.sh --restore-test` OK).
+2. `apt-get upgrade` no interactivo con `--force-confdef --force-confold`.
+3. Corrección de incidencias posteriores al reinicio de Docker y de `fwupd`.
+4. Endurecimiento SSH sin deshabilitar autenticación por contraseña.
+5. Instalación y configuración de `fail2ban` y `auditd`.
+6. Validación funcional y de seguridad.
+
+No se reinició el servidor ni se activó un kernel nuevo.
+
+## 2. Preflight (2026-12-24T04:42:38Z)
+
+- Servidor `srv-sslpanel` (`172.16.100.120`), kernel en ejecución `6.8.0-155-generic`.
+- `154` paquetes actualizables; entre ellos Docker `29.10.2`, containerd `2.4.3`, systemd `255.4-1ubuntu8.19`, `apparmor`, `libc6` y metapaquetes de kernel `6.8.0-163`.
+- `openssh-server 1:9.6p1-3ubuntu13.20` instalado; sin actualización pendiente.
+- SSH efectivo: `passwordauthentication yes`, `permitrootlogin without-password`, `pubkeyauthentication yes`, `kbdinteractiveauthentication no`, `x11forwarding yes`, `maxauthtries 6`, `logingracetime 120`.
+- `fail2ban` y `auditd` no instalados.
+- `/etc/ssh/sshd_config.d/50-cloud-init.conf` fija `PasswordAuthentication yes`.
+- `/root/.ssh/authorized_keys`: solo la clave `coolify`; `/home/cponce/.ssh/authorized_keys` vacío; sin clave persistente de operador verificada para deshabilitar contraseña.
+- 11 contenedores activos, todos con política `always` o `unless-stopped`; `gamea-*` sanos.
+- Disco `/`: 28 % usado (41 GB libres).
+
+## 3. Respaldo y evidencia previa
+
+Directorio `/var/backups/gamea-pki/ventana-clase-c-20261224T0451Z/`:
+
+- `configs-pre.tar.gz`: `/etc/ssh/sshd_config`, `/etc/ssh/sshd_config.d`, `/etc/docker`, `/etc/apt/sources.list*`, `/etc/sudoers*`, `/etc/hosts`, `/etc/netplan`, `/etc/fstab`.
+- Snapshots de solo lectura: `sshd-T.pre.txt`, `dpkg-l.pre.txt`, `package-versions.pre.txt`, `apt-manual.pre.txt`, `upgradable.pre.txt`, `docker-ps.pre.txt`, `docker-version.pre.txt`, `iptables.pre.rules`, `nft.pre.rules`, `running-services.pre.txt`, `enabled-units.pre.txt`.
+- Respaldo cifrado fresco: `/var/backups/gamea-pki/gamea-stepca-20261224-044618.tar.gz.gpg` (2026-12-24T04:46:18Z); `sha256sum -c` **OK**; `verificar-respaldo.sh --restore-test`: contenido esperado y sin `root_ca_key`, `provisioners=2`, `authority_policies=1`, `crl.enabled=true`, `authority.enableAdmin=true`; advertencia esperada de Authelia sin `db.sqlite3-wal`.
+- Copia externa en `D:\respaldo` con SHA-256 `e7ff35f4eb5d741cdb83418b69844e44b7b5f503650d364b0ff8fc591babe1bd` coincidente con el remoto → **COPIA EXTERNA OK**.
+- Simulacro DR aislado previo con el respaldo `20261224-034132` (04:40:40–04:40:59Z): `RTO=18s`, `RPO=3546s`, sin restos y producción sana (`docs/11`).
+
+## 4. Cambios ejecutados
+
+### 4.1 Paquetes y Docker
+
+- `apt-get update` → `RC=0`.
+- `DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade` → `RC=0` (04:46:56–04:56:45Z). Log: `apt-upgrade.log`.
+- Resultado:
+  - `docker-ce=5:29.10.2-1~ubuntu.24.04~noble`
+  - `docker-ce-cli=5:29.10.2-1~ubuntu.24.04~noble`
+  - `containerd.io=2.4.3-1~ubuntu.24.04~noble`
+  - `docker-compose-plugin=5.8.1-1~ubuntu.24.04~noble`
+  - `systemd=255.4-1ubuntu8.19`
+  - `openssh-server=1:9.6p1-3ubuntu13.20`
+- Docker se reinició a las `04:52:42Z`; cliente y servidor reportan `29.10.2`.
+- **`fwupd`:** el daemon `1.9.16-1` quedó fallando tras el reinicio porque `libfwupd` ya estaba en `1.9.34` (`libfwupd version 1.9.34 does not match daemon 1.9.16`). Se instaló `fwupd=2.0.20-1ubuntu2~24.04.2` (agregó `libfwupd3` y `libdrm-amdgpu1`, sin eliminar paquetes), se ejecutó `systemctl reset-failed fwupd.service && systemctl start fwupd.service`; activo (`fwupd 2.0.20 ready for requests`). Log: `apt-fix-fwupd.log`.
+- **Pendiente de kernel/reboot:** permanecen sin actualizar `linux-firmware`, `linux-generic`, `linux-headers-generic` y `linux-image-generic` (`6.8.0-155 → 6.8.0-163`). Requieren paquetes nuevos y una ventana de kernel separada; no se instalaron ni se reinició. `/var/run/reboot-required` existe por `libc6` y `apparmor`.
+- `dpkg --audit` sin salida; `apt-get check` OK.
+
+### 4.2 Contenedores después del reinicio de Docker
+
+- Docker reinició y los contenedores con política de reinicio volvieron, **salvo `coolify-proxy-error-pages`** (exited 137).
+- Causa: el contenedor reserva IP estática `10.0.1.2` en la red `coolify`, pero al reiniciar Docker `gamea-pki-admin` (IP dinámica) obtuvo `10.0.1.2` antes que `coolify-proxy-error-pages`; el arranque de este falló con `Address already in use`.
+- Recuperación sin recrear contenedores ni tocar volúmenes:
+  1. `docker network disconnect coolify gamea-pki-admin`.
+  2. `docker start coolify-proxy-error-pages` → obtuvo `10.0.1.2`.
+  3. `docker network connect --alias gamea-pki-admin --alias pki-admin coolify gamea-pki-admin` → `gamea-pki-admin` obtuvo `10.0.1.5`.
+- Verificado: 11/11 contenedores en ejecución; `gamea-pki-admin` sano, alias conservados, `/admin` detrás de Traefik responde `302` hacia Authelia, portal `200`, `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0`.
+- **Riesgo residual:** la colisión de IP podría repetirse en un futuro reinicio de Docker; tras cada reinicio verificar que `coolify-proxy-error-pages` arranque. Una corrección permanente requiere planificar la IP estática de `gamea-pki-admin` o de `coolify-proxy-error-pages` (clase C).
+
+### 4.3 SSH
+
+- Drop-in creado: `/etc/ssh/sshd_config.d/60-gamea-hardening.conf`.
+- `sshd -t` OK; `systemctl reload ssh.service` y luego `systemctl restart ssh.service` (`05:03:34Z`) correctos; conexiones SSH nuevas funcionales.
+- Valores efectivos: `x11forwarding no`, `maxauthtries 4`, `logingracetime 30`, `clientaliveinterval 300`, `clientalivecountmax 2`, `permitrootlogin without-password`, `kbdinteractiveauthentication no`, `permitemptypasswords no`, `pubkeyauthentication yes`.
+- **`passwordauthentication yes` se conserva deliberadamente.** No existe una clave persistente del operador validada: `root` solo tiene la clave de Coolify (no disponible en la estación de trabajo), `cponce` tiene `authorized_keys` vacío y la clave local `coolify_host_ed25519` no fue aceptada. Deshabilitar contraseñas habría bloqueado el acceso administrativo. Queda pendiente instalar/validar la clave pública del operador y recién entonces deshabilitar `PasswordAuthentication`.
+
+### 4.4 `fail2ban`
+
+- Paquete `1.0.2-3ubuntu0.1`; servicio `enabled`/`active`.
+- La configuración de paquete ya trae `[sshd] enabled = true`, `backend = systemd` y `banaction = nftables` (`/etc/fail2ban/jail.d/defaults-debian.conf`).
+- Drop-in propio `/etc/fail2ban/jail.d/99-gamea-pki.local`:
+  - `ignoreip = 127.0.0.1/8 ::1 172.16.230.5/32`
+  - `bantime = 1h`, `findtime = 10m`, `maxretry = 5`
+  - `[sshd] enabled = true`
+- `fail2ban-client -t`: configuración correcta; jail `sshd` activa con journal `_SYSTEMD_UNIT=sshd.service`.
+- Prueba de ban/unban con IP de documentación `203.0.113.10`: `Currently banned: 1`, aparición en tabla `inet f2b-table`; tras `unbanip`: `Currently banned: 0` y sin IP residual en `nft list ruleset` (`nft.post.txt`). `Total banned: 1` refleja solo la prueba.
+
+### 4.5 `auditd`
+
+- Paquete `1:3.1.2-2.1ubuntu0.1`; servicio `enabled`/`active`.
+- Reglas propias `/etc/audit/rules.d/99-gamea-pki.rules`:
+  - Vigilancia `-p wa` de `/etc/passwd`, `/etc/group`, `/etc/shadow`, `/etc/gshadow` (`identity`)
+  - `/etc/sudoers`, `/etc/sudoers.d` (`scope`)
+  - `/etc/ssh/sshd_config`, `/etc/ssh/sshd_config.d` (`sshd`)
+  - `/etc/fail2ban` (`fail2ban`), `/etc/audit` (`auditconfig`)
+  - Ejecución de `/usr/sbin/auditctl` (`auditctl`, `-p x`)
+- `augenrules --load` `RC=0`; `auditctl -s`: `enabled 1`, `failure 1`, `lost 0`, `backlog 0`; `auditctl -l`: 11 reglas cargadas.
+- `/var/log/audit/audit.log` operativo; se observaron eventos con claves `auditconfig`, `auditctl`, `fail2ban`, `identity`, `scope` y `sshd`.
+
+### 4.6 Servicios de host
+
+- `cron`, `rsyslog`, `polkit`, `udisks2`, `upower` reiniciados `RC=0` y activos.
+- `ssh` reiniciado a las `05:03:34Z`, activo.
+- `needrestart` aún recomienda reiniciar `dbus.service`, `getty@tty1.service`, `systemd-logind.service` y `unattended-upgrades.service`; se difirieron para evitar cortar sesiones/consola y se resolverán con el reinicio pendiente.
+- `systemctl --failed`: vacío.
+
+## 5. Validación final (2026-12-24T05:03–05:04Z)
+
+- Docker: cliente/servidor `29.10.2`; servicio `active`.
+- Contenedores: **11/11 running**, **0 unhealthy**; todos los `gamea-*` sanos y `coolify*` activos; `coolify-proxy-error-pages` en ejecución.
+- CA: `/health` `{"status":"ok"}`, `/1.0/version` `{"version":"0.31.0"}`.
+- PostgreSQL: `accepting connections`; `provisioners=2`; `authority_policies=1`.
+- Portal: `/` `200`, `/roots.pem` `200`; `/admin` → `302` (Authelia).
+- `validar-app-admin.sh`: `OK=30 WARN=0 FAIL=0`; A17 completo.
+- SSH: `sshd -t` OK; valores endurecidos activos; `PasswordAuthentication yes` aún activo; conexiones nuevas exitosas.
+- `fail2ban`: activo, 1 jail (`sshd`), 0 IPs actualmente bloqueadas.
+- `auditd`: activo, 11 reglas, `enabled 1`, `lost 0`, eventos registrados.
+- Monitor `--dry-run`: `FAIL=0 WARN=1` (solo aviso de 30 días del certificado `:443`, que vence `2027-01-11`; renovación automática diaria sin errores).
+- Disco `/`: 28 % usado.
+- Firewall `GAMEA-PKI`: reglas previas intactas; `fail2ban` agregó su tabla propia `inet f2b-table`.
+- Respaldo `gamea-stepca-20261224-044618.tar.gz.gpg`: `sha256sum -c` OK; copia externa verificada.
+
+## 6. Reversión
+
+No fue necesario revertir la ventana completa; se documenta el procedimiento si aparece un fallo:
+
+- **SSH:** retirar `/etc/ssh/sshd_config.d/60-gamea-hardening.conf` (respaldo en `/var/backups/gamea-pki/ventana-clase-c-20261224T0451Z/sshd-60-gamea-hardening.conf` y `configs-pre.tar.gz`), ejecutar `sshd -t` y `systemctl reload ssh.service`; si hiciera falta, restaurar `/etc/ssh/sshd_config` y `/etc/ssh/sshd_config.d` desde `configs-pre.tar.gz`.
+- **`fail2ban`:** `systemctl disable --now fail2ban` y retirar `/etc/fail2ban/jail.d/99-gamea-pki.local`; si se requiere, `apt-get purge -y fail2ban`.
+- **`auditd`:** retirar `/etc/audit/rules.d/99-gamea-pki.rules`, ejecutar `augenrules --load`; `systemctl disable --now auditd` (o `apt-get purge -y auditd` si se decide retirar).
+- **Servicios:** los servicios reiniciados no cambiaron configuración; `systemctl restart` o el reinicio pendiente los deja en estado normal.
+- **Docker/paquetes:** consultar las versiones exactas previas en `/var/backups/gamea-pki/ventana-clase-c-20261224T0451Z/package-versions.pre.txt` y fijarlas con `apt-get install -y docker-ce=<versión> docker-ce-cli=<versión> containerd.io=<versión> docker-compose-plugin=<versión>` (por ejemplo `docker-ce`/`docker-ce-cli=5:29.10.1-1~ubuntu.24.04~noble`, disponible en el repositorio) y luego `systemctl restart docker`.
+- **Datos CA/PostgreSQL:** si un fallo de datos lo exigiera, restaurar desde `gamea-stepca-20261224-044618.tar.gz.gpg` con los runbooks de `docs/11`/`docs/19` y validar con `verificar-respaldo.sh --restore-test` y `auth/scripts/prueba-restauracion.sh`.
+- **Evidencia:** conservar `/var/backups/gamea-pki/ventana-clase-c-20261224T0451Z/`; no borrar respaldos ni logs.
+
+## 7. Pendientes y riesgos residuales
+
+1. **Deshabilitar `PasswordAuthentication`:** requiere que el operador instale/valide su clave pública SSH persistente (por ejemplo en `cponce` o cuenta autorizada) y probar el acceso; luego crear un drop-in con `PasswordAuthentication no` y recargar `sshd`. No hacerlo sin esa validación.
+2. **Reinicio pendiente:** `/var/run/reboot-required` por `libc6` y `apparmor`. Programa una ventana de reinicio y aplica la actualización de kernel/firmware (`linux-generic`, `linux-image-generic`, `linux-headers-generic`, `linux-firmware` `6.8.0-163`) con preflight/post-check de `docs/18`.
+3. **Colisión de IP de `coolify-proxy-error-pages`:** verificar su estado tras cada reinicio de Docker; corregir de forma persistente la asignación de IP de `gamea-pki-admin` o de `error-pages` en una ventana planificada.
+4. **Restos temporales:** `/tmp/gamea-export-20261224T041435Z/` contiene la copia cifrada del respaldo `20261224-034132`, propiedad de `certificado` (modo `0700`). No se eliminó porque la purga de archivos es clase D y requiere autorización expresa. Revisar y retirar en la limpieza autorizada.
+5. **Cuenta temporal `certificado`:** sigue activa con `sudo` y acceso por contraseña. Al cerrar el acceso, rotar/eliminar la cuenta con autorización (clase D) y verificar que el acceso administrativo restante sea el nominal `cponce`.
+6. **Residuos de red/CA:** siguen vigentes los bloqueos externos de SMTP/SIREGAR/DNS-01 (`docs/27`) y el residuo de vulnerabilidades de `step-ca 0.31.0` hasta una versión estable superior.
+
+## 8. Evidencia y trazabilidad
+
+- Directorio remoto: `/var/backups/gamea-pki/ventana-clase-c-20261224T0451Z/` (logs `apt-update.log`, `apt-upgrade.log`, `apt-install-fail2ban-auditd.log`, `apt-fix-fwupd.log`, `backup.log`, `backup-restore-test.log`, `validar-app-admin.post.log`, `validacion-final.txt`, `sshd-T.post.txt`, `fail2ban-*.local`, `audit-*.rules`, `nft.post.txt`, entre otros).
+- Respaldo: `gamea-stepca-20261224-044618.tar.gz.gpg` + `.sha256`; copia en `D:\respaldo`.
+- Respaldo previo de referencia: `gamea-stepca-20261224-034132.tar.gz.gpg`, aún en `/var/backups/gamea-pki/` y copia externa.
+- No se modificó `ca.json`, la política de emisión, la CRL, los provisioners, los certificados emitidos ni los datos de Authelia.
