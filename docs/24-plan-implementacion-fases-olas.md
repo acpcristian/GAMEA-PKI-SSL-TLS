@@ -1,18 +1,50 @@
 # 24. Plan Maestro de Implementación — Fases y Olas Pendientes
 
-> **Fecha:** 2026-12-23
+> **Fecha:** 2026-12-26 (actualizado con checklist de avance real)
 > **Clase:** A (documento de planificación; cada cambio en producción se clasifica individualmente según `AGENTS.md` §3).  
-> **Fuentes:** `AGENTS.md` §6–§7, `docs/14-analisis-brecha-prompt-vs-produccion.md`, `docs/20-pendientes.md`, `docs/22-evaluacion-imagenes.md` y `docs/23-ventana-step-ca-0.31.0.md`.
+> **Fuentes:** `AGENTS.md` §6–§7, `docs/14-analisis-brecha-prompt-vs-produccion.md`, `docs/20-pendientes.md`, `docs/22-evaluacion-imagenes.md`, `docs/23-ventana-step-ca-0.31.0.md`, `docs/25-panel-v2-readonly.md`, `docs/26-politica-crl-red.md`, `docs/27-checklist-red-pendientes.md`, `docs/28-ventana-despliegue-correcciones-panel.md` y `docs/29-ventana-actualizacion-hardening.md`.
 
 ---
 
-## 1. Línea base verificada en producción (2026-12-22)
+## 1. Línea base y checklist consolidado (2026-12-26)
 
-### 1.1 Componentes cerrados y validados
-- **Plataforma y red:** Ubuntu Server 24.04 LTS (`srv-sslpanel`, `172.16.100.120`), kernel `6.8.0-155-generic` (`FAIL=0 WARN=0` en `docs/18`), NTP sincronizado, Coolify `4.7.13` con 2FA, Traefik `3.8.3`, Docker `29.10.1`, paridad `docker_compose` verificada (`bcf5378`).
-- **PKI interna (`step-ca` + PostgreSQL):** `smallstep/step-ca:0.31.0` + `postgres:16-alpine`, `root_ca_key` retirada offline, provisioners separados (`clientes` con passphrase rotada), clave SSH temporal retirada.
-- **Portal y autenticación:** portal HTTPS (`https://ssl.ca.elalto.gob.bo/`) con certificado interno y timer de renovación, pie actualizado a `step-ca:0.31.0` (`dfbh58pe2r7i3a78ojaszjns`); Authelia (`/auth` + TOTP + `forward-auth` `A1`–`A17` y `B1`–`B3`); panel `/admin` v2 de solo lectura desplegado detrás de `authelia@file`.
-- **Firewall, monitoreo y respaldos:** firewall IPv4/IPv6 (`CA_CIDRS` depurado en Etapa 2); `gamea-pki-monitor.service` cada 6 h (`history.log`, `state.tsv`, deduplicación); `backup.sh` cifrado AES-256 (CA + `pg_dump` + Authelia) con prueba de restauración y copia externa en `D:\respaldo`.
+### 1.1 Componentes cerrados y validados en producción
+- **Plataforma, kernel y hardening:** Ubuntu Server 24.04 LTS (`srv-sslpanel`, `172.16.100.120`), kernel `6.8.0-155-generic` (`FAIL=0 WARN=0` en `docs/18`), NTP sincronizado, Coolify `4.7.13` con 2FA, Traefik `3.8.3`, Docker `29.10.2` (`containerd.io 2.4.3`), endurecimiento SSH, `fail2ban` y `auditd` (`docs/29`), red `coolify` sin IPv6 (`docs/26`), paridad `docker_compose` verificada (`bcf5378`).
+- **PKI interna (`step-ca` + PostgreSQL):** `smallstep/step-ca:0.31.0` + `postgres:16-alpine`, `root_ca_key` retirada offline, provisioners separados (`clientes` con passphrase rotada), clave SSH temporal retirada, política activa en PostgreSQL (`authority_policies=1`), CRL habilitada (`crl.enabled=true`, `docs/26`) y simulacro aislado de rotación de intermedia aprobado (`PASS=8 FAIL=0`, `docs/19` §2.1).
+- **Portal y autenticación:** portal HTTPS (`https://ssl.ca.elalto.gob.bo/`) con certificado interno y timer de renovación, pie actualizado a `step-ca:0.31.0` (`dfbh58pe2r7i3a78ojaszjns`); Authelia (`/auth` + TOTP + `forward-auth` `A1`–`A17` y `B1`–`B3`); panel `/admin` v2 de solo lectura rediseñado y corregido detrás de `authelia@file` (`docs/25`, `docs/28`).
+- **Firewall, monitoreo y respaldos:** firewall IPv4/IPv6 (`CA_CIDRS` depurado en Etapa 2); `gamea-pki-monitor.service` cada 6 h (`history.log`, `state.tsv`, deduplicación); `backup.sh` cifrado AES-256 (CA + `pg_dump` + Authelia), simulacros DR (`9d6c3c3`) y copia externa en `D:\respaldo`.
+
+### 1.2 Checklist de ejecución por bloque (`[x]` Cerrado · `[~]` Parcial/Preparado · `[ ]` Pendiente / Bloqueado externo)
+
+- **Bloque 1 — Higiene y operación inmediata**
+  - `[~]` **1.1** Passphrase de `clientes`: rotación y validación hechas (`docs/26`); falta distribución presencial segura y destrucción de copia anterior.
+  - `[ ]` **1.2** Notificaciones SMTP (`NOTIFY_CMD`): helper `scripts/notificar-smtp.py` listo, **bloqueado externo** por timeout a `correo.gamea.gob.bo:25/465/587` y credenciales (`docs/27`).
+  - `[ ]` **1.3** Actualizar a `step-ca 0.31.1` estable: **en espera upstream** (al `2026-12-26` solo existe `0.31.1-rc1-hsm`, sin `0.31.1` estable).
+  - `[x]` **1.4** Retirar `EnableIPv6` de red `coolify` (`docs/26` §4) + hardening SSH/`fail2ban`/`auditd` (`docs/29`). *(Opcional: evaluar repo privado).*
+
+- **Bloque 2 — Identidad y Dashboard `/admin`**
+  - `[ ]` **2.1** Cuentas nominales en `auth/users.yml` + enrolamiento TOTP presencial + prueba de baja/revocación.
+  - `[x]` **2.2** Dashboard `/admin` v2 lectura enriquecida + inventario PostgreSQL (`pki_admin_ro`) + rediseño y correcciones (`docs/25`, `docs/28`).
+  - `[ ]` **2.3** Acciones interactivas de escritura en `/admin` (solicitudes, aprobación, emisión y revocación con CSRF/Origin, RBAC de escritura y provisioner dedicado).
+
+- **Bloque 3 — Políticas `step-ca`, ACME interno y CRL**
+  - `[x]` **3.1** Política de emisión activa en PostgreSQL (`docs/26` §1). *(Opcional: provisioner ACME interno).*
+  - `[~]` **3.2** CRL habilitada y probada en `step-ca` (`docs/26` §2); `crlDistributionPoints` en hojas limitado por `step-ca 0.31.0`.
+  - `[x]` **3.3** Simulacro aislado de rotación de CA intermedia (`PASS=8 FAIL=0`, `docs/19` §2.1).
+
+- **Bloque 4 — Certificados públicos (Cert Warden + `acme-dns`)**
+  - `[~]` **4.1** Auditoría DNS pública hecha (`ns1.elalto.gob.bo`, `ns.gamea.gob.bo`); falta confirmación de IP pública/NAT y mecanismo DNS-01 (`docs/27`).
+  - `[ ]` **4.2** Despliegue aislado de `acme-dns` + Cert Warden (bloqueado por 4.1).
+
+- **Bloque 5 — Distribución Linux y Windows**
+  - `[~]` **5.1** Scripts PowerShell corregidos y validados en parser PS 5.1; prueba real en Windows Server/SIREGAR (`172.16.0.41`) **bloqueada externa** por timeout TCP `9000/3389` (`docs/27`).
+  - `[~]` **5.2** Renovación automática Linux (`test-renovar.sh` `PASS=33 FAIL=0` e integración CA real); falta despliegue en host Linux de staging con Nginx/Apache real.
+  - `[ ]` **5.3** Orquestación ligera por inventario de hosts (`fqdn`, `ip`, `so`, `servicio`, `responsable`).
+
+- **Bloque 6 — Continuidad DR, 17 pruebas y cierre**
+  - `[~]` **6.1** Simulacros DR cronometrados (`RTO=16s`, `docs/11` / `9d6c3c3`) y copia externa `D:\respaldo` verificados; falta réplica fuera de sitio institucional si se exige.
+  - `[~]` **6.2** Matriz de 17 pruebas (`docs/13`); pendientes las sujetas a bloqueos externos (SIREGAR, SMTP, DNS-01/NAT, staging Linux).
+  - `[ ]` **6.3** Capacitación operativa y entrega final de runbooks.
 
 ---
 
