@@ -12,6 +12,12 @@ generan el comando `step ca certificate` para ejecución controlada.
 > `pki-admin-data` (`/data/hosts-inventario.json`, `/data/admin-requests.db`,
 > `/data/.csrf_key`). La emisión/revocación directa sigue fuera del panel.
 
+> **Actualización 2026-12-27 (`docs/31`, opción A):** clasificación explícita
+> de certificados de prueba/diagnóstico y exclusión de alertas, resumen e
+> inventario visible. La clasificación auditada viaja en la imagen
+> (`/app/cert-meta.default.json`) y puede ampliarse mediante
+> `/data/cert-meta.json`; no modifica PostgreSQL, CRL ni la CA.
+
 > Reescrita el 2026-12-15 tras la auditoría del primer borrador (clase B):
 > se eliminaron el token estático, los endpoints inexistentes en step-ca
 > (`/1.0/certificates`), el `verify=False` de respaldo y el secret de Swarm.
@@ -104,7 +110,9 @@ Un usuario autenticado sin grupo reconocido recibe `403`.
 | GET | `/admin/api/ca/provisioners` | `provisioners:read` | Proxy a `GET /1.0/provisioners` |
 | GET | `/admin/api/audit` | `audit:read` | Log del panel (`limit` 1-200, `offset`, `user`, `action`, `success`, `since`) |
 | GET | `/admin/api/audit/export` | `audit:read` | Exportación CSV/JSON del log |
-| GET | `/admin/api/hosts` | `hosts:read` | Inventario de hosts enriquecido con certificado del inventario PKI |
+| GET | `/admin/api/system/health` | `system:read` | Salud de CA/PostgreSQL/portal/Traefik, monitor, timers y alertas de inventario (solo `production`; informa `excluded_test`) |
+| GET | `/admin/api/inventory` | `inventory:read` | Inventario real paginado (`limit`, `offset`, `q`, `status`); `classification=production\|test\|all` (por defecto `production`) |
+| GET | `/admin/api/hosts` | `hosts:read` | Inventario de hosts enriquecido con certificado del inventario PKI (excluye clasificados `test`) |
 | POST | `/admin/api/hosts` | `hosts:write` | Alta/actualización de host; exige `Origin`/`Referer` + `X-CSRF-Token` |
 | DELETE | `/admin/api/hosts/<id>` | `hosts:write` | Baja de host; exige `Origin`/`Referer` + `X-CSRF-Token` |
 | GET | `/admin/api/requests` | `requests:read` | Solicitudes (`status=pending\|approved\|rejected`) |
@@ -121,6 +129,29 @@ Excepción informativa: si `GET /1.0/crl` responde `404` porque la CRL no está
 habilitada en `ca.json`, el panel devuelve `200` con
 `{"ok":true,"enabled":false,"upstream_status":404,"message":"CRL no habilitada
 en step-ca"}`. No es una caída de la CA y no se muestra como error rojo.
+
+### Clasificación de inventario (prueba/diagnóstico)
+
+- La imagen incluye `cert-meta.default.json`, catálogo auditado de los 33
+  certificados históricos de prueba/diagnóstico de la CA, con clave por serial
+  y `"classification": "test"`. El serial del certificado productivo
+  `ssl.ca.elalto.gob.bo` (`298036346518290325296776895091163522316`) no está
+  incluido.
+- Si existe `/data/cert-meta.json` (`INVENTORY_META_FILE`), sus entradas se
+  fusionan por clave y campo sobre el catálogo incluido. Sirve para metadatos
+  institucionales y clasificaciones futuras sin reconstruir la imagen.
+- Se reconoce como prueba/diagnóstico el metadato con `"classification"` igual
+  a `test`, `prueba`, `diagnostic` o `diagnostico` (sin distinguir mayúsculas),
+  o con `"test": true`. Cualquier otro valor queda como `production`. Cada
+  elemento de inventario expone `classification` (`production` o `test`).
+- Los elementos `test` se excluyen de `summary`, de `alerts`/contadores de
+  `/admin/api/system/health`, del inventario visible y predeterminado de
+  `/admin/api/inventory`, y del enriquecimiento de certificados de hosts.
+  `excluded_test` informa cuántos registros clasificados se omitieron.
+- Para auditoría de solo lectura: `GET /admin/api/inventory?classification=test`
+  (o `classification=all`); `production` es el valor predeterminado. Un valor
+  inválido responde `400 bad_request`. Esta consulta no modifica la base de
+  datos ni la CA.
 
 ## Despliegue (clase C — ventana y autorización)
 

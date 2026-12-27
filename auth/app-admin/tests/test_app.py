@@ -94,6 +94,15 @@ class PanelTest(unittest.TestCase):
     def use_audit(self, max_bytes, backups):
         self.patch('audit_store', panel.AuditLog(str(self.audit_path), max_bytes, backups))
 
+    def use_meta(self, data):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name, 'cert-meta.json')
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
+        patcher = mock.patch.dict(panel.app.config, {'INVENTORY_META_FILE': str(path)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def get(self, path):
         return self.client.get('/admin' + path, headers=HEADERS)
 
@@ -135,6 +144,72 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(health['degraded_by'], ['inventory'])
         self.assertEqual(health['inventory']['error'], 'revocation_data_unavailable')
         self.assertIsNone(health['inventory']['summary'])
+
+    # --- Clasificación de prueba/diagnóstico --------------------------------
+
+    def test_meta_por_defecto_marca_historicos_de_prueba(self):
+        path = Path(panel.DEFAULT_INVENTORY_META_FILE)
+        data = json.loads(path.read_text(encoding='utf-8'))
+        self.assertEqual(len(data), 33)
+        self.assertTrue(all(
+            entry.get('classification') == 'test' for entry in data.values()
+        ))
+        self.assertIn('249008106078714307632562172766241517077', data)
+        self.assertNotIn('298036346518290325296776895091163522316', data)
+
+    def test_override_local_se_fusiona_con_meta_por_defecto(self):
+        serial = '249008106078714307632562172766241517077'
+        self.use_meta({serial: {'server': 'servidor-prueba'}})
+        meta = panel._load_inventory_meta()
+        self.assertEqual(meta[serial]['classification'], 'test')
+        self.assertEqual(meta[serial]['server'], 'servidor-prueba')
+
+    def test_clasificacion_explicita(self):
+        self.assertEqual(panel._inventory_classification({}), 'production')
+        self.assertEqual(panel._inventory_classification({'classification': 'production'}), 'production')
+        self.assertEqual(panel._inventory_classification({'classification': 'test'}), 'test')
+        self.assertEqual(panel._inventory_classification({'classification': 'diagnostic'}), 'test')
+        self.assertEqual(panel._inventory_classification({'test': True}), 'test')
+
+    def test_prueba_excluida_de_alertas_resumen_e_inventario(self):
+        prod = make_cert('ssl.ca.elalto.gob.bo', 12)
+        test_exp = make_cert('test-default.elalto.gob.bo', 3)
+        test_expired = make_cert('step', -5)
+        self.patch('db_client', FakeDb([prod, test_exp, test_expired]))
+        self.use_meta({
+            str(test_exp.serial_number): {'classification': 'test'},
+            'step': {'classification': 'diagnostic'},
+        })
+
+        health = self.get('/api/system/health').get_json()
+        inv = health['inventory']
+        self.assertEqual(inv['summary'], {
+            'total': 1, 'active': 0, 'expiring': 1, 'revoked': 0, 'expired': 0,
+            'parse_errors': 0,
+        })
+        self.assertEqual(inv['excluded_test'], 2)
+        self.assertEqual([a['cn'] for a in inv['alerts']], ['ssl.ca.elalto.gob.bo'])
+        self.assertEqual(health['status'], 'ok')
+
+        data = self.get('/api/inventory').get_json()
+        self.assertEqual(data['classification'], 'production')
+        self.assertEqual(data['total'], 1)
+        self.assertEqual(data['excluded_test'], 2)
+        self.assertEqual([i['cn'] for i in data['items']], ['ssl.ca.elalto.gob.bo'])
+        self.assertEqual(data['items'][0]['classification'], 'production')
+        self.assertEqual(data['summary']['total'], 1)
+
+        tests = self.get('/api/inventory?classification=test').get_json()
+        self.assertEqual(tests['classification'], 'test')
+        self.assertEqual(tests['total'], 2)
+        self.assertEqual({i['classification'] for i in tests['items']}, {'test'})
+        self.assertEqual(tests['summary']['total'], 1)
+
+        all_items = self.get('/api/inventory?classification=all').get_json()
+        self.assertEqual(all_items['total'], 3)
+        self.assertEqual(
+            self.get('/api/inventory?classification=otro').status_code, 400
+        )
 
     # --- Estado general y alertas -------------------------------------------
 

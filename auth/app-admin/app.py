@@ -53,6 +53,12 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 BASE_PATH = '/admin'
+DEFAULT_INVENTORY_META_FILE = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), 'cert-meta.default.json'
+)
+NON_PRODUCTION_CLASSIFICATIONS = frozenset({
+    'test', 'prueba', 'diagnostic', 'diagnostico',
+})
 
 # =============================================================================
 # Configuración (validada al arrancar; falla cerrado)
@@ -672,8 +678,9 @@ def _aware_utc(value: datetime) -> datetime:
     return value.astimezone(timezone.utc)
 
 
-def _load_inventory_meta() -> Dict:
-    path = app.config['INVENTORY_META_FILE']
+def _read_inventory_meta(path: str) -> Dict:
+    if not path:
+        return {}
     try:
         with open(path, 'r', encoding='utf-8') as fh:
             data = json.load(fh)
@@ -683,6 +690,31 @@ def _load_inventory_meta() -> Dict:
     except (OSError, json.JSONDecodeError) as exc:
         logger.warning('Metadatos de inventario no legibles: %s', exc.__class__.__name__)
         return {}
+
+
+def _load_inventory_meta() -> Dict:
+    """Carga la clasificación auditada incluida en la imagen y el override local."""
+    merged: Dict = {}
+    for path in (DEFAULT_INVENTORY_META_FILE, app.config['INVENTORY_META_FILE']):
+        data = _read_inventory_meta(path)
+        for key, value in data.items():
+            if isinstance(value, dict) and isinstance(merged.get(key), dict):
+                merged[key] = {**merged[key], **value}
+            else:
+                merged[key] = value
+    return merged
+
+
+def _inventory_classification(metadata: Dict) -> str:
+    if not isinstance(metadata, dict):
+        return 'production'
+    classification = metadata.get('classification')
+    if (isinstance(classification, str)
+            and classification.strip().lower() in NON_PRODUCTION_CLASSIFICATIONS):
+        return 'test'
+    if metadata.get('test') is True:
+        return 'test'
+    return 'production'
 
 
 def _parse_cert(serial: str, der: bytes, data_raw: Optional[bytes],
@@ -723,6 +755,7 @@ def _parse_cert(serial: str, der: bytes, data_raw: Optional[bytes],
     metadata = meta_map.get(serial) or meta_map.get(cn) or {}
     if not isinstance(metadata, dict):
         metadata = {}
+    classification = _inventory_classification(metadata)
 
     days_left = int((not_after - now).total_seconds() // 86400)
     is_revoked = serial in revoked
@@ -757,6 +790,7 @@ def _parse_cert(serial: str, der: bytes, data_raw: Optional[bytes],
         'provisioner': provisioner,
         'provisioner_type': provisioner_type,
         'fingerprint_sha256': cert.fingerprint(hashes.SHA256()).hex(),
+        'classification': classification,
         'metadata': metadata,
     }
 
@@ -803,9 +837,18 @@ def _inventory_items() -> Tuple[List[Dict], int]:
     return items, parse_errors
 
 
+def _is_test_item(item: Dict) -> bool:
+    return item.get('classification') == 'test'
+
+
+def _test_item_count(items: List[Dict]) -> int:
+    return sum(1 for item in items if _is_test_item(item))
+
+
 def _inventory_summary(items: List[Dict]) -> Dict:
-    summary = {'total': len(items), 'active': 0, 'expiring': 0, 'revoked': 0, 'expired': 0}
-    for item in items:
+    production = [item for item in items if not _is_test_item(item)]
+    summary = {'total': len(production), 'active': 0, 'expiring': 0, 'revoked': 0, 'expired': 0}
+    for item in production:
         status = item.get('status')
         if status in summary:
             summary[status] += 1
@@ -816,19 +859,30 @@ def _inventory_alerts(items: List[Dict], limit: int = 20) -> List[Dict]:
     """Primero lo accionable (por vencer); luego vencidos, del más reciente al más antiguo.
 
     Espera `items` ordenados por `not_after` ascendente, como los entrega
-    `_inventory_items`.
+    `_inventory_items`. Los certificados clasificados como prueba/diagnóstico
+    se excluyen de las alertas.
     """
-    expiring = [item for item in items if item['status'] == 'expiring']
-    expired = [item for item in reversed(items) if item['status'] == 'expired']
+    production = [item for item in items if not _is_test_item(item)]
+    expiring = [item for item in production if item['status'] == 'expiring']
+    expired = [item for item in reversed(production) if item['status'] == 'expired']
     fields = ('serial', 'cn', 'not_after', 'days_left', 'status', 'severity')
     return [{field: item[field] for field in fields} for item in (expiring + expired)[:limit]]
 
 
-def _filter_inventory(items: List[Dict], q: str, status: str) -> List[Dict]:
+def _filter_inventory(items: List[Dict], q: str, status: str,
+                      classification: str = 'production') -> List[Dict]:
     q_norm = (q or '').strip().lower()
     status_norm = (status or '').strip().lower()
+    classification_norm = (classification or 'production').strip().lower()
+    if classification_norm not in ('production', 'test', 'all'):
+        classification_norm = 'production'
     filtered = []
     for item in items:
+        test_item = _is_test_item(item)
+        if classification_norm == 'production' and test_item:
+            continue
+        if classification_norm == 'test' and not test_item:
+            continue
         if status_norm and item.get('status') != status_norm:
             continue
         if q_norm:
@@ -984,12 +1038,14 @@ def _system_health_payload() -> Dict:
 
     inventory_summary = None
     inventory_alerts: List[Dict] = []
+    inventory_excluded_test: Optional[int] = None
     inventory_error = None
     if db_client.configured:
         try:
             items, parse_errors = _inventory_items()
             inventory_summary = _inventory_summary(items)
             inventory_summary['parse_errors'] = parse_errors
+            inventory_excluded_test = _test_item_count(items)
             inventory_alerts = _inventory_alerts(items)
         except RevocationDataError as exc:
             inventory_error = str(exc)
@@ -1020,6 +1076,7 @@ def _system_health_payload() -> Dict:
         'inventory': {
             'summary': inventory_summary,
             'alerts': inventory_alerts,
+            'excluded_test': inventory_excluded_test,
             'error': inventory_error,
         },
         'monitor': monitor,
@@ -1183,8 +1240,11 @@ def api_inventory():
     offset = _query_int('offset', 0, 0, 100000)
     q = request.args.get('q', '')
     status = request.args.get('status', '').strip().lower()
+    classification = (request.args.get('classification') or 'production').strip().lower()
     if status and status not in ('active', 'expiring', 'revoked', 'expired'):
         abort_json(400, 'bad_request', 'status inválido')
+    if classification not in ('production', 'test', 'all'):
+        abort_json(400, 'bad_request', 'classification inválido')
 
     try:
         items, parse_errors = _inventory_items()
@@ -1201,13 +1261,19 @@ def api_inventory():
 
     summary = _inventory_summary(items)
     summary['parse_errors'] = parse_errors
-    filtered = _filter_inventory(items, q, status)
+    excluded_test = _test_item_count(items)
+    filtered = _filter_inventory(items, q, status, classification)
     total = len(filtered)
     page = filtered[offset:offset + limit]
     audit('INVENTORY_READ', 'inventory', {
         'returned': len(page),
         'total': total,
-        'filters': {'q': q or None, 'status': status or None},
+        'filters': {
+            'q': q or None,
+            'status': status or None,
+            'classification': classification,
+        },
+        'excluded_test': excluded_test,
     })
     return jsonify({
         'ok': True,
@@ -1216,6 +1282,8 @@ def api_inventory():
         'limit': limit,
         'offset': offset,
         'summary': summary,
+        'classification': classification,
+        'excluded_test': excluded_test,
         'generated_at': iso_utc(utc_now()),
     })
 
@@ -1706,6 +1774,8 @@ def api_hosts_list():
         try:
             items, _ = _inventory_items()
             for item in items:
+                if _is_test_item(item):
+                    continue
                 names = [str(item.get('cn') or '').lower()] + [
                     str(s).lower() for s in (item.get('sans_dns') or [])
                 ]

@@ -208,7 +208,7 @@
     <div class="cols">
       <div class="stack">
         <div class="panel">
-          <header><h2>Certificados que requieren atención</h2><p>Por vencer en 30 días o menos, y vencidos</p></header>
+          <header><h2>Certificados que requieren atención</h2><p>Por vencer en 30 días o menos, y vencidos. Excluye registros de prueba/diagnóstico clasificados.</p></header>
           <div class="scroll"><table>
             <thead><tr><th>Certificado</th><th>Vence</th><th>Estado</th></tr></thead>
             <tbody id="health-alerts"></tbody>
@@ -232,7 +232,7 @@
 
   <section id="tab-inventario" class="tab">
     <div class="page-head">
-      <div><h1>Certificados</h1><p class="lead">Inventario de lo emitido por la CA, ordenado por fecha de vencimiento.</p></div>
+      <div><h1>Certificados</h1><p class="lead">Inventario de lo emitido por la CA, ordenado por fecha de vencimiento. Excluye registros de prueba/diagnóstico.</p></div>
       <span class="muted small" id="inv-updated"></span>
     </div>
     <div class="counts" id="inv-summary" hidden></div>
@@ -759,6 +759,7 @@
     el('inv-updated').textContent = 'Consultado: ' + fmtDate(data.generated_at);
     renderCounts('inv-summary', summary, el('inv-status').value, openInventory);
     setMessage('inv-message', (items.length ? 'Del ' + (invOffset + 1) + ' al ' + (invOffset + items.length) + ' de ' + total : 'Sin resultados')
+      + (data.excluded_test ? ' · ' + data.excluded_test + ' registros de prueba/diagnóstico excluidos' : '')
       + (summary.parse_errors ? ' · ' + summary.parse_errors + ' certificados no se pudieron leer' : ''));
     el('inv-pager').hidden = total <= items.length && invOffset === 0;
     el('inv-prev').disabled = invOffset === 0;
