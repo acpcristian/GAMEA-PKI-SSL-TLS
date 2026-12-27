@@ -218,6 +218,8 @@ sudo bash ./scripts/renovar-certificado-portal.sh --force
 
 El timer corre a diario a las 04:15 (con hasta 15 min de dispersión). La renovación efectiva ocurre cuando faltan ≤15 días; con vigencia de 30 días hay margen para reintentos.
 
+> **Renovación real ejecutada y validada el 2026-12-27:** el timer disparó el servicio a las 04:26:43 UTC y terminó con `Result=success` a las 04:26:49 UTC. El nuevo certificado activo es el serial `333184618387471913170103077260119473888` (`FAA905FAAB73C8FAE936D9F961DF7EE0`), `notBefore=2026-12-27T04:25:46Z`, `notAfter=2027-01-26T04:26:46Z`, SAN `DNS:ssl.ca.elalto.gob.bo`; disco y Traefik coinciden y la clave corresponde. El par anterior quedó en `/root/gamea-pki/tls/backup/ssl.ca.elalto.gob.bo.{crt,key}.20261227T042647Z`. Portal `/`, `/health`, `/roots.pem` y bootstrap HTTP `200`; CA `/health` `{"status":"ok"}`; contenedores sanos; siguiente disparo `2026-12-28T04:29:59Z`. Detalle en `docs/32`.
+
 ### Rollback manual
 
 Los respaldos están en `/root/gamea-pki/tls/backup/`:

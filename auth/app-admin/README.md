@@ -18,6 +18,11 @@ generan el comando `step ca certificate` para ejecución controlada.
 > (`/app/cert-meta.default.json`) y puede ampliarse mediante
 > `/data/cert-meta.json`; no modifica PostgreSQL, CRL ni la CA.
 
+> **Actualización 2026-12-27 (`docs/32`):** el resumen y el inventario agrupan
+> visualmente los certificados por dominio: una fila por dominio y las
+> emisiones se conservan en un detalle desplegable (`Ver N emisiones`). La API
+> mantiene una entrada por emisión y no se modificaron PostgreSQL, CRL ni CA.
+
 > Reescrita el 2026-12-15 tras la auditoría del primer borrador (clase B):
 > se eliminaron el token estático, los endpoints inexistentes en step-ca
 > (`/1.0/certificates`), el `verify=False` de respaldo y el secret de Swarm.
