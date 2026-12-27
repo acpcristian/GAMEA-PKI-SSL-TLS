@@ -52,6 +52,11 @@ services:
       AUDIT_BACKUPS: '5'
       RATE_LIMIT_PER_MINUTE: '60'
       TRUSTED_PROXY_HOPS: '1'
+      ENABLE_WRITE_ACTIONS: 'true'
+      ALLOW_SELF_APPROVAL: 'false'
+      HOSTS_INVENTORY_FILE: '/data/hosts-inventario.json'
+      REQUESTS_DB_FILE: '/data/admin-requests.db'
+      CSRF_SECRET_FILE: '/data/.csrf_key'
     secrets:
       - 'admin_db_password'
     extra_hosts:

@@ -19,16 +19,21 @@ Panel administrativo GAMEA PKI — v2 (solo lectura enriquecida).
 
 import csv
 import hashlib
+import hmac
 import io
+import ipaddress
 import json
 import logging
 import os
+import re
 import secrets
+import sqlite3
 import threading
 import time
 from datetime import datetime, timezone
 from functools import wraps
 from typing import Dict, Iterator, List, Optional, Tuple
+from urllib.parse import urlparse
 
 import psycopg
 import requests
@@ -160,21 +165,45 @@ class Config:
     RATE_LIMIT_PER_MINUTE = _env_int('RATE_LIMIT_PER_MINUTE', 60, 1, 10000)
     TRUSTED_PROXY_HOPS = _env_int('TRUSTED_PROXY_HOPS', 1, 0, 5)
 
+    ENABLE_WRITE_ACTIONS = os.getenv('ENABLE_WRITE_ACTIONS', 'false').strip().lower() in (
+        '1', 'true', 'yes', 'on'
+    )
+    ALLOW_SELF_APPROVAL = os.getenv('ALLOW_SELF_APPROVAL', 'false').strip().lower() in (
+        '1', 'true', 'yes', 'on'
+    )
+    HOSTS_INVENTORY_FILE = (
+        os.getenv('HOSTS_INVENTORY_FILE') or '/data/hosts-inventario.json'
+    ).strip()
+    HOSTS_DEFAULT_FILE = (
+        os.getenv('HOSTS_DEFAULT_FILE') or '/app/hosts-inventario.default.json'
+    ).strip()
+    REQUESTS_DB_FILE = (
+        os.getenv('REQUESTS_DB_FILE') or '/data/admin-requests.db'
+    ).strip()
+    CSRF_SECRET_FILE = (
+        os.getenv('CSRF_SECRET_FILE') or '/data/.csrf_key'
+    ).strip()
 
-# RBAC v2 (solo lectura). Los grupos llegan en Remote-Groups desde Authelia.
+
+# RBAC v3 (lectura + flujo local de solicitudes/aprobación/hosts).
+# Los grupos llegan en Remote-Groups desde Authelia.
 RBAC: Dict[str, set] = {
     'pki-admins': {
         'ca:read', 'provisioners:read', 'audit:read', 'inventory:read', 'system:read',
+        'hosts:read', 'hosts:write', 'requests:read', 'requests:create', 'requests:approve',
     },
     'pki-operators': {
         'ca:read', 'audit:read', 'inventory:read', 'system:read',
+        'hosts:read', 'hosts:write', 'requests:read', 'requests:create',
     },
     'pki-auditors': {
         'ca:read', 'audit:read', 'inventory:read', 'system:read',
+        'hosts:read', 'requests:read',
     },
 }
 ALL_PERMISSIONS = (
     'ca:read', 'provisioners:read', 'audit:read', 'inventory:read', 'system:read',
+    'hosts:read', 'hosts:write', 'requests:read', 'requests:create', 'requests:approve',
 )
 
 app = Flask(__name__)
@@ -204,6 +233,12 @@ app.config.update(
     AUDIT_BACKUPS=Config.AUDIT_BACKUPS,
     RATE_LIMIT_PER_MINUTE=Config.RATE_LIMIT_PER_MINUTE,
     TRUSTED_PROXY_HOPS=Config.TRUSTED_PROXY_HOPS,
+    ENABLE_WRITE_ACTIONS=Config.ENABLE_WRITE_ACTIONS,
+    ALLOW_SELF_APPROVAL=Config.ALLOW_SELF_APPROVAL,
+    HOSTS_INVENTORY_FILE=Config.HOSTS_INVENTORY_FILE,
+    HOSTS_DEFAULT_FILE=Config.HOSTS_DEFAULT_FILE,
+    REQUESTS_DB_FILE=Config.REQUESTS_DB_FILE,
+    CSRF_SECRET_FILE=Config.CSRF_SECRET_FILE,
 )
 app.wsgi_app = ProxyFix(
     app.wsgi_app,
@@ -581,6 +616,11 @@ def guard_request():
         return resp
 
     if request.method not in ('GET', 'HEAD', 'OPTIONS'):
+        if app.config.get('ENABLE_WRITE_ACTIONS') and (
+            request.path.startswith(f'{BASE_PATH}/api/requests')
+            or request.path.startswith(f'{BASE_PATH}/api/hosts')
+        ):
+            return None
         resp = jsonify({
             'ok': False,
             'error': 'read_only_panel',
@@ -1040,14 +1080,18 @@ def dashboard():
 def api_me():
     ident = g.identity
     audit('ME_READ', 'identity')
-    return jsonify({
+    payload = {
         'ok': True,
         'user': ident['user'],
         'name': ident['name'],
         'email': ident['email'],
         'groups': ident['groups'],
         'permissions': sorted(g.permissions),
-    })
+        'write_enabled': bool(app.config.get('ENABLE_WRITE_ACTIONS')),
+    }
+    if app.config.get('ENABLE_WRITE_ACTIONS'):
+        payload['csrf_token'] = _csrf_token_for(ident['user'])
+    return jsonify(payload)
 
 
 def _ca_endpoint(path: str, action: str, not_found_message: Optional[str] = None):
@@ -1323,6 +1367,499 @@ def _audit_csv(entries: Iterator[Dict]) -> Iterator[str]:
         row['details'] = json.dumps(entry.get('details') or {}, ensure_ascii=False)
         writer.writerow(row)
         yield output.getvalue()
+
+
+# =============================================================================
+# Bloque 2.3 & 5.3: Seguridad CSRF/Origin, Inventario de Hosts y Solicitudes
+# =============================================================================
+
+_ALLOWED_SUFFIXES = ('elalto.gob.bo', 'gamea.gob.bo')
+_FQDN_RE = re.compile(r'^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$')
+_HOST_ID_RE = re.compile(r'^[a-z0-9][a-z0-9_-]{1,63}$')
+_csrf_lock = threading.Lock()
+_csrf_fallback_key: Optional[bytes] = None
+
+
+def _get_csrf_secret() -> bytes:
+    global _csrf_fallback_key
+    path = app.config.get('CSRF_SECRET_FILE') or '/data/.csrf_key'
+    with _csrf_lock:
+        if os.path.isfile(path):
+            try:
+                with open(path, 'rb') as fh:
+                    data = fh.read().strip()
+                if len(data) >= 16:
+                    return data
+            except OSError:
+                pass
+        key = secrets.token_bytes(32)
+        try:
+            parent = os.path.dirname(path)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            with open(path, 'wb') as fh:
+                fh.write(key)
+            os.chmod(path, 0o600)
+            return key
+        except OSError:
+            if _csrf_fallback_key is None:
+                _csrf_fallback_key = key
+            return _csrf_fallback_key
+
+
+def _csrf_token_for(username: str) -> str:
+    mac = hmac.new(_get_csrf_secret(), username.encode('utf-8'), hashlib.sha256)
+    return mac.hexdigest()
+
+
+def _verify_origin_and_csrf() -> None:
+    expected = urlparse(app.config['PORTAL_URL'])
+    expected_origin = f'{expected.scheme}://{expected.netloc}'.lower()
+    origin = (request.headers.get('Origin') or '').strip().rstrip('/').lower()
+    referer = (request.headers.get('Referer') or '').strip().lower()
+
+    if origin:
+        if origin != expected_origin:
+            audit('CSRF_BLOCKED', request.path, {'reason': 'origin_mismatch', 'origin': origin}, success=False)
+            abort_json(403, 'csrf_origin_invalid', 'Origen no permitido')
+    elif referer:
+        ref_parsed = urlparse(referer)
+        ref_origin = f'{ref_parsed.scheme}://{ref_parsed.netloc}'.lower()
+        if ref_origin != expected_origin:
+            audit('CSRF_BLOCKED', request.path, {'reason': 'referer_mismatch'}, success=False)
+            abort_json(403, 'csrf_origin_invalid', 'Referer no permitido')
+    else:
+        audit('CSRF_BLOCKED', request.path, {'reason': 'missing_origin_referer'}, success=False)
+        abort_json(403, 'csrf_origin_required', 'Cabecera Origin o Referer requerida')
+
+    token = (request.headers.get('X-CSRF-Token') or '').strip()
+    user = (getattr(g, 'identity', None) or {}).get('user') or ''
+    if not token or not user or not hmac.compare_digest(token, _csrf_token_for(user)):
+        audit('CSRF_BLOCKED', request.path, {'reason': 'invalid_csrf_token'}, success=False)
+        abort_json(403, 'csrf_token_invalid', 'Token CSRF inválido o ausente')
+
+
+def _is_allowed_fqdn(fqdn: str) -> bool:
+    fqdn = fqdn.strip().lower().rstrip('.')
+    if not _FQDN_RE.match(fqdn):
+        return False
+    return any(fqdn == suf or fqdn.endswith('.' + suf) for suf in _ALLOWED_SUFFIXES)
+
+
+def _json_body() -> Dict:
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        abort_json(400, 'bad_request', 'Cuerpo JSON inválido')
+    return data
+
+
+class HostStore:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+
+    def _path(self) -> str:
+        return app.config['HOSTS_INVENTORY_FILE']
+
+    def _default_path(self) -> str:
+        return app.config['HOSTS_DEFAULT_FILE']
+
+    def list_hosts(self) -> List[Dict]:
+        with self._lock:
+            return self._read_unlocked()
+
+    def _read_unlocked(self) -> List[Dict]:
+        for candidate in (self._path(), self._default_path()):
+            if candidate and os.path.isfile(candidate):
+                try:
+                    with open(candidate, 'r', encoding='utf-8') as fh:
+                        raw = json.load(fh)
+                    hosts = raw.get('hosts', []) if isinstance(raw, dict) else []
+                    if isinstance(hosts, list):
+                        return hosts
+                except (OSError, json.JSONDecodeError):
+                    continue
+        return []
+
+    def _write_unlocked(self, hosts: List[Dict]) -> None:
+        path = self._path()
+        parent = os.path.dirname(path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        tmp = f'{path}.tmp.{os.getpid()}'
+        with open(tmp, 'w', encoding='utf-8') as fh:
+            json.dump({'hosts': hosts}, fh, indent=2, ensure_ascii=False)
+        os.replace(tmp, path)
+
+    def upsert(self, entry: Dict) -> Dict:
+        with self._lock:
+            hosts = self._read_unlocked()
+            updated = False
+            for idx, item in enumerate(hosts):
+                if item.get('id') == entry['id']:
+                    hosts[idx] = entry
+                    updated = True
+                    break
+            if not updated:
+                hosts.append(entry)
+            self._write_unlocked(hosts)
+            return entry
+
+    def delete(self, host_id: str) -> bool:
+        with self._lock:
+            hosts = self._read_unlocked()
+            filtered = [h for h in hosts if h.get('id') != host_id]
+            if len(filtered) == len(hosts):
+                return False
+            self._write_unlocked(filtered)
+            return True
+
+
+class RequestStore:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._initialized_path: Optional[str] = None
+
+    def _connect(self) -> sqlite3.Connection:
+        path = app.config['REQUESTS_DB_FILE']
+        parent = os.path.dirname(path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        conn = sqlite3.connect(path, timeout=5)
+        conn.row_factory = sqlite3.Row
+        if self._initialized_path != path:
+            conn.execute('PRAGMA journal_mode=WAL')
+            conn.execute('''
+                CREATE TABLE IF NOT EXISTS cert_requests (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    fqdn TEXT NOT NULL,
+                    sans TEXT NOT NULL DEFAULT '[]',
+                    server_ip TEXT NOT NULL,
+                    owner_name TEXT NOT NULL,
+                    owner_unit TEXT NOT NULL,
+                    service_type TEXT NOT NULL,
+                    validity_days INTEGER NOT NULL,
+                    justification TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    requested_by TEXT NOT NULL,
+                    reviewed_by TEXT,
+                    review_note TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+            ''')
+            conn.commit()
+            self._initialized_path = path
+        return conn
+
+    def list_requests(self, status_filter: str = '') -> List[Dict]:
+        with self._lock:
+            conn = self._connect()
+            try:
+                if status_filter:
+                    rows = conn.execute(
+                        'SELECT * FROM cert_requests WHERE status = ? ORDER BY id DESC',
+                        (status_filter,),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        'SELECT * FROM cert_requests ORDER BY id DESC'
+                    ).fetchall()
+            finally:
+                conn.close()
+        return [self._row_to_dict(r) for r in rows]
+
+    def get_request(self, req_id: int) -> Optional[Dict]:
+        with self._lock:
+            conn = self._connect()
+            try:
+                row = conn.execute(
+                    'SELECT * FROM cert_requests WHERE id = ?', (req_id,)
+                ).fetchone()
+            finally:
+                conn.close()
+        return self._row_to_dict(row) if row else None
+
+    def create(self, payload: Dict) -> Dict:
+        now = iso_utc(utc_now())
+        with self._lock:
+            conn = self._connect()
+            try:
+                cur = conn.execute(
+                    '''
+                    INSERT INTO cert_requests (
+                        fqdn, sans, server_ip, owner_name, owner_unit,
+                        service_type, validity_days, justification,
+                        status, requested_by, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+                    ''',
+                    (
+                        payload['fqdn'],
+                        json.dumps(payload['sans']),
+                        payload['server_ip'],
+                        payload['owner_name'],
+                        payload['owner_unit'],
+                        payload['service_type'],
+                        payload['validity_days'],
+                        payload['justification'],
+                        payload['requested_by'],
+                        now,
+                        now,
+                    ),
+                )
+                conn.commit()
+                req_id = cur.lastrowid
+            finally:
+                conn.close()
+        return self.get_request(int(req_id))  # type: ignore[arg-type]
+
+    def review(self, req_id: int, new_status: str, reviewer: str, note: str) -> Optional[Dict]:
+        now = iso_utc(utc_now())
+        with self._lock:
+            conn = self._connect()
+            try:
+                cur = conn.execute(
+                    '''
+                    UPDATE cert_requests
+                    SET status = ?, reviewed_by = ?, review_note = ?, updated_at = ?
+                    WHERE id = ? AND status = 'pending'
+                    ''',
+                    (new_status, reviewer, note, now, req_id),
+                )
+                conn.commit()
+                changed = cur.rowcount
+            finally:
+                conn.close()
+            if changed == 0:
+                return None
+        return self.get_request(req_id)
+
+    @staticmethod
+    def _row_to_dict(row: sqlite3.Row) -> Dict:
+        d = dict(row)
+        try:
+            d['sans'] = json.loads(d.get('sans') or '[]')
+        except json.JSONDecodeError:
+            d['sans'] = []
+        if d.get('status') == 'approved':
+            san_flags = ' '.join(f'--san {s}' for s in ([d['fqdn']] + d['sans']))
+            d['cli_command'] = (
+                f"step ca certificate {d['fqdn']} /etc/ssl/gamea/{d['fqdn']}.crt "
+                f"/etc/ssl/gamea/{d['fqdn']}.key {san_flags} "
+                f"--provisioner clientes --not-after {d['validity_days'] * 24}h "
+                f"--ca-url https://ssl.ca.elalto.gob.bo:9000 "
+                f"--root /usr/local/share/ca-certificates/gamea-root-ca.crt"
+            )
+        return d
+
+
+host_store = HostStore()
+request_store = RequestStore()
+
+
+def _validate_host_payload(data: Dict) -> Dict:
+    host_id = str(data.get('id') or '').strip().lower()
+    if not _HOST_ID_RE.match(host_id):
+        abort_json(400, 'bad_request', 'id inválido (minúsculas, dígitos, - o _)')
+    fqdn = str(data.get('fqdn') or '').strip().lower()
+    if not _is_allowed_fqdn(fqdn):
+        abort_json(400, 'bad_request', 'fqdn debe pertenecer a elalto.gob.bo o gamea.gob.bo')
+    ip_str = str(data.get('ip') or '').strip()
+    try:
+        ipaddress.ip_address(ip_str)
+    except ValueError:
+        abort_json(400, 'bad_request', 'ip inválida')
+    so = str(data.get('so') or '').strip().lower()
+    if so not in ('linux', 'windows', 'other'):
+        abort_json(400, 'bad_request', 'so debe ser linux, windows u other')
+    servicio = str(data.get('servicio') or '').strip().lower()
+    if servicio not in ('nginx', 'apache', 'iis', 'traefik', 'step-ca', 'other'):
+        abort_json(400, 'bad_request', 'servicio inválido')
+    try:
+        puerto = int(data.get('puerto', 443))
+    except (TypeError, ValueError):
+        abort_json(400, 'bad_request', 'puerto inválido')
+    if puerto < 1 or puerto > 65535:
+        abort_json(400, 'bad_request', 'puerto fuera de rango')
+    entorno = str(data.get('entorno') or 'produccion').strip().lower()
+    if entorno not in ('produccion', 'staging'):
+        abort_json(400, 'bad_request', 'entorno debe ser produccion o staging')
+    return {
+        'id': host_id,
+        'fqdn': fqdn,
+        'ip': ip_str,
+        'so': so,
+        'servicio': servicio,
+        'puerto': puerto,
+        'responsable': str(data.get('responsable') or '').strip()[:120] or '-',
+        'unidad': str(data.get('unidad') or '').strip()[:120] or '-',
+        'entorno': entorno,
+        'notas': str(data.get('notas') or '').strip()[:240],
+    }
+
+
+@bp.route('/api/hosts', methods=['GET'])
+@require_auth('hosts:read')
+def api_hosts_list():
+    hosts = host_store.list_hosts()
+    cert_by_dns: Dict[str, Dict] = {}
+    if db_client.configured:
+        try:
+            items, _ = _inventory_items()
+            for item in items:
+                names = [str(item.get('cn') or '').lower()] + [
+                    str(s).lower() for s in (item.get('sans_dns') or [])
+                ]
+                for name in names:
+                    if name and name not in cert_by_dns:
+                        cert_by_dns[name] = {
+                            'serial': item.get('serial'),
+                            'status': item.get('status'),
+                            'not_after': item.get('not_after'),
+                            'days_left': item.get('days_left'),
+                        }
+        except Exception:
+            pass
+    enriched = []
+    for h in hosts:
+        copy = dict(h)
+        copy['certificate'] = cert_by_dns.get(str(h.get('fqdn') or '').lower())
+        enriched.append(copy)
+    audit('HOSTS_READ', 'hosts', {'count': len(enriched)})
+    return jsonify({'ok': True, 'hosts': enriched, 'total': len(enriched)})
+
+
+@bp.route('/api/hosts', methods=['POST'])
+@require_auth('hosts:write')
+def api_hosts_upsert():
+    _verify_origin_and_csrf()
+    entry = _validate_host_payload(_json_body())
+    saved = host_store.upsert(entry)
+    audit('HOST_UPSERT', f"hosts/{saved['id']}", {'fqdn': saved['fqdn'], 'ip': saved['ip']})
+    return jsonify({'ok': True, 'host': saved}), 201
+
+
+@bp.route('/api/hosts/<host_id>', methods=['DELETE'])
+@require_auth('hosts:write')
+def api_hosts_delete(host_id: str):
+    _verify_origin_and_csrf()
+    clean_id = host_id.strip().lower()
+    if not _HOST_ID_RE.match(clean_id):
+        abort_json(400, 'bad_request', 'id inválido')
+    if not host_store.delete(clean_id):
+        abort_json(404, 'not_found', 'Host no encontrado')
+    audit('HOST_DELETE', f'hosts/{clean_id}')
+    return jsonify({'ok': True, 'deleted': clean_id})
+
+
+@bp.route('/api/requests', methods=['GET'])
+@require_auth('requests:read')
+def api_requests_list():
+    status_filter = (request.args.get('status') or '').strip().lower()
+    if status_filter and status_filter not in ('pending', 'approved', 'rejected'):
+        abort_json(400, 'bad_request', 'status inválido')
+    items = request_store.list_requests(status_filter)
+    audit('REQUESTS_READ', 'requests', {'count': len(items), 'status': status_filter or None})
+    return jsonify({'ok': True, 'requests': items, 'total': len(items)})
+
+
+@bp.route('/api/requests', methods=['POST'])
+@require_auth('requests:create')
+def api_requests_create():
+    _verify_origin_and_csrf()
+    data = _json_body()
+    fqdn = str(data.get('fqdn') or '').strip().lower()
+    if not _is_allowed_fqdn(fqdn):
+        abort_json(400, 'bad_request', 'fqdn debe pertenecer a elalto.gob.bo o gamea.gob.bo')
+
+    raw_sans = data.get('sans') or []
+    if isinstance(raw_sans, str):
+        raw_sans = [s.strip() for s in raw_sans.split(',') if s.strip()]
+    if not isinstance(raw_sans, list) or len(raw_sans) > 20:
+        abort_json(400, 'bad_request', 'sans inválido (máximo 20)')
+    sans: List[str] = []
+    for s in raw_sans:
+        clean_s = str(s).strip().lower()
+        if clean_s and clean_s != fqdn:
+            if not _is_allowed_fqdn(clean_s):
+                abort_json(400, 'bad_request', f'SAN no autorizado: {clean_s}')
+            sans.append(clean_s)
+
+    server_ip = str(data.get('server_ip') or '').strip()
+    try:
+        ipaddress.ip_address(server_ip)
+    except ValueError:
+        abort_json(400, 'bad_request', 'server_ip inválida')
+
+    service_type = str(data.get('service_type') or '').strip().lower()
+    if service_type not in ('nginx', 'apache', 'iis', 'traefik', 'other'):
+        abort_json(400, 'bad_request', 'service_type inválido')
+
+    try:
+        validity_days = int(data.get('validity_days', 30))
+    except (TypeError, ValueError):
+        abort_json(400, 'bad_request', 'validity_days debe ser entero')
+    if validity_days < 1 or validity_days > 365:
+        abort_json(400, 'bad_request', 'validity_days debe estar entre 1 y 365')
+
+    owner_name = str(data.get('owner_name') or '').strip()[:120]
+    owner_unit = str(data.get('owner_unit') or '').strip()[:120]
+    justification = str(data.get('justification') or '').strip()[:300]
+    if not owner_name or not owner_unit or not justification:
+        abort_json(400, 'bad_request', 'owner_name, owner_unit y justification son obligatorios')
+
+    created = request_store.create({
+        'fqdn': fqdn,
+        'sans': sans,
+        'server_ip': server_ip,
+        'owner_name': owner_name,
+        'owner_unit': owner_unit,
+        'service_type': service_type,
+        'validity_days': validity_days,
+        'justification': justification,
+        'requested_by': g.identity['user'],
+    })
+    audit('REQUEST_CREATE', f"requests/{created['id']}", {'fqdn': fqdn, 'server_ip': server_ip})
+    return jsonify({'ok': True, 'request': created}), 201
+
+
+@bp.route('/api/requests/<int:req_id>/approve', methods=['POST'])
+@require_auth('requests:approve')
+def api_requests_approve(req_id: int):
+    _verify_origin_and_csrf()
+    existing = request_store.get_request(req_id)
+    if not existing:
+        abort_json(404, 'not_found', 'Solicitud no encontrada')
+    if existing['status'] != 'pending':
+        abort_json(409, 'invalid_state', 'La solicitud ya fue procesada')
+    actor = g.identity['user']
+    if not app.config.get('ALLOW_SELF_APPROVAL') and existing['requested_by'] == actor:
+        audit('REQUEST_APPROVE_DENIED', f'requests/{req_id}', {'reason': 'self_approval_blocked'}, success=False)
+        abort_json(403, 'self_approval_forbidden', 'El solicitante no puede aprobar su propia solicitud')
+    note = str(_json_body().get('note') or '').strip()[:240]
+    updated = request_store.review(req_id, 'approved', actor, note)
+    if not updated:
+        abort_json(409, 'invalid_state', 'No se pudo aprobar la solicitud')
+    audit('REQUEST_APPROVE', f'requests/{req_id}', {'fqdn': updated['fqdn'], 'requested_by': updated['requested_by']})
+    return jsonify({'ok': True, 'request': updated})
+
+
+@bp.route('/api/requests/<int:req_id>/reject', methods=['POST'])
+@require_auth('requests:approve')
+def api_requests_reject(req_id: int):
+    _verify_origin_and_csrf()
+    existing = request_store.get_request(req_id)
+    if not existing:
+        abort_json(404, 'not_found', 'Solicitud no encontrada')
+    if existing['status'] != 'pending':
+        abort_json(409, 'invalid_state', 'La solicitud ya fue procesada')
+    note = str(_json_body().get('note') or '').strip()[:240]
+    if not note:
+        abort_json(400, 'bad_request', 'Debe indicar el motivo del rechazo (note)')
+    updated = request_store.review(req_id, 'rejected', g.identity['user'], note)
+    if not updated:
+        abort_json(409, 'invalid_state', 'No se pudo rechazar la solicitud')
+    audit('REQUEST_REJECT', f'requests/{req_id}', {'fqdn': updated['fqdn'], 'note': note})
+    return jsonify({'ok': True, 'request': updated})
 
 
 app.register_blueprint(bp)

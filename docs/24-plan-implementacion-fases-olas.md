@@ -25,7 +25,7 @@
 - **Bloque 2 — Identidad y Dashboard `/admin`**
   - `[ ]` **2.1** Cuentas nominales en `auth/users.yml` + enrolamiento TOTP presencial + prueba de baja/revocación.
   - `[x]` **2.2** Dashboard `/admin` v2 lectura enriquecida + inventario PostgreSQL (`pki_admin_ro`) + rediseño y correcciones (`docs/25`, `docs/28`).
-  - `[ ]` **2.3** Acciones interactivas de escritura en `/admin` (solicitudes, aprobación, emisión y revocación con CSRF/Origin, RBAC de escritura y provisioner dedicado).
+  - `[~]` **2.3** Flujo interactivo de solicitudes, aprobación y gestión de hosts en `/admin` (CSRF/Origin, RBAC, separación solicitante ≠ aprobador): **implementado y probado en repositorio (`test_admin_v3.py` OK)**; pendiente de despliegue **Clase C** en `srv-sslpanel` (`desplegar-app-admin.sh`). *(La emisión/revocación directa desde el panel permanece deshabilitada hasta montar provisioner dedicado).*
 
 - **Bloque 3 — Políticas `step-ca`, ACME interno y CRL**
   - `[x]` **3.1** Política de emisión activa en PostgreSQL (`docs/26` §1). *(Opcional: provisioner ACME interno).*
@@ -39,7 +39,7 @@
 - **Bloque 5 — Distribución Linux y Windows**
   - `[~]` **5.1** Scripts PowerShell corregidos y validados en parser PS 5.1; prueba real en Windows Server/SIREGAR (`172.16.0.41`) **bloqueada externa** por timeout TCP `9000/3389` (`docs/27`).
   - `[~]` **5.2** Renovación automática Linux (`test-renovar.sh` `PASS=33 FAIL=0` e integración CA real); falta despliegue en host Linux de staging con Nginx/Apache real.
-  - `[ ]` **5.3** Orquestación ligera por inventario de hosts (`fqdn`, `ip`, `so`, `servicio`, `responsable`).
+  - `[~]` **5.3** Inventario institucional de hosts (`config/hosts-inventario.example.json`, `scripts/verificar-inventario-hosts.sh` y pestaña `/admin#hosts`): **implementado y probado en repositorio**; pendiente de despliegue en `/admin` y registro de hosts adicionales.
 
 - **Bloque 6 — Continuidad DR, 17 pruebas y cierre**
   - `[~]` **6.1** Simulacros DR cronometrados (`RTO=16s`, `docs/11` / `9d6c3c3`) y copia externa `D:\respaldo` verificados; falta réplica fuera de sitio institucional si se exige.

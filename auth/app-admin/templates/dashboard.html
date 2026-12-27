@@ -171,6 +171,8 @@
   <nav aria-label="Secciones del panel">
     <button type="button" data-tab="resumen" class="active" aria-current="page">Resumen</button>
     <button type="button" data-tab="inventario">Certificados</button>
+    <button type="button" data-tab="solicitudes">Solicitudes</button>
+    <button type="button" data-tab="hosts">Hosts</button>
     <button type="button" data-tab="ca">Autoridad (CA)</button>
     <button type="button" data-tab="distribucion">Instalación</button>
     <button type="button" data-tab="auditoria">Auditoría</button>
@@ -359,6 +361,94 @@
       <tbody id="audit-body"></tbody>
     </table></div>
   </section>
+
+  <!-- ===== SOLICITUDES ===== -->
+  <section id="tab-solicitudes" class="tab">
+    <div class="head">
+      <div><h1>Solicitudes de certificados</h1><p class="lead">Flujo institucional con aprobación separada del solicitante. Las solicitudes aprobadas generan el comando de emisión para <code>step</code>.</p></div>
+      <button type="button" class="btn" id="btn-refresh-req">Actualizar</button>
+    </div>
+    <form class="filters" id="req-create-form" data-perm="requests:create">
+      <label>FQDN * <input id="req-fqdn" type="text" placeholder="app.elalto.gob.bo" required></label>
+      <label>SANs extra <input id="req-sans" type="text" placeholder="www.app.elalto.gob.bo"></label>
+      <label>IP servidor * <input id="req-ip" type="text" placeholder="172.16.100.120" required></label>
+      <label>Servicio
+        <select id="req-service">
+          <option value="nginx">nginx</option>
+          <option value="apache">apache</option>
+          <option value="iis">iis</option>
+          <option value="traefik">traefik</option>
+          <option value="other">other</option>
+        </select>
+      </label>
+      <label>Vigencia (días) <input id="req-days" type="number" min="1" max="365" value="30" required></label>
+      <label>Responsable * <input id="req-owner" type="text" placeholder="Nombre Apellido" required></label>
+      <label>Unidad * <input id="req-unit" type="text" placeholder="Sistemas" required></label>
+      <label>Justificación * <input id="req-just" type="text" placeholder="Habilitar HTTPS interno" required></label>
+      <button type="submit" class="btn primary">Registrar solicitud</button>
+    </form>
+    <form class="filters" id="req-filter-form">
+      <label>Estado
+        <select id="req-filter-status">
+          <option value="">Todos</option>
+          <option value="pending">Pendientes</option>
+          <option value="approved">Aprobadas</option>
+          <option value="rejected">Rechazadas</option>
+        </select>
+      </label>
+      <button type="submit" class="btn">Filtrar</button>
+    </form>
+    <p id="req-message" class="msg" role="status">Cargando solicitudes…</p>
+    <div class="panel scroll"><table>
+      <thead><tr><th>ID</th><th>FQDN / SANs</th><th>IP / Servicio</th><th>Solicitante</th><th>Estado</th><th>Acciones / Comando</th></tr></thead>
+      <tbody id="req-body"></tbody>
+    </table></div>
+  </section>
+
+  <!-- ===== HOSTS ===== -->
+  <section id="tab-hosts" class="tab">
+    <div class="head">
+      <div><h1>Inventario de hosts</h1><p class="lead">Servidores institucionales Linux y Windows vinculados al estado de su certificado en PostgreSQL.</p></div>
+      <button type="button" class="btn" id="btn-refresh-hosts">Actualizar</button>
+    </div>
+    <form class="filters" id="host-form" data-perm="hosts:write">
+      <label>ID * <input id="host-id" type="text" placeholder="siregar-app" required></label>
+      <label>FQDN * <input id="host-fqdn" type="text" placeholder="siregar.elalto.gob.bo" required></label>
+      <label>IP * <input id="host-ip" type="text" placeholder="172.16.0.41" required></label>
+      <label>SO
+        <select id="host-so">
+          <option value="linux">linux</option>
+          <option value="windows">windows</option>
+          <option value="other">other</option>
+        </select>
+      </label>
+      <label>Servicio
+        <select id="host-servicio">
+          <option value="nginx">nginx</option>
+          <option value="apache">apache</option>
+          <option value="iis">iis</option>
+          <option value="traefik">traefik</option>
+          <option value="step-ca">step-ca</option>
+          <option value="other">other</option>
+        </select>
+      </label>
+      <label>Puerto <input id="host-puerto" type="number" min="1" max="65535" value="443" required></label>
+      <label>Entorno
+        <select id="host-entorno">
+          <option value="produccion">produccion</option>
+          <option value="staging">staging</option>
+        </select>
+      </label>
+      <label>Responsable <input id="host-resp" type="text" placeholder="Equipo TI"></label>
+      <label>Unidad <input id="host-unit" type="text" placeholder="Sistemas"></label>
+      <button type="submit" class="btn primary">Guardar host</button>
+    </form>
+    <p id="host-message" class="msg" role="status">Cargando hosts…</p>
+    <div class="panel scroll"><table>
+      <thead><tr><th>ID</th><th>FQDN / IP</th><th>SO / Servicio</th><th>Responsable</th><th>Certificado en CA</th><th>Acción</th></tr></thead>
+      <tbody id="hosts-body"></tbody>
+    </table></div>
+  </section>
 </main>
 
 <script nonce="{{ nonce }}">
@@ -492,7 +582,35 @@
   }
 
   // ---- Navegación -------------------------------------------------------
-  var LOADERS = { resumen: loadHealth, inventario: loadInventory, auditoria: loadAudit, distribucion: loadRoot };
+  var LOADERS = {
+    resumen: loadHealth,
+    inventario: loadInventory,
+    solicitudes: loadRequests,
+    hosts: loadHosts,
+    auditoria: loadAudit,
+    distribucion: loadRoot
+  };
+  var csrfToken = null;
+
+  function ensureCsrf() {
+    if (csrfToken) { return Promise.resolve(csrfToken); }
+    return fetchJson(BASE + '/api/me').then(function (r) {
+      if (r.ok && r.data && r.data.csrf_token) { csrfToken = r.data.csrf_token; }
+      return csrfToken;
+    });
+  }
+
+  function postJson(url, method, body) {
+    return ensureCsrf().then(function (tok) {
+      var headers = { 'Content-Type': 'application/json' };
+      if (tok) { headers['X-CSRF-Token'] = tok; }
+      return fetch(url, { method: method, headers: headers, body: body ? JSON.stringify(body) : '{}' })
+        .then(function (res) {
+          return res.json().catch(function () { return { ok: false, error: 'http_' + res.status }; })
+            .then(function (data) { return { ok: res.ok && data.ok !== false, status: res.status, data: data }; });
+        });
+    });
+  }
 
   function showTab(name) {
     if (!el('tab-' + name)) { name = 'resumen'; }
@@ -822,6 +940,169 @@
     setTimeout(function () { btn.textContent = label; }, 2000);
   }
 
+  // ---- Solicitudes (Bloque 2.3) -----------------------------------------
+  function loadRequests() {
+    var st = el('req-filter-status').value;
+    var url = BASE + '/api/requests' + (st ? '?status=' + encodeURIComponent(st) : '');
+    setMsg('req-message', 'Consultando solicitudes…', false);
+    fetchJson(url).then(function (r) {
+      if (!r.ok) {
+        setMsg('req-message', 'Error: ' + ((r.data && r.data.message) || r.status), true);
+        return;
+      }
+      var list = r.data.requests || [];
+      setMsg('req-message', list.length + ' solicitud(es) registrada(s).', false);
+      var body = el('req-body');
+      clear(body);
+      if (!list.length) { emptyRow(body, 6, 'Sin solicitudes registradas.'); return; }
+      list.forEach(function (req) {
+        var tr = document.createElement('tr');
+        var sans = (req.sans && req.sans.length) ? ' (+' + req.sans.join(', ') + ')' : '';
+        var tdId = document.createElement('td'); tdId.textContent = '#' + req.id;
+        var tdFqdn = document.createElement('td'); tdFqdn.textContent = req.fqdn + sans;
+        var tdIp = document.createElement('td'); tdIp.textContent = req.server_ip + ' / ' + req.service_type + ' (' + req.validity_days + 'd)';
+        var tdUser = document.createElement('td'); tdUser.textContent = req.requested_by + ' (' + req.owner_unit + ')';
+        var tdSt = document.createElement('td');
+        var badge = document.createElement('span');
+        badge.className = 'pill ' + (req.status === 'approved' ? 'ok' : (req.status === 'rejected' ? 'crit' : 'warn'));
+        badge.textContent = req.status;
+        tdSt.appendChild(badge);
+        var tdAct = document.createElement('td');
+        if (req.status === 'pending' && hasPerm('requests:approve')) {
+          var bOk = document.createElement('button');
+          bOk.type = 'button'; bOk.className = 'btn'; bOk.textContent = 'Aprobar';
+          bOk.addEventListener('click', function () { reviewRequest(req.id, 'approve'); });
+          var bNo = document.createElement('button');
+          bNo.type = 'button'; bNo.className = 'btn'; bNo.textContent = 'Rechazar';
+          bNo.addEventListener('click', function () { reviewRequest(req.id, 'reject'); });
+          tdAct.appendChild(bOk); tdAct.appendChild(document.createTextNode(' ')); tdAct.appendChild(bNo);
+        } else if (req.cli_command) {
+          var pre = document.createElement('code'); pre.textContent = req.cli_command;
+          tdAct.appendChild(pre);
+        } else {
+          tdAct.textContent = req.review_note || '—';
+        }
+        tr.appendChild(tdId); tr.appendChild(tdFqdn); tr.appendChild(tdIp);
+        tr.appendChild(tdUser); tr.appendChild(tdSt); tr.appendChild(tdAct);
+        body.appendChild(tr);
+      });
+    });
+  }
+
+  function createRequest() {
+    var payload = {
+      fqdn: el('req-fqdn').value.trim(),
+      sans: el('req-sans').value.trim(),
+      server_ip: el('req-ip').value.trim(),
+      service_type: el('req-service').value,
+      validity_days: parseInt(el('req-days').value, 10) || 30,
+      owner_name: el('req-owner').value.trim(),
+      owner_unit: el('req-unit').value.trim(),
+      justification: el('req-just').value.trim()
+    };
+    postJson(BASE + '/api/requests', 'POST', payload).then(function (r) {
+      if (!r.ok) {
+        setMsg('req-message', 'No se pudo registrar: ' + ((r.data && r.data.message) || r.data.error || r.status), true);
+        return;
+      }
+      el('req-create-form').reset();
+      el('req-days').value = '30';
+      loadRequests();
+    });
+  }
+
+  function reviewRequest(id, action) {
+    var note = '';
+    if (action === 'reject') {
+      note = prompt('Motivo del rechazo:') || '';
+      if (!note.trim()) { return; }
+    }
+    postJson(BASE + '/api/requests/' + id + '/' + action, 'POST', { note: note }).then(function (r) {
+      if (!r.ok) {
+        setMsg('req-message', 'Acción denegada: ' + ((r.data && r.data.message) || r.data.error || r.status), true);
+        return;
+      }
+      loadRequests();
+    });
+  }
+
+  // ---- Hosts (Bloque 5.3) -----------------------------------------------
+  function loadHosts() {
+    setMsg('host-message', 'Consultando inventario de hosts…', false);
+    fetchJson(BASE + '/api/hosts').then(function (r) {
+      if (!r.ok) {
+        setMsg('host-message', 'Error: ' + ((r.data && r.data.message) || r.status), true);
+        return;
+      }
+      var list = r.data.hosts || [];
+      setMsg('host-message', list.length + ' host(s) registrado(s).', false);
+      var body = el('hosts-body');
+      clear(body);
+      if (!list.length) { emptyRow(body, 6, 'Sin hosts registrados.'); return; }
+      list.forEach(function (h) {
+        var tr = document.createElement('tr');
+        var tdId = document.createElement('td'); tdId.textContent = h.id + ' (' + h.entorno + ')';
+        var tdFqdn = document.createElement('td'); tdFqdn.textContent = h.fqdn + ' (' + h.ip + ':' + h.puerto + ')';
+        var tdSo = document.createElement('td'); tdSo.textContent = h.so + ' / ' + h.servicio;
+        var tdResp = document.createElement('td'); tdResp.textContent = h.responsable + ' — ' + h.unidad;
+        var tdCert = document.createElement('td');
+        if (h.certificate) {
+          var stInfo = STATUS[h.certificate.status] || [h.certificate.status, 'warn'];
+          var b = document.createElement('span'); b.className = 'pill ' + stInfo[1];
+          b.textContent = stInfo[0] + ' (' + h.certificate.days_left + 'd)';
+          tdCert.appendChild(b);
+        } else {
+          tdCert.textContent = 'Sin certificado emitido';
+        }
+        var tdAct = document.createElement('td');
+        if (hasPerm('hosts:write')) {
+          var bDel = document.createElement('button');
+          bDel.type = 'button'; bDel.className = 'btn'; bDel.textContent = 'Eliminar';
+          bDel.addEventListener('click', function () { deleteHost(h.id); });
+          tdAct.appendChild(bDel);
+        } else {
+          tdAct.textContent = '—';
+        }
+        tr.appendChild(tdId); tr.appendChild(tdFqdn); tr.appendChild(tdSo);
+        tr.appendChild(tdResp); tr.appendChild(tdCert); tr.appendChild(tdAct);
+        body.appendChild(tr);
+      });
+    });
+  }
+
+  function saveHost() {
+    var payload = {
+      id: el('host-id').value.trim(),
+      fqdn: el('host-fqdn').value.trim(),
+      ip: el('host-ip').value.trim(),
+      so: el('host-so').value,
+      servicio: el('host-servicio').value,
+      puerto: parseInt(el('host-puerto').value, 10) || 443,
+      entorno: el('host-entorno').value,
+      responsable: el('host-resp').value.trim(),
+      unidad: el('host-unit').value.trim()
+    };
+    postJson(BASE + '/api/hosts', 'POST', payload).then(function (r) {
+      if (!r.ok) {
+        setMsg('host-message', 'No se pudo guardar: ' + ((r.data && r.data.message) || r.data.error || r.status), true);
+        return;
+      }
+      el('host-form').reset();
+      el('host-puerto').value = '443';
+      loadHosts();
+    });
+  }
+
+  function deleteHost(id) {
+    postJson(BASE + '/api/hosts/' + encodeURIComponent(id), 'DELETE', {}).then(function (r) {
+      if (!r.ok) {
+        setMsg('host-message', 'No se pudo eliminar: ' + ((r.data && r.data.message) || r.data.error || r.status), true);
+        return;
+      }
+      loadHosts();
+    });
+  }
+
   // ---- Tema -------------------------------------------------------------
   function storedTheme() { try { return localStorage.getItem('pki-theme'); } catch (e) { return null; } }
   function applyTheme(theme) { document.documentElement.setAttribute('data-theme', theme); }
@@ -852,9 +1133,14 @@
     btn.addEventListener('click', function () { copyText(btn); });
   });
   el('btn-refresh-health').addEventListener('click', loadHealth);
+  el('btn-refresh-req').addEventListener('click', loadRequests);
+  el('btn-refresh-hosts').addEventListener('click', loadHosts);
   el('inv-prev').addEventListener('click', function () { turnPage(-1); });
   el('inv-next').addEventListener('click', function () { turnPage(1); });
   onSubmit('inv-form', function () { invOffset = 0; loadInventory(); });
+  onSubmit('req-create-form', createRequest);
+  onSubmit('req-filter-form', loadRequests);
+  onSubmit('host-form', saveHost);
   onSubmit('aud-form', loadAudit);
   onSubmit('gen-form', generateCommands);
 

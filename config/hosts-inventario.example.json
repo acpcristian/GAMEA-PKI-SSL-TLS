@@ -1,0 +1,28 @@
+{
+  "hosts": [
+    {
+      "id": "srv-sslpanel",
+      "fqdn": "ssl.ca.elalto.gob.bo",
+      "ip": "172.16.100.120",
+      "so": "linux",
+      "servicio": "traefik",
+      "puerto": 443,
+      "responsable": "Equipo PKI GAMEA",
+      "unidad": "Infraestructura TI",
+      "entorno": "produccion",
+      "notas": "Portal institucional y proxy Authelia /admin"
+    },
+    {
+      "id": "siregar-app",
+      "fqdn": "siregar.elalto.gob.bo",
+      "ip": "172.16.0.41",
+      "so": "windows",
+      "servicio": "iis",
+      "puerto": 443,
+      "responsable": "Equipo SIREGAR",
+      "unidad": "Sistemas Institucionales",
+      "entorno": "produccion",
+      "notas": "Pendiente apertura TCP 9000/3389 desde red certificador (docs/27)"
+    }
+  ]
+}
