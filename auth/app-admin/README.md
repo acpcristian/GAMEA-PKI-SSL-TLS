@@ -1,9 +1,16 @@
-# App Administrativa GAMEA PKI — Panel de solo lectura (v1)
+# App Administrativa GAMEA PKI — Panel v3 (solicitudes y hosts locales)
 
-Panel de consulta y auditoría protegido por Authelia (MFA obligatorio).
-**No emite, renueva ni revoca certificados y no contiene secretos ni
-credenciales de step-ca.** La emisión sigue siendo por CLI con aprobación
-humana (`docs/05-provisioners.md`).
+Panel de consulta, auditoría, solicitudes y gestión de hosts protegido por
+Authelia (MFA obligatorio). **No emite, renueva ni revoca certificados y no
+contiene secretos ni credenciales de step-ca.** La emisión sigue siendo por CLI
+con aprobación humana (`docs/05-provisioners.md`); las solicitudes aprobadas
+generan el comando `step ca certificate` para ejecución controlada.
+
+> **Actualización 2026-12-27 (`docs/30`):** desplegado el bloque 2.3 (flujo
+> Solicitudes con CSRF/Origin, RBAC y aprobación separada) y el bloque 5.3
+> (pestaña Hosts con inventario local). Los datos nuevos viven en el volumen
+> `pki-admin-data` (`/data/hosts-inventario.json`, `/data/admin-requests.db`,
+> `/data/.csrf_key`). La emisión/revocación directa sigue fuera del panel.
 
 > Reescrita el 2026-12-15 tras la auditoría del primer borrador (clase B):
 > se eliminaron el token estático, los endpoints inexistentes en step-ca
@@ -21,7 +28,7 @@ Traefik (Coolify) -- middleware authelia@file --> Authelia (valida sesión 2FA)
        |
        | authResponseHeaders: Remote-User, Remote-Groups, Remote-Name, Remote-Email
        v
-gamea-pki-admin (gunicorn + Flask, solo lectura, sin secretos)
+gamea-pki-admin (gunicorn + Flask, v3, sin credenciales de step-ca)
        |
        | GET con TLS verificado contra /etc/gamea-pki/root_ca.crt (0644, solo lectura)
        v
@@ -37,8 +44,16 @@ step-ca :9000 (endpoints públicos: /health, /1.0/version, /1.0/roots, /1.0/crl,
 - **Identidad**: solo cabeceras `Remote-*` que Traefik inyecta desde Authelia.
   El panel no lee cookies. Si el middleware no está aplicado, el despliegue se
   retira automáticamente (verificación externa `302/401`).
-- **Solo lectura**: cualquier método distinto de `GET/HEAD/OPTIONS` bajo
-  `/admin` responde `405 read_only_panel`.
+- **Escritura acotada**: con `ENABLE_WRITE_ACTIONS=true` solo se permiten
+  `POST`/`DELETE` en `/admin/api/requests...` y `/admin/api/hosts...`; el resto
+  de métodos de escritura bajo `/admin` responde `405 read_only_panel`.
+  Toda escritura exige `Origin`/`Referer` del portal, `X-CSRF-Token` derivado
+  del usuario y permiso RBAC; se audita `CSRF_BLOCKED` cuando falla.
+- **Aprobación separada**: `ALLOW_SELF_APPROVAL=false` bloquea que el solicitante
+  apruebe su propia solicitud (`403 self_approval_forbidden`).
+- **Persistencia local**: hosts en `/data/hosts-inventario.json` (si falta usa
+  `/app/hosts-inventario.default.json`), solicitudes en SQLite
+  `/data/admin-requests.db` y clave CSRF en `/data/.csrf_key` (`0600`).
 - **Respuestas de la CA acotadas**: timeout, tope de tamaño (256 KiB) y sin
   reenviar cuerpos de error del upstream (solo estado y código corto).
 - **Cabeceras**: CSP con nonce por petición, `X-Frame-Options: DENY`,
@@ -63,7 +78,13 @@ step-ca :9000 (endpoints públicos: /health, /1.0/version, /1.0/roots, /1.0/crl,
 |---|---|---|---|
 | `ca:read` (health, version, roots, CRL) | ✓ | ✓ | ✓ |
 | `provisioners:read` (lista de provisioners) | ✓ | ✗ | ✗ |
-| `audit:read` (log local del panel) | ✓ | ✓ | ✓ |
+| `audit:read` (log local y exportación) | ✓ | ✓ | ✓ |
+| `inventory:read` / `system:read` | ✓ | ✓ | ✓ |
+| `hosts:read` | ✓ | ✓ | ✓ |
+| `hosts:write` (alta/edición/baja de hosts) | ✓ | ✓ | ✗ |
+| `requests:read` | ✓ | ✓ | ✓ |
+| `requests:create` (registrar solicitud) | ✓ | ✓ | ✗ |
+| `requests:approve` (aprobar/rechazar) | ✓ | ✗ | ✗ |
 
 Los grupos se definen en Authelia (`users.yml`) y llegan en `Remote-Groups`.
 Un usuario autenticado sin grupo reconocido recibe `403`.
@@ -82,6 +103,14 @@ Un usuario autenticado sin grupo reconocido recibe `403`.
 | GET | `/admin/api/ca/crl` | `ca:read` | Proxy a `GET /1.0/crl`; si la CA no tiene CRL habilitada (`404`), devuelve `200 {ok:true, enabled:false, ...}` |
 | GET | `/admin/api/ca/provisioners` | `provisioners:read` | Proxy a `GET /1.0/provisioners` |
 | GET | `/admin/api/audit` | `audit:read` | Log del panel (`limit` 1-200, `offset`, `user`, `action`, `success`, `since`) |
+| GET | `/admin/api/audit/export` | `audit:read` | Exportación CSV/JSON del log |
+| GET | `/admin/api/hosts` | `hosts:read` | Inventario de hosts enriquecido con certificado del inventario PKI |
+| POST | `/admin/api/hosts` | `hosts:write` | Alta/actualización de host; exige `Origin`/`Referer` + `X-CSRF-Token` |
+| DELETE | `/admin/api/hosts/<id>` | `hosts:write` | Baja de host; exige `Origin`/`Referer` + `X-CSRF-Token` |
+| GET | `/admin/api/requests` | `requests:read` | Solicitudes (`status=pending\|approved\|rejected`) |
+| POST | `/admin/api/requests` | `requests:create` | Registrar solicitud para FQDN/SAN de `elalto.gob.bo` o `gamea.gob.bo`; exige CSRF/Origin |
+| POST | `/admin/api/requests/<id>/approve` | `requests:approve` | Aprobar solicitud pendiente; bloquea autoaprobación y genera comando `step` |
+| POST | `/admin/api/requests/<id>/reject` | `requests:approve` | Rechazar solicitud pendiente con motivo obligatorio; exige CSRF/Origin |
 
 Todas las respuestas de API son `{ "ok": true|false, ... }`. Si la CA deniega
 un endpoint público (`401/403`), se devuelve `502` con
@@ -139,6 +168,12 @@ app verifique TLS. Antes de desplegar se registra el estado previo en
 | `AUDIT_BACKUPS` | `5` | Archivos rotados que se conservan (`.1` … `.N`) |
 | `RATE_LIMIT_PER_MINUTE` | `60` | Límite por IP real |
 | `TRUSTED_PROXY_HOPS` | `1` | Saltos de proxy confiados (`ProxyFix`) |
+| `ENABLE_WRITE_ACTIONS` | `false` (compose producción: `true`) | Habilita escritura solo en `/api/requests` y `/api/hosts` |
+| `ALLOW_SELF_APPROVAL` | `false` | Bloquea que el solicitante apruebe su propia solicitud |
+| `HOSTS_INVENTORY_FILE` | `/data/hosts-inventario.json` | Inventario de hosts persistente |
+| `HOSTS_DEFAULT_FILE` | `/app/hosts-inventario.default.json` | Respaldo de solo lectura incluido en la imagen |
+| `REQUESTS_DB_FILE` | `/data/admin-requests.db` | Base SQLite local de solicitudes |
+| `CSRF_SECRET_FILE` | `/data/.csrf_key` | Clave de firma de tokens CSRF (`0600`) |
 
 ## Validación en ventana
 
@@ -152,14 +187,19 @@ app verifique TLS. Antes de desplegar se registra el estado previo en
    `OK=27 WARN=0 FAIL=0`).
 3. **RBAC**: `/admin/api/me` devuelve los permisos esperados; un grupo no
    reconocido recibe `403` (registrado como `ACCESS_DENIED`).
-4. **CA**: botones de health/version/roots y, solo `pki-admins`, provisioners.
-   **CRL** debe informar `enabled:false` (sin error rojo) mientras la CA tenga
-   `"crl": null`. `/api/audit` devuelve el log; las escrituras (`POST`) dan `405`.
+4. **CA y CRL**: botones de health/version/roots y, solo `pki-admins`,
+   provisioners. `/api/ca/crl` reporta el estado real (con CRL habilitada en la
+   CA, `enabled:true`). `/api/audit` devuelve el log y su exportación funciona.
 5. **Auditoría**: `docker exec gamea-pki-admin tail -n 5 /data/audit.log`
    (JSONL con usuario, grupos, IP real, acción y resultado).
 6. **Sin puertos publicados**: `docker inspect -f '{{json .NetworkSettings.Ports}}' gamea-pki-admin` → `null`.
 7. **Regresión**: `/`, `/roots.pem`, `/health` del portal y `:9000/health` de
    la CA sin cambios; `/auth/` sigue respondiendo.
+8. **Pestañas v3 (2FA)**: abrir `https://ssl.ca.elalto.gob.bo/admin/` y verificar
+   **Solicitudes** y **Hosts**; `GET /admin/api/hosts` y `GET /admin/api/requests`
+   deben responder `200`; sin `X-CSRF-Token` o con `Origin` ajeno, las escrituras
+   deben responder `403`. El despliegue del 2026-12-27 quedó validado con
+   `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0` (`docs/30`).
 
 ## Pruebas
 
@@ -169,37 +209,46 @@ Aisladas, sin red, base de datos ni CA real (requieren `requirements.txt`):
 cd auth/app-admin && python -m unittest discover -s tests -v
 ```
 
-## Limitaciones conocidas (v1)
+## Limitaciones conocidas (v3)
 
-- **Sin inventario de certificados**: step-ca no expone listado de emitidos
-  (`api/api.go` solo tiene `/sign`, `/renew`, `/rekey`, `/revoke`, `/crl`,
-  `/provisioners`, `/roots`, `/health`, `/version`). El inventario debe seguir
-  en el registro institucional.
-- **Sin emisión**: requiere un provisioner JWK dedicado y decidir la custodia
-  de su clave en el contenedor (decisión de clase C sobre la CA, no tomada).
+- **Sin emisión ni revocación directa**: requieren un provisioner JWK dedicado y
+  decidir la custodia de su clave en el contenedor (decisión de clase C sobre
+  la CA, no tomada). El panel solo registra/aprueba solicitudes y genera el
+  comando `step` para ejecución humana.
+- **Solicitudes y hosts locales**: no hay sincronización automática con Ansible
+  ni con un CMDB; el inventario de hosts vive en el volumen de la app y las
+  solicitudes en SQLite local. Su respaldo corresponde al respaldo general del
+  servidor.
 - **Confianza en el borde**: si alguien retirara el middleware `authelia@file`
   del router, las cabeceras `Remote-*` podrían falsificarse. Mitigación: la
   verificación externa del despliegue y las pruebas periódicas `302/401`.
-- **CRL deshabilitada en la CA**: `ca.json` tiene `"crl": null`; por eso
-  `/1.0/crl` responde `404`. El panel lo reporta como estado informativo
-  (`enabled:false`), no como error. Habilitar la CRL y añadir
-  `crlDistributionPoints` a los certificados es un cambio de CA (clase C/D),
-  fuera de la v1; no se hace desde el panel.
 - **`/1.0/provisioners`** puede requerir autenticación según la configuración de
   la CA; el panel lo reporta como `ca_requires_auth` sin romperse.
 - **Rate limit en memoria** de un solo worker de gunicorn (suficiente para un
   panel interno; no es un control perimetral).
+- **Verificación visual pendiente**: el despliegue técnico del 2026-12-27 quedó
+  validado; falta que el operador confirme las pestañas con su sesión 2FA real.
 
 ## Rollback
 
 ```bash
+# Volver a la imagen previa (el volumen de auditoría y los datos se conservan)
+ROLLBACK_TAG='gamea-pki-admin:rollback-20261227T032029Z'
+docker tag "$ROLLBACK_TAG" gamea-pki-admin:local
+docker compose -f /root/gamea-pki/auth/app-admin/docker-compose.yml up -d --no-build --force-recreate
+bash auth/scripts/validar-app-admin.sh
+
+# O retirar la app por completo
 sudo bash auth/scripts/desplegar-app-admin.sh --remove
 curl -k -sS -o /dev/null -w '%{http_code}\n' https://ssl.ca.elalto.gob.bo/admin/
 # debe volver al portal (200/404)
 ```
 
 La app no modifica Authelia, `configuration.yml`, la CA ni los certificados.
-El cambio en el repo se revierte con `git revert <commit>`.
+No borrar `/data/hosts-inventario.json`, `/data/admin-requests.db`,
+`/data/.csrf_key` ni `/data/audit.log` sin autorización expresa. El cambio en
+el repo se revierte con `git revert <commit>`; la evidencia del despliegue está
+en `docs/30-ventana-solicitudes-hosts-panel.md`.
 
 ## Logs
 

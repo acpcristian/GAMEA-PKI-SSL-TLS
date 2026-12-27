@@ -1,17 +1,17 @@
 # 24. Plan Maestro de Implementación — Fases y Olas Pendientes
 
-> **Fecha:** 2026-12-26 (actualizado con checklist de avance real)
+> **Fecha:** 2026-12-27 (actualizado tras el despliegue del panel v3)
 > **Clase:** A (documento de planificación; cada cambio en producción se clasifica individualmente según `AGENTS.md` §3).  
-> **Fuentes:** `AGENTS.md` §6–§7, `docs/14-analisis-brecha-prompt-vs-produccion.md`, `docs/20-pendientes.md`, `docs/22-evaluacion-imagenes.md`, `docs/23-ventana-step-ca-0.31.0.md`, `docs/25-panel-v2-readonly.md`, `docs/26-politica-crl-red.md`, `docs/27-checklist-red-pendientes.md`, `docs/28-ventana-despliegue-correcciones-panel.md` y `docs/29-ventana-actualizacion-hardening.md`.
+> **Fuentes:** `AGENTS.md` §6–§7, `docs/14-analisis-brecha-prompt-vs-produccion.md`, `docs/20-pendientes.md`, `docs/22-evaluacion-imagenes.md`, `docs/23-ventana-step-ca-0.31.0.md`, `docs/25-panel-v2-readonly.md`, `docs/26-politica-crl-red.md`, `docs/27-checklist-red-pendientes.md`, `docs/28-ventana-despliegue-correcciones-panel.md`, `docs/29-ventana-actualizacion-hardening.md` y `docs/30-ventana-solicitudes-hosts-panel.md`.
 
 ---
 
-## 1. Línea base y checklist consolidado (2026-12-26)
+## 1. Línea base y checklist consolidado (2026-12-27)
 
 ### 1.1 Componentes cerrados y validados en producción
 - **Plataforma, kernel y hardening:** Ubuntu Server 24.04 LTS (`srv-sslpanel`, `172.16.100.120`), kernel `6.8.0-155-generic` (`FAIL=0 WARN=0` en `docs/18`), NTP sincronizado, Coolify `4.7.13` con 2FA, Traefik `3.8.3`, Docker `29.10.2` (`containerd.io 2.4.3`), endurecimiento SSH, `fail2ban` y `auditd` (`docs/29`), red `coolify` sin IPv6 (`docs/26`), paridad `docker_compose` verificada (`bcf5378`).
 - **PKI interna (`step-ca` + PostgreSQL):** `smallstep/step-ca:0.31.0` + `postgres:16-alpine`, `root_ca_key` retirada offline, provisioners separados (`clientes` con passphrase rotada), clave SSH temporal retirada, política activa en PostgreSQL (`authority_policies=1`), CRL habilitada (`crl.enabled=true`, `docs/26`) y simulacro aislado de rotación de intermedia aprobado (`PASS=8 FAIL=0`, `docs/19` §2.1).
-- **Portal y autenticación:** portal HTTPS (`https://ssl.ca.elalto.gob.bo/`) con certificado interno y timer de renovación, pie actualizado a `step-ca:0.31.0` (`dfbh58pe2r7i3a78ojaszjns`); Authelia (`/auth` + TOTP + `forward-auth` `A1`–`A17` y `B1`–`B3`); panel `/admin` v2 de solo lectura rediseñado y corregido detrás de `authelia@file` (`docs/25`, `docs/28`).
+- **Portal y autenticación:** portal HTTPS (`https://ssl.ca.elalto.gob.bo/`) con certificado interno y timer de renovación, pie actualizado a `step-ca:0.31.0` (`dfbh58pe2r7i3a78ojaszjns`); Authelia (`/auth` + TOTP + `forward-auth` `A1`–`A17` y `B1`–`B3`); panel `/admin` actualizado a v3 (solicitudes y hosts locales detrás de `authelia@file`, `docs/30`), sin emisión/revocación directa desde el panel.
 - **Firewall, monitoreo y respaldos:** firewall IPv4/IPv6 (`CA_CIDRS` depurado en Etapa 2); `gamea-pki-monitor.service` cada 6 h (`history.log`, `state.tsv`, deduplicación); `backup.sh` cifrado AES-256 (CA + `pg_dump` + Authelia), simulacros DR (`9d6c3c3`) y copia externa en `D:\respaldo`.
 
 ### 1.2 Checklist de ejecución por bloque (`[x]` Cerrado · `[~]` Parcial/Preparado · `[ ]` Pendiente / Bloqueado externo)
@@ -25,7 +25,7 @@
 - **Bloque 2 — Identidad y Dashboard `/admin`**
   - `[ ]` **2.1** Cuentas nominales en `auth/users.yml` + enrolamiento TOTP presencial + prueba de baja/revocación.
   - `[x]` **2.2** Dashboard `/admin` v2 lectura enriquecida + inventario PostgreSQL (`pki_admin_ro`) + rediseño y correcciones (`docs/25`, `docs/28`).
-  - `[~]` **2.3** Flujo interactivo de solicitudes, aprobación y gestión de hosts en `/admin` (CSRF/Origin, RBAC, separación solicitante ≠ aprobador): **implementado y probado en repositorio (`test_admin_v3.py` OK)**; pendiente de despliegue **Clase C** en `srv-sslpanel` (`desplegar-app-admin.sh`). *(La emisión/revocación directa desde el panel permanece deshabilitada hasta montar provisioner dedicado).*
+  - `[~]` **2.3** Flujo interactivo de solicitudes y aprobación en `/admin` (CSRF/Origin, RBAC, separación solicitante ≠ aprobador): **desplegado y validado en `srv-sslpanel` el 2026-12-27 (`docs/30`)**; persiste solicitudes y hosts en el volumen local de la app y genera comandos `step` para ejecución humana. *(La emisión/revocación directa desde el panel permanece deshabilitada hasta montar provisioner dedicado y custodia; falta confirmación visual 2FA del operador).*
 
 - **Bloque 3 — Políticas `step-ca`, ACME interno y CRL**
   - `[x]` **3.1** Política de emisión activa en PostgreSQL (`docs/26` §1). *(Opcional: provisioner ACME interno).*
@@ -39,7 +39,7 @@
 - **Bloque 5 — Distribución Linux y Windows**
   - `[~]` **5.1** Scripts PowerShell corregidos y validados en parser PS 5.1; prueba real en Windows Server/SIREGAR (`172.16.0.41`) **bloqueada externa** por timeout TCP `9000/3389` (`docs/27`).
   - `[~]` **5.2** Renovación automática Linux (`test-renovar.sh` `PASS=33 FAIL=0` e integración CA real); falta despliegue en host Linux de staging con Nginx/Apache real.
-  - `[~]` **5.3** Inventario institucional de hosts (`config/hosts-inventario.example.json`, `scripts/verificar-inventario-hosts.sh` y pestaña `/admin#hosts`): **implementado y probado en repositorio**; pendiente de despliegue en `/admin` y registro de hosts adicionales.
+  - `[~]` **5.3** Inventario institucional de hosts (`config/hosts-inventario.example.json`, `scripts/verificar-inventario-hosts.sh` y pestaña `/admin#hosts`): **pestaña desplegada y panel validado el 2026-12-27 (`docs/30`)**; `verificar-inventario-hosts.sh` reporta `WARN` por vencimiento del certificado del portal y `FAIL` TCP en `siregar-app` por bloqueo externo (`docs/27`). Pendiente registrar los hosts reales adicionales y cerrar esas dependencias.
 
 - **Bloque 6 — Continuidad DR, 17 pruebas y cierre**
   - `[~]` **6.1** Simulacros DR cronometrados (`RTO=16s`, `docs/11` / `9d6c3c3`) y copia externa `D:\respaldo` verificados; falta réplica fuera de sitio institucional si se exige.
@@ -87,7 +87,7 @@
 |---|---|---|---|---|---|---|
 | 2.1 | Alta de cuentas nominales con MFA y prueba de baja/revocación | B/C | Lista nominal aprobada de administradores, operadores y auditores | Añadir usuarios en `auth/users.yml` (hash Argon2id); enrolar TOTP presencialmente (`auth/scripts/enrolar-totp.sh`). Crear usuario de prueba, validar login 2FA, luego retirarlo de `users.yml`, recrear `gamea-authelia` y revocar sesiones/TOTP por CLI | Login 2FA OK para nominales; usuario retirado rechazado (`401`); evidencia en `docs/17` | Restaurar respaldo previo de `users.yml` y recrear `gamea-authelia` |
 | 2.2 | Inventario real + Dashboard de salud y auditoría (`/admin` v2 lectura enriquecida) | C | **Cerrado 2026-12-22** (`docs/25-panel-v2-readonly.md`, commits `1cd1909`, `8e2b62c`) | Rol PostgreSQL `pki_admin_ro` solo lectura, dashboard `auth/app-admin/` v2 desplegado, `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0` | `17` certs parseados, `POST` → `405`, RBAC verificado | Tag `rollback-20261222T040646Z` (`docs/25` §5) |
-| 2.3 | Habilitar acciones interactivas de escritura (solicitudes, aprobación, emisión y revocación) | C | 2.2 validado + aprobación expresa + provisioner dedicado + CSRF/Origin | Implementar endpoints `POST` con CSRF + RBAC, base SQLite/PostgreSQL de solicitudes, integración server-side con `step-ca` para emisión/revocación y registro obligatorio en `audit.log` | Solicitud aprobada emite y audita; revocación actualiza estado; peticiones sin CSRF o sin rol `pki-admins` devuelven `403` | Desactivar provisioner dedicado y revertir `auth/app-admin/` a v1 solo lectura (`405` en POST) |
+| 2.3 | Flujo de solicitudes/aprobación y gestión de hosts (`/admin` v3, ejecución local) | C | 2.2 validado + autorización de ventana; implementación desplegada 2026-12-27 (`docs/30`) sin provisioner en la app | Endpoints `POST` con CSRF/Origin y RBAC, solicitudes en `/data/admin-requests.db`, hosts en `/data/hosts-inventario.json`, auditoría en `/data/audit.log` y generación de comando `step` para solicitudes aprobadas | **Desplegado y validado:** `OK=30 WARN=0 FAIL=0`; pestañas y rutas presentes; pendiente comprobación visual con 2FA. La emisión/revocación directa desde el panel sigue pendiente de provisioner dedicado y custodia | Tag `gamea-pki-admin:rollback-20261227T032029Z`; retirar o revertir según `docs/30` §5 |
 
 ---
 
