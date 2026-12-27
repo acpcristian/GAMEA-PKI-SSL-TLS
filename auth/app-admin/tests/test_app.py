@@ -291,7 +291,11 @@ class PanelTest(unittest.TestCase):
         self.assertEqual([e['success'] for e in data['entries']], [False])
 
     def test_dashboard_se_renderiza(self):
-        self.assertEqual(self.get('/').status_code, 200)
+        html = self.get('/').data.decode('utf-8')
+        self.assertIn('function groupByDomain', html)
+        self.assertIn('function renderInventoryGroup', html)
+        self.assertIn('group-detail', html)
+        self.assertIn('emisiones', html)
 
     def test_dashboard_compatible_con_csp(self):
         """La CSP solo admite bloques con nonce: nada en línea ni de otros sitios."""

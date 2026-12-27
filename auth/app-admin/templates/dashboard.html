@@ -132,6 +132,11 @@
     .linkish { border: 0; background: none; color: var(--accent); padding: 0; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
     .meter { width: 120px; height: 6px; border-radius: 3px; background: var(--line); margin-top: 6px; overflow: hidden; }
     .meter div { height: 100%; background: var(--warn); border-radius: 3px; }
+    .group-detail { display: grid; gap: 8px; }
+    .group-detail details { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 9px 12px; }
+    .group-detail summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+    .group-detail dl { margin-top: 10px; }
+    .provisioners { overflow-wrap: anywhere; }
 
     dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 18px; margin: 0; }
     dt { color: var(--ink-2); font-size: 13px; }
@@ -208,7 +213,7 @@
     <div class="cols">
       <div class="stack">
         <div class="panel">
-          <header><h2>Certificados que requieren atención</h2><p>Por vencer en 30 días o menos, y vencidos. Excluye registros de prueba/diagnóstico clasificados.</p></header>
+          <header><h2>Certificados que requieren atención</h2><p>Por vencer en 30 días o menos, y vencidos, agrupados por dominio. Excluye registros de prueba/diagnóstico clasificados.</p></header>
           <div class="scroll"><table>
             <thead><tr><th>Certificado</th><th>Vence</th><th>Estado</th></tr></thead>
             <tbody id="health-alerts"></tbody>
@@ -232,7 +237,7 @@
 
   <section id="tab-inventario" class="tab">
     <div class="page-head">
-      <div><h1>Certificados</h1><p class="lead">Inventario de lo emitido por la CA, ordenado por fecha de vencimiento. Excluye registros de prueba/diagnóstico.</p></div>
+      <div><h1>Certificados</h1><p class="lead">Inventario de lo emitido por la CA, ordenado por fecha de vencimiento y agrupado por dominio. Excluye registros de prueba/diagnóstico; despliegue un dominio para ver cada emisión.</p></div>
       <span class="muted small" id="inv-updated"></span>
     </div>
     <div class="counts" id="inv-summary" hidden></div>
@@ -504,6 +509,49 @@
     return state(known[0], known[1]);
   }
 
+  var STATUS_PRIORITY = { active: 1, expiring: 2, revoked: 3, expired: 4 };
+
+  // Agrupa por dominio conservando el orden de la API (más urgente primero).
+  function groupByDomain(items) {
+    var groups = [];
+    var byKey = {};
+    items.forEach(function (item) {
+      var key = item.cn || ((item.sans || {}).dns || [])[0] || '(sin nombre)';
+      if (!byKey[key]) {
+        byKey[key] = { cn: key, items: [], allCurrent: true, provisioners: [] };
+        groups.push(byKey[key]);
+      }
+      var group = byKey[key];
+      group.items.push(item);
+      if (item.status !== 'active' && item.status !== 'expiring') { group.allCurrent = false; }
+      if (item.provisioner && group.provisioners.indexOf(item.provisioner) === -1) {
+        group.provisioners.push(item.provisioner);
+      }
+    });
+    groups.forEach(function (group) {
+      var worst = null;
+      var worstRank = -1;
+      var nearest = null;
+      group.items.forEach(function (item) {
+        var rank = STATUS_PRIORITY[item.status] || 0;
+        if (rank > worstRank) { worst = item.status; worstRank = rank; }
+        if (item.status !== 'revoked' && item.days_left != null &&
+            (nearest === null || item.days_left < nearest.days_left)) {
+          nearest = item;
+        }
+      });
+      group.status = worst || 'active';
+      group.days_left = nearest ? nearest.days_left : null;
+      group.not_after = nearest ? nearest.not_after : (group.items[0] || {}).not_after;
+    });
+    return groups;
+  }
+
+  function emissionLabel(group) {
+    var n = group.items.length;
+    return n + (n === 1 ? ' emisión' : ' emisiones') + (group.allCurrent ? ' vigente' + (n === 1 ? '' : 's') : '');
+  }
+
   function setMessage(id, text, isError) {
     var node = el(id);
     node.textContent = text;
@@ -665,22 +713,26 @@
     renderCounts('health-counts', inv.summary, null, openInventory);
 
     var alertsBody = el('health-alerts');
-    var alerts = inv.alerts || [];
+    var alerts = groupByDomain(inv.alerts || []);
     if (inv.error) { emptyRow(alertsBody, 3, 'Inventario no disponible: ' + inv.error); }
     else if (!alerts.length) { emptyRow(alertsBody, 3, 'Ningún certificado requiere atención.'); }
     else {
       clear(alertsBody);
-      alerts.forEach(function (a) {
-        var due = make('td', 'nowrap', [fmtDays(a.days_left), make('small', '', fmtDate(a.not_after))]);
-        if (a.status === 'expiring') {
+      alerts.forEach(function (group) {
+        var countLabel = group.items.length === 1
+          ? (group.items[0].serial || '')
+          : emissionLabel(group);
+        var due = make('td', 'nowrap', [fmtDays(group.days_left), make('small', '', fmtDate(group.not_after))]);
+        if (group.status === 'expiring' && group.days_left != null) {
           var fill = make('div');
-          fill.style.width = Math.max(4, Math.min(100, a.days_left / EXPIRY_WINDOW_DAYS * 100)) + '%';
+          fill.style.width = Math.max(4, Math.min(100, group.days_left / EXPIRY_WINDOW_DAYS * 100)) + '%';
           var meter = make('div', 'meter', fill);
           meter.setAttribute('aria-hidden', 'true');
           due.appendChild(meter);
         }
         alertsBody.appendChild(make('tr', '', [
-          make('td', 'name', [a.cn || '—', make('small', 'mono', a.serial || '')]), due, make('td', '', certState(a.status))
+          make('td', 'name', [group.cn || '—', make('small', group.items.length === 1 ? 'mono' : '', countLabel)]),
+          due, make('td', '', certState(group.status))
         ]));
       });
     }
@@ -731,7 +783,7 @@
   }
 
   // ---- Certificados -----------------------------------------------------
-  function certDetail(item) {
+  function certDetailList(item) {
     var sans = item.sans || {};
     var list = make('dl');
     [['SAN', (sans.dns || []).concat(sans.ip || []).join(', ')],
@@ -747,9 +799,85 @@
       list.appendChild(make('dt', '', pair[0]));
       list.appendChild(make('dd', pair[2] || '', pair[1]));
     });
-    var td = make('td', '', list);
+    return list;
+  }
+
+  function certDetail(item) {
+    var td = make('td', '', certDetailList(item));
     td.colSpan = 5;
     return make('tr', 'detail', td);
+  }
+
+  function certDueCell(item) {
+    return make('td', 'nowrap', [
+      item.status === 'revoked' ? '' : fmtDays(item.days_left), make('small', '', fmtDate(item.not_after))
+    ]);
+  }
+
+  function renderInventoryGroup(tbody, group) {
+    if (group.items.length === 1) {
+      var item = group.items[0];
+      var names = ((item.sans || {}).dns || []).concat((item.sans || {}).ip || [])
+        .filter(function (name) { return name !== item.cn; });
+      var toggle = make('button', 'linkish', 'Ver detalle');
+      toggle.type = 'button';
+      toggle.setAttribute('aria-expanded', 'false');
+      var row = make('tr', '', [
+        make('td', 'name', [item.cn || '—', names.length ? make('small', '', names.join(', ')) : '']),
+        certDueCell(item),
+        make('td', '', certState(item.status)),
+        make('td', '', item.provisioner || '—'),
+        make('td', 'nowrap', toggle)
+      ]);
+      var detail = certDetail(item);
+      detail.hidden = true;
+      toggle.addEventListener('click', function () {
+        detail.hidden = !detail.hidden;
+        toggle.textContent = detail.hidden ? 'Ver detalle' : 'Ocultar';
+        toggle.setAttribute('aria-expanded', String(!detail.hidden));
+      });
+      tbody.appendChild(row);
+      tbody.appendChild(detail);
+      return;
+    }
+
+    var names = [];
+    group.items.forEach(function (item) {
+      ((item.sans || {}).dns || []).concat((item.sans || {}).ip || []).forEach(function (name) {
+        if (name !== group.cn && names.indexOf(name) === -1) { names.push(name); }
+      });
+    });
+    var label = emissionLabel(group);
+    var groupToggle = make('button', 'linkish', 'Ver ' + group.items.length + ' emisiones');
+    groupToggle.type = 'button';
+    groupToggle.setAttribute('aria-expanded', 'false');
+    var groupRow = make('tr', '', [
+      make('td', 'name', [group.cn || '—', make('small', '', label + (names.length ? ' · ' + names.join(', ') : ''))]),
+      make('td', 'nowrap', [group.days_left == null ? '—' : fmtDays(group.days_left), make('small', '', fmtDate(group.not_after))]),
+      make('td', '', certState(group.status)),
+      make('td', 'provisioners', group.provisioners.length ? group.provisioners.join(', ') : '—'),
+      make('td', 'nowrap', groupToggle)
+    ]);
+    var detailBox = make('div', 'group-detail');
+    group.items.forEach(function (item, index) {
+      var heading = '#' + (index + 1) + ' · ' + (item.serial || '—') + ' · ' + fmtDays(item.days_left) +
+        ' · ' + (item.provisioner || '—');
+      var emission = make('details');
+      emission.appendChild(make('summary', '', heading));
+      emission.appendChild(certDetailList(item));
+      detailBox.appendChild(emission);
+    });
+    var detailTd = make('td', '', detailBox);
+    detailTd.colSpan = 5;
+    var groupDetail = make('tr', 'detail', detailTd);
+    groupDetail.hidden = true;
+    groupToggle.addEventListener('click', function () {
+      groupDetail.hidden = !groupDetail.hidden;
+      groupToggle.textContent = groupDetail.hidden ? 'Ver ' + group.items.length + ' emisiones' : 'Ocultar emisiones';
+      groupToggle.setAttribute('aria-expanded', String(!groupDetail.hidden));
+    });
+    tbody.appendChild(groupRow);
+    tbody.appendChild(groupDetail);
   }
 
   function renderInventory(data) {
@@ -768,29 +896,7 @@
     var tbody = el('inventory-body');
     if (!items.length) { emptyRow(tbody, 5, 'Ningún certificado coincide con la búsqueda.'); return; }
     clear(tbody);
-    items.forEach(function (item) {
-      var names = ((item.sans || {}).dns || []).concat((item.sans || {}).ip || [])
-        .filter(function (name) { return name !== item.cn; });
-      var toggle = make('button', 'linkish', 'Ver detalle');
-      toggle.type = 'button';
-      toggle.setAttribute('aria-expanded', 'false');
-      var row = make('tr', '', [
-        make('td', 'name', [item.cn || '—', names.length ? make('small', '', names.join(', ')) : '']),
-        make('td', 'nowrap', [item.status === 'revoked' ? '' : fmtDays(item.days_left), make('small', '', fmtDate(item.not_after))]),
-        make('td', '', certState(item.status)),
-        make('td', '', item.provisioner || '—'),
-        make('td', 'nowrap', toggle)
-      ]);
-      var detail = certDetail(item);
-      detail.hidden = true;
-      toggle.addEventListener('click', function () {
-        detail.hidden = !detail.hidden;
-        toggle.textContent = detail.hidden ? 'Ver detalle' : 'Ocultar';
-        toggle.setAttribute('aria-expanded', String(!detail.hidden));
-      });
-      tbody.appendChild(row);
-      tbody.appendChild(detail);
-    });
+    groupByDomain(items).forEach(function (group) { renderInventoryGroup(tbody, group); });
   }
 
   async function loadInventory() {
