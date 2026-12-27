@@ -32,6 +32,7 @@ Infraestructura centralizada de gestión de certificados SSL/TLS para el **Gobie
 - `docs/28-ventana-despliegue-correcciones-panel.md`: Ventana de correcciones del panel y del portal (ejecutada 2026-12-23; despliegue, validación y rollback).
 - `docs/29-ventana-actualizacion-hardening.md`: Ventana clase C del 2026-12-24 (paquetes/Docker `29.10.2`, SSH, `fail2ban`, `auditd`, incidencias corregidas y pendientes).
 - `docs/30-ventana-solicitudes-hosts-panel.md`: Ventana clase C del 2026-12-27 (despliegue del panel v3 con pestañas Solicitudes y Hosts, validación y rollback).
+- `docs/31-clasificacion-pruebas-inventario-panel.md`: Clasificación explícita de certificados de prueba/diagnóstico (opción A), exclusión de alertas/resumen/inventario visible y evidencia de despliegue del 2026-12-27.
 - `auth/`: Authelia para `/auth` y `/admin` (configuración, compose aislado, middleware, rutas de secretos y rollback) y la app administrativa `auth/app-admin/`. `/auth` desplegado el 2026-12-13; panel v1 de solo lectura desplegado el 2026-12-16 (`docs/16` §14.5–14.7).
 - `auth/scripts/ventana-authelia.sh`: Activación controlada de `/auth` con preflight, respaldo y rollback; dry-run por defecto.
 - `auth/scripts/prueba-restauracion.sh`: Restauración aislada de Authelia (B2) y control negativo (B3), sin tocar producción.
