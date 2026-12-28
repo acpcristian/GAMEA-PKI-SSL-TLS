@@ -1,5 +1,15 @@
 # 20. Estado consolidado de pendientes
 
+> **Ventana de kernel ejecutada 2026-12-28T16:15:45Z (`docs/18`):** kernel
+> `6.8.0-163-generic` en ejecución; post-check `2026-12-28T16:26:42Z`
+> **`FAIL=0 WARN=2`**, sin reinicio pendiente; CA, PostgreSQL, portal, Authelia,
+> panel y `coolify-proxy-error-pages` en ejecución; endpoints y NTP OK.
+> Respaldo previo `gamea-stepca-20261228-161547.tar.gz.gpg`; evidencia
+> `/var/backups/gamea-pki/ventana-kernel-20261228T161545Z/`. **Pendiente revisar
+> WARN:** cambio de contenedores/imágenes vs estado previo, `coolify`
+> `unhealthy`/Coolify local `000`, y confirmar versiones de `linux-firmware` y
+> `linux-headers-generic`.
+
 > **Ventana clase C ejecutada 2026-12-24T04:46–05:04Z (`docs/29`):**
 > actualización de paquetes (154 actualizables al inicio; 4 de kernel/firmware
 > retenidos para ventana separada) y Docker `29.10.2` / containerd `2.4.3`
@@ -13,9 +23,10 @@
 > `coolify-proxy-error-pages` (`10.0.1.2`); los 11 contenedores quedaron
 > activos/sanos y `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0`. Respaldo previo
 > `gamea-stepca-20261224-044618.tar.gz.gpg` verificado (`--restore-test`: 2/1) y
-> copiado a `D:\respaldo` con hash coincidente. **Pendientes:** reboot por
-> `libc6`/`apparmor`; kernel/firmware `6.8.0-163` y `linux-firmware` en ventana
-> separada; deshabilitar autenticación SSH por contraseña tras validar clave;
+> copiado a `D:\respaldo` con hash coincidente. **Pendientes al cierre de esa
+> ventana:** reboot por `libc6`/`apparmor` y kernel/firmware `6.8.0-163`
+> (atendidos en la ventana de kernel del 2026-12-28, ver bloque superior);
+> deshabilitar autenticación SSH por contraseña tras validar clave;
 > limpieza autorizada de `/tmp/gamea-export-20261224T041435Z`; rotar y retirar
 > la cuenta temporal `certificado`. Evidencia en
 > `/var/backups/gamea-pki/ventana-clase-c-20261224T0451Z/`.
@@ -167,7 +178,7 @@ cuenta nominal de administración sigue siendo `cponce`.
 | Rotar la passphrase del provisioner de clientes y confirmar el retiro de la clave SSH temporal | C/A | **Hecho 2026-12-22T02:29–02:30Z.** Provisioner real `clientes` (no existe `certificado`): misma clave (`kid X94e…`) re-cifrada con passphrase nueva y archivo reemplazado atómicamente; emisión/revocación OK, passphrase anterior rechazada, `gamea-pki-portal-tls.service` sin error. Clave SSH temporal `gamea-pki-admin@ssl.ca` (`SHA256:0+V1…`) retirada; solo queda `coolify` (`SHA256:tfZ3…`); `sshd -t` OK y acceso con la clave retirada denegado. Procedimiento corregido en `docs/23` §7.2 y `docs/05`. **2026-12-22:** passphrase nueva validada contra `encryptedKey` de `clientes` (`NEW_PASSPHRASE_OK`); copia temporal anterior rechazada (`OLD_REJECTED`) y destruida con `shred -u`; `secrets-backup/` vacío. Pendiente: distribuir la passphrase nueva a operadores por canal seguro/presencial |
 | Confirmar el escaneo nativo de Coolify sobre las imágenes nuevas `ea2107a` | A | **Hecho 2026-12-22 02:38–02:43Z:** portal `ok` (02:43:16Z), PostgreSQL `ok` (02:38:37Z), CA `update_available` (02:41:03Z). Resumen app: 46 problemas (9 C / 37 H), 0 explotados (antes 58: 11 C / 47 H). El residuo es Go embebido; el estado persistirá hasta `0.31.1` estable. Grype manual: 5 C / 34 H / 12 M / 1 B |
 | Actualizar el pie del portal desplegado (`step-ca:0.31.0`) | B | **Hecho 2026-12-22.** Tras el deploy `dfbh58pe2r7i3a78ojaszjns`, `http://panelssl.172.16.100.120.sslip.io/`, `http://ssl.ca.elalto.gob.bo/` y `https://ssl.ca.elalto.gob.bo/` responden `200` mostrando `step-ca:0.31.0` |
-| Reinicio/parcheo de host y kernel | C | **Hecho** 2026-12-15 (`docs/18`); **2026-12-24:** ventana clase C de paquetes/Docker/SSH/`fail2ban`/`auditd` ejecutada (`docs/29`); reboot pendiente por `libc6`/`apparmor` y kernel/firmware `6.8.0-163` en ventana separada. **Preparación 2026-12-28:** `preflight-ventana-kernel.sh` y `ventana-kernel.sh` usan `TARGET_KERNEL=6.8.0-163-generic` por defecto; `post-ventana-kernel.sh` valida `gamea-pki-admin` (`healthy`), `coolify-proxy-error-pages` y `/admin/` 302; `.gitignore` cubre `scripts/__pycache__/` y `ssh-backup/` para que el repo quede limpio en la ventana. **Preflight de preparación 2026-12-28T14:35:38Z:** `/root/gamea-pki` en `2eb128e`, `git status` limpio, `FAIL=0 WARN=3` (objetivo `6.8.0-163` aún no instalado; sin `SSH_CLIENT`; `apt` caché con 0 actualizables), contenedores/endpoints/certificado/respaldo/`/boot`/NTP OK. **Verificación apt 2026-12-28:** repo en `4282616`; `apt-get update` OK; candidatos confirmados `linux-image-generic 6.8.0-163.163`, `linux-generic`/`linux-headers-generic 6.8.0-163.163` y `linux-firmware 20240318.git3b128b60.0ubuntu3.1`. Pendiente autorización expresa/ventana y ejecución con `--upgrade`. Mantener ventanas periódicas de parcheo |
+| Reinicio/parcheo de host y kernel | C | **Hecho** 2026-12-15 (`docs/18`); **2026-12-24:** ventana clase C de paquetes/Docker/SSH/`fail2ban`/`auditd` ejecutada (`docs/29`); reboot pendiente por `libc6`/`apparmor` y kernel/firmware `6.8.0-163` en ventana separada. **Preparación 2026-12-28:** `preflight-ventana-kernel.sh` y `ventana-kernel.sh` usan `TARGET_KERNEL=6.8.0-163-generic` por defecto; `post-ventana-kernel.sh` valida `gamea-pki-admin` (`healthy`), `coolify-proxy-error-pages` y `/admin/` 302; `.gitignore` cubre `scripts/__pycache__/` y `ssh-backup/` para que el repo quede limpio en la ventana. **Preflight de preparación 2026-12-28T14:35:38Z:** `/root/gamea-pki` en `2eb128e`, `git status` limpio, `FAIL=0 WARN=3` (objetivo `6.8.0-163` aún no instalado; sin `SSH_CLIENT`; `apt` caché con 0 actualizables), contenedores/endpoints/certificado/respaldo/`/boot`/NTP OK. **Verificación apt 2026-12-28:** repo en `4282616`; `apt-get update` OK; candidatos confirmados `linux-image-generic 6.8.0-163.163`, `linux-generic`/`linux-headers-generic 6.8.0-163.163` y `linux-firmware 20240318.git3b128b60.0ubuntu3.1`. **Ventana ejecutada 2026-12-28T16:15:45Z:** respaldo `gamea-stepca-20261228-161547.tar.gz.gpg`; post-check 16:26:42Z `FAIL=0 WARN=2`; `uname -r=6.8.0-163-generic`; sin reboot pendiente; CA/DB/portal/Authelia/panel/error-pages y endpoints OK; NTP OK; certificado vigente hasta 2027-01-26. **Pendiente revisar WARN:** cambio de contenedores/imágenes vs estado previo, `coolify` `unhealthy`/Coolify local `000` y confirmar versiones `linux-firmware`/`linux-headers-generic`. Mantener ventanas periódicas de parcheo |
 | Prueba de scripts PowerShell en Windows Server real | B | `windows/solicitar-certificado.ps1` y `windows/renovar-certificado.ps1`; falta probar en un Windows Server real (PS 5.1). **2026-12-23:** corregido en `renovar-certificado.ps1` el orden de flags de `step ca renew` (`--force --ca-url --root` antes de `<crt> <key>`), añadidas precondiciones, RNG criptográfico y limpieza garantizada; opciones de `step` reordenadas en los tres scripts; parser Windows PowerShell 5.1 `PASS` en `windows/*.ps1`. Reintento de conectividad 2026-12-22 desde `srv-sslpanel` a `172.16.0.41:9000` (timeout 5 s): sin respuesta TCP, ruta vía `172.16.100.65`; confirmar firewall/segmento con el administrador de red |
 | Cierre de matriz `docs/17` §4 y criterios de aceptación | A | Actualizado con evidencia del 2026-12-16; mantener al día con cada prueba |
 

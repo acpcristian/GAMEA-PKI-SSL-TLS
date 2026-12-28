@@ -2,16 +2,15 @@
 
 > **Clase C.** Reiniciar el host detiene Docker, la CA y el portal durante el
 > arranque. Requiere ventana, respaldo verificado y aprobación expresa.
-> **Estado:** ventana ejecutada y validada el 2026-12-15T02:57:24Z (`uname -r` = `6.8.0-155-generic`, `FAIL=0 WARN=0`).
-> **Fecha del análisis:** 2026-12-14 (ejecución: 2026-12-15 UTC).
-> **Próxima ventana pendiente (2026-12-28):** el host sigue en
-> `6.8.0-155-generic`; quedan pendientes `linux-generic`/`linux-image-generic`/
-> `linux-headers-generic`/`linux-firmware` (`6.8.0-163`) y el reinicio por
-> `libc6`/`apparmor` (`docs/29` §7). Los scripts usan por defecto
-> `TARGET_KERNEL=6.8.0-163-generic` y la validación posterior incluye
-> `gamea-pki-admin` y `coolify-proxy-error-pages`; **esta ventana aún no se
-> ejecutó**. Preflight de preparación 2026-12-28T14:35:38Z: `FAIL=0 WARN=3`;
-> pendiente autorización expresa.
+> **Estado:** ventana de kernel `20261228T161545Z` ejecutada el 2026-12-28
+> (`uname -r` = `6.8.0-163-generic`; post-check `2026-12-28T16:26:42Z`,
+> **`FAIL=0 WARN=2`**). Evidencia en
+> `/var/backups/gamea-pki/ventana-kernel-20261228T161545Z/`; respaldo previo
+> `gamea-stepca-20261228-161547.tar.gz.gpg`. **WARN abiertos:** cambio del
+> conjunto de contenedores/imágenes respecto al estado previo y `coolify`
+> `unhealthy` / Coolify local `000` (validar desde la estación). La ventana
+> anterior `20261215T025557Z` (2026-12-15) pasó a `6.8.0-155-generic` con
+> `FAIL=0 WARN=0`. **Fecha del análisis inicial:** 2026-12-14.
 
 ## 1. Objetivo
 
@@ -23,6 +22,9 @@ Authelia arranquen con el kernel nuevo. Incluye el reinicio diferido de
 
 No cambia firewall, DNS, certificados, configuración de la CA ni el compose. No
 despliega nada nuevo.
+
+> La ventana del 2026-12-28 reutilizó este procedimiento con
+> `--apply --upgrade --reboot` para instalar y arrancar `6.8.0-163-generic`.
 
 ## 2. Estado actual (evidencia)
 
@@ -156,6 +158,31 @@ Authelia. Comprueba:
 La salida queda en `<WORK_DIR>/post-check.log`; `FAIL>0` cierra la ventana como
 fallida.
 
+#### Evidencia del post-check (2026-12-28T16:26:42Z)
+
+- Ventana `20261228T161545Z`; `uptime` 6 min; respaldo previo
+  `gamea-stepca-20261228-161547.tar.gz.gpg`.
+- Kernel: en ejecución y objetivo `6.8.0-163-generic`; sin
+  `/var/run/reboot-required`.
+- Docker/contenedores: `gamea-step-ca`, `gamea-step-db`, `gamea-pki-portal`,
+  `gamea-authelia`, `gamea-pki-admin` y `coolify-proxy-error-pages` en
+  ejecución; `gamea-pki-admin`, CA, PostgreSQL, portal y Authelia `healthy`;
+  `coolify` en estado `unhealthy`.
+- Endpoints: portal y CA responden; HTTP/HTTPS `/` `200`, `/roots.pem` `200`,
+  `/health` `200`, `/1.0/health` `404`, CA `:9000/health` `200`, `/admin/`
+  `302`, Authelia `/auth/` `200`; Traefik sirve el certificado del archivo
+  (`notAfter=Jan 26 04:26:46 2027 GMT`); NTP sincronizado; sin unidades
+  systemd fallidas.
+- Resultado: **`FAIL=0 WARN=2`**:
+  1. cambió el conjunto de contenedores/imágenes respecto al estado previo
+     (`docker-ps.before` vs `docker-ps.after`);
+  2. Coolify local respondió `000` (`coolify` `unhealthy`); validar desde la
+     estación y revisar el servicio.
+- Evidencia completa:
+  `/var/backups/gamea-pki/ventana-kernel-20261228T161545Z/post-check.log`.
+- Pendiente de confirmación: versiones exactas instaladas de `linux-firmware` y
+  `linux-headers-generic` tras el `--upgrade`, y diagnóstico de los dos WARN.
+
 ## 4. Riesgos y mitigaciones
 
 | Riesgo | Mitigación |
@@ -200,6 +227,7 @@ kernel anterior en GRUB y registrar el incidente.
 | Fecha (UTC) | Responsable | Acción | Resultado | Evidencia |
 |---|---|---|---|---|
 | 2026-12-15T02:57:24Z | `cponce` / `root` | Ventana `20261215T025557Z` (`--apply --reboot` + `--check`) | `FAIL=0 WARN=0`; `uname -r` = `6.8.0-155-generic`; CA, DB, Portal, Authelia, Coolify y NTP OK | `/var/backups/gamea-pki/gamea-stepca-20261215-025557.tar.gz.gpg`, `/var/backups/gamea-pki/ventana-kernel-20261215T025557Z/post-check.log` |
+| 2026-12-28T16:15:45Z (post-check 16:26:42Z) | `root` | Ventana `20261228T161545Z` (`--apply --upgrade --reboot` + `--check`) | `FAIL=0 WARN=2`; `uname -r` = `6.8.0-163-generic`; sin reinicio pendiente; CA/DB/Portal/Authelia/Panel/error-pages y endpoints OK; NTP OK. WARN: cambio de contenedores/imágenes vs estado previo; `coolify` `unhealthy` y Coolify local `000` | `/var/backups/gamea-pki/gamea-stepca-20261228-161547.tar.gz.gpg`, `/var/backups/gamea-pki/ventana-kernel-20261228T161545Z/post-check.log` |
 
 ## 7. Referencias
 
