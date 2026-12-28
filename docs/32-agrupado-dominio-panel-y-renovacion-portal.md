@@ -8,6 +8,8 @@
 > se revocaron certificados.
 > Commit del panel: `886dd7c` (`feat(panel): agrupar certificados por dominio en
 > resumen e inventario`).
+> **Confirmación visual:** 2026-12-28, operador con sesión 2FA real en
+> `/admin/`: el dominio aparece agrupado en una sola fila.
 > Evidencia de despliegue: `/var/backups/gamea-pki/app-admin-20261227T040025Z/`.
 
 ---
@@ -190,9 +192,10 @@ El timer se ejecutó según su programación, sin forzar el script:
 
 ## 8. Pendientes y siguiente paso
 
-1. Confirmación visual del operador con sesión 2FA real en
-   `https://ssl.ca.elalto.gob.bo/admin/`: una fila para
-   `ssl.ca.elalto.gob.bo` y, al desplegarla, las cuatro emisiones.
+1. **Hecho 2026-12-28:** el operador confirmó visualmente con sesión 2FA real
+   en `https://ssl.ca.elalto.gob.bo/admin/` que el dominio
+   `ssl.ca.elalto.gob.bo` aparece agrupado en una sola fila y que el detalle
+   desplegable conserva las emisiones.
 2. Revisar el umbral de «por vencer» del panel cuando el certificado portal
    tiene exactamente 30 días de vigencia (actualmente se marca `expiring`
    desde su emisión); cualquier cambio de umbral es una decisión separada.
