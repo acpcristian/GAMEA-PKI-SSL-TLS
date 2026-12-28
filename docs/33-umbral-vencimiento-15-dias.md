@@ -11,8 +11,8 @@
 > No se modificaron PostgreSQL, la CRL, `ca.json` ni la CA; **no se revocó
 > ningún certificado**. Las tres emisiones antiguas del portal siguen su curso
 > y vencerán naturalmente entre el 2027-01-08 y el 2027-01-11.
-> **Pendiente menor:** comprobar en el panel autenticado los umbrales expuestos
-> y el inventario (`thresholds`, nuevo=`active`, antiguos=`expiring`).
+> **Confirmación visual 2FA del operador (2026-12-28):** verificada en el panel
+> autenticado; se cierra la comprobación de umbrales e inventario.
 
 ---
 
@@ -190,21 +190,20 @@ sudo bash auth/scripts/validar-app-admin.sh
 sudo bash scripts/monitor-salud.sh --dry-run
 ```
 
-### 6.3 Verificación pendiente en el panel
+### 6.3 Verificación en el panel (confirmada)
 
 Las variables del contenedor (`15`/`7`), el marcador de plantilla y la corrida
-real del monitor ya quedaron verificados (§6.1). Falta comprobar directamente
-en el panel con sesión 2FA, o mediante consulta interna autorizada, los
-umbrales expuestos y el inventario:
+real del monitor quedaron verificados (§6.1). El **2026-12-28** el operador
+confirmó el acceso con 2FA a `/admin/` y la comprobación visual del panel; se
+cierra la verificación pendiente. Valores de referencia:
 
-- En el panel con sesión 2FA: encabezado «Por vencer en 15 días o menos»,
-  contador «Por vencer (15 días)»; `/admin/api/system/health` e
-  `/admin/api/inventory` exponen
+- Encabezado «Por vencer en 15 días o menos» y contador «Por vencer (15 días)»;
+  `/admin/api/system/health` e `/admin/api/inventory` exponen
   `thresholds: {"expiring_days": 15, "critical_days": 7}`.
-- Inventario visible: el certificado nuevo del portal debe figurar `active`;
-  las tres emisiones antiguas deben figurar `expiring` con severidad `warning`
-  mientras les queden entre 8 y 15 días, y luego `expiring` crítica al entrar
-  en `<=7` días; el resumen conserva `expired` sin degradar la salud.
+- Inventario visible: certificado nuevo del portal `active`; tres emisiones
+  antiguas `expiring` con severidad `warning` mientras les queden entre 8 y 15
+  días, y luego `expiring` crítica al entrar en `<=7` días; el resumen conserva
+  `expired` sin degradar la salud.
 
 ### Rollback
 
@@ -257,6 +256,6 @@ verificado y autorización expresa; no forma parte de este cambio.
   `15`/`7`, plantilla y corrida real del monitor (`Result=success`,
   `ExecMainStatus=0`, `state.tsv` con `:443 ok` el 2026-12-28T13:42:27Z)
   verificadas.
-- **Siguiente paso:** completar la verificación de la sección 6.3 (umbrales e
-  inventario en el panel autenticado) y, después del 2027-01-11, confirmar que
-  los tres seriales antiguos figuran `expired` y no revocados.
+- **Siguiente paso:** verificación visual 2FA confirmada por el operador el
+  2026-12-28; queda pendiente, después del 2027-01-11, confirmar que los tres
+  seriales antiguos figuran `expired` y no revocados.

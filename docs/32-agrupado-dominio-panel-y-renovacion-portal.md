@@ -204,8 +204,9 @@ El timer se ejecutó según su programación, sin forzar el script:
    `OK=30 WARN=0 FAIL=0`, contenedor con `EXPIRY_WARN_DAYS=15` y
    `EXPIRY_CRIT_DAYS=7`, monitor `--dry-run` `FAIL=0 WARN=0` y corrida real
    `Result=success`/`ExecMainStatus=0` con `state.tsv` en `:443 ok`
-   (2026-12-28T13:42:27Z, sin `warn:30`). Evidencia en `docs/33` §6; queda la
-   comprobación visual/API de umbrales e inventario en el panel autenticado.
+   (2026-12-28T13:42:27Z, sin `warn:30`). Evidencia en `docs/33` §6.
+   **Confirmación visual 2FA del operador (2026-12-28):** `/admin/` confirmado
+   con 2FA; comprobación visual de umbrales e inventario cerrada.
 3. Dejar que las emisiones antiguas venzan naturalmente (8–11 de enero de 2027)
    y conservar los respaldos de renovación según la política de 5 pares.
 4. Repetir la auditoría de solo lectura del timer tras la siguiente ejecución

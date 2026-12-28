@@ -101,15 +101,15 @@ para `2026-12-27T04:26:29Z`; confirmar que renueve antes de la fecha límite.
 
 Se abrió `https://ssl.ca.elalto.gob.bo/admin/` en el navegador de la estación de
 trabajo. La sesión exige autenticación 2FA del operador; no se solicitaron ni
-registraron contraseñas, TOTP, cookies ni tokens. La comprobación visual autenticada
-de las pestañas **Solicitudes** y **Hosts** queda pendiente de que el operador inicie
-sesión y confirme la carga de ambas pestañas.
+registraron contraseñas, TOTP, cookies ni tokens. **El 2026-12-28 el operador
+confirmó el acceso con 2FA a `/admin/` y la comprobación visual del panel; se
+cierra la verificación pendiente de las pestañas Solicitudes y Hosts.**
 
 ## 4. Riesgos y pendientes
 
-- **Verificación funcional autenticada:** pendiente de sesión 2FA real del operador;
-  la evidencia técnica actual es despliegue `healthy`, plantilla y rutas presentes,
-  y `validar-app-admin.sh` sin fallos.
+- **Verificación funcional autenticada:** confirmada por el operador el 2026-12-28
+  con sesión 2FA en `/admin/`; la evidencia técnica es despliegue `healthy`,
+  plantilla y rutas presentes, y `validar-app-admin.sh` sin fallos.
 - **Certificado del portal:** `ssl.ca.elalto.gob.bo` vence el 2027-01-11 (14 días al
   2026-12-27). Verificar la renovación automática del timer y, si no se renueva,
   escalar en ventana autorizada.
@@ -163,4 +163,4 @@ Git si además se quiere retirar el código v3 del repositorio.
 | Validación | `OK=30 WARN=0 FAIL=0`; `PREFLIGHT_RC=0`; `APPLY_RC=0` |
 | Inventario hosts | `OK=0 WARN=1 FAIL=1` (WARN vencimiento 14 días; FAIL TCP `siregar-app`, bloqueo externo `docs/27`) |
 | CA/DB/portal | Sin cambios; CA `0.31.0`, `/health` `{"status":"ok"}`; 11 contenedores activos |
-| Rollback ejecutado | No; ventana cerrada técnicamente, pendiente confirmación visual 2FA del operador |
+| Rollback ejecutado | No; ventana cerrada técnicamente; confirmación visual 2FA del operador confirmada 2026-12-28 |
