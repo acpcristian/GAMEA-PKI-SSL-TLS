@@ -167,21 +167,33 @@ fallida.
 - Docker/contenedores: `gamea-step-ca`, `gamea-step-db`, `gamea-pki-portal`,
   `gamea-authelia`, `gamea-pki-admin` y `coolify-proxy-error-pages` en
   ejecución; `gamea-pki-admin`, CA, PostgreSQL, portal y Authelia `healthy`;
-  `coolify` en estado `unhealthy`.
+  `coolify` en estado `unhealthy`; `coolify-db` (`postgres:15-alpine`) está
+  `exited (128)` y desapareció de `docker ps`.
 - Endpoints: portal y CA responden; HTTP/HTTPS `/` `200`, `/roots.pem` `200`,
   `/health` `200`, `/1.0/health` `404`, CA `:9000/health` `200`, `/admin/`
   `302`, Authelia `/auth/` `200`; Traefik sirve el certificado del archivo
   (`notAfter=Jan 26 04:26:46 2027 GMT`); NTP sincronizado; sin unidades
   systemd fallidas.
 - Resultado: **`FAIL=0 WARN=2`**:
-  1. cambió el conjunto de contenedores/imágenes respecto al estado previo
-     (`docker-ps.before` vs `docker-ps.after`);
-  2. Coolify local respondió `000` (`coolify` `unhealthy`); validar desde la
-     estación y revisar el servicio.
+  1. cambió el conjunto de contenedores/imágenes respecto al estado previo:
+     el `diff` confirma que la única diferencia es la ausencia de `coolify-db`
+     en `docker-ps.after`;
+  2. Coolify local respondió `000` y `coolify` figura `unhealthy`, coherente con
+     la caída de `coolify-db`.
+- Diagnóstico de `coolify-db`: `docker inspect` reporta `status=exited`,
+  `exit=128`, `err=failed to set up container networking: Address already in
+  use`. Causa probable: colisión de su IP estática `10.0.1.3` (`docs/26` §4)
+  con otro contenedor de la red `coolify` que la obtuvo primero al arrancar
+  Docker; confirmar qué contenedor la ocupa con `docker network inspect coolify`
+  antes de recuperar.
+- Versiones confirmadas tras `--upgrade`: `linux-image-generic`,
+  `linux-generic` y `linux-headers-generic` `6.8.0-163.163`; `linux-firmware`
+  `20240318.git3b128b60.0ubuntu3.1`.
 - Evidencia completa:
   `/var/backups/gamea-pki/ventana-kernel-20261228T161545Z/post-check.log`.
-- Pendiente de confirmación: versiones exactas instaladas de `linux-firmware` y
-  `linux-headers-generic` tras el `--upgrade`, y diagnóstico de los dos WARN.
+- Pendiente: identificar el contenedor que ocupa `10.0.1.3`, recuperar
+  `coolify-db` con autorización y corregir de forma permanente las IP estáticas
+  de los contenedores de la red `coolify`.
 
 ## 4. Riesgos y mitigaciones
 
@@ -227,7 +239,7 @@ kernel anterior en GRUB y registrar el incidente.
 | Fecha (UTC) | Responsable | Acción | Resultado | Evidencia |
 |---|---|---|---|---|
 | 2026-12-15T02:57:24Z | `cponce` / `root` | Ventana `20261215T025557Z` (`--apply --reboot` + `--check`) | `FAIL=0 WARN=0`; `uname -r` = `6.8.0-155-generic`; CA, DB, Portal, Authelia, Coolify y NTP OK | `/var/backups/gamea-pki/gamea-stepca-20261215-025557.tar.gz.gpg`, `/var/backups/gamea-pki/ventana-kernel-20261215T025557Z/post-check.log` |
-| 2026-12-28T16:15:45Z (post-check 16:26:42Z) | `root` | Ventana `20261228T161545Z` (`--apply --upgrade --reboot` + `--check`) | `FAIL=0 WARN=2`; `uname -r` = `6.8.0-163-generic`; sin reinicio pendiente; CA/DB/Portal/Authelia/Panel/error-pages y endpoints OK; NTP OK. WARN: cambio de contenedores/imágenes vs estado previo; `coolify` `unhealthy` y Coolify local `000` | `/var/backups/gamea-pki/gamea-stepca-20261228-161547.tar.gz.gpg`, `/var/backups/gamea-pki/ventana-kernel-20261228T161545Z/post-check.log` |
+| 2026-12-28T16:15:45Z (post-check 16:26:42Z) | `root` | Ventana `20261228T161545Z` (`--apply --upgrade --reboot` + `--check`) | `FAIL=0 WARN=2`; `uname -r` = `6.8.0-163-generic`; paquetes de kernel `6.8.0-163.163` y `linux-firmware 20240318.git3b128b60.0ubuntu3.1`; sin reinicio pendiente; CA/DB/Portal/Authelia/Panel/error-pages y endpoints OK; NTP OK. WARN: `coolify-db` `exited (128)` por `Address already in use` (probable colisión IP `10.0.1.3`), `coolify` `unhealthy` y Coolify local `000` | `/var/backups/gamea-pki/gamea-stepca-20261228-161547.tar.gz.gpg`, `/var/backups/gamea-pki/ventana-kernel-20261228T161545Z/post-check.log` |
 
 ## 7. Referencias
 
