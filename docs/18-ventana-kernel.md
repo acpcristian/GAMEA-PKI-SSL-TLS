@@ -2,15 +2,18 @@
 
 > **Clase C.** Reiniciar el host detiene Docker, la CA y el portal durante el
 > arranque. Requiere ventana, respaldo verificado y aprobación expresa.
-> **Estado:** ventana de kernel `20261228T161545Z` ejecutada el 2026-12-28
-> (`uname -r` = `6.8.0-163-generic`; post-check `2026-12-28T16:26:42Z`,
-> **`FAIL=0 WARN=2`**). Evidencia en
+> **Estado:** ventana de kernel `20261228T161545Z` ejecutada y validada el
+> 2026-12-28 (`uname -r` = `6.8.0-163-generic`; post-check final
+> `2026-12-28T18:14:24Z`, **`FAIL=0 WARN=0`**). Evidencia en
 > `/var/backups/gamea-pki/ventana-kernel-20261228T161545Z/`; respaldo previo
-> `gamea-stepca-20261228-161547.tar.gz.gpg`. **WARN abiertos:** cambio del
-> conjunto de contenedores/imágenes respecto al estado previo y `coolify`
-> `unhealthy` / Coolify local `000` (validar desde la estación). La ventana
-> anterior `20261215T025557Z` (2026-12-15) pasó a `6.8.0-155-generic` con
-> `FAIL=0 WARN=0`. **Fecha del análisis inicial:** 2026-12-14.
+> `gamea-stepca-20261228-161547.tar.gz.gpg`. La colisión de IP de `coolify-db`
+> con `gamea-pki-admin` detectada en el primer post-check (`FAIL=0 WARN=2`,
+> 16:26:42Z) se recuperó el mismo 2026-12-28: `coolify-db` `healthy` en
+> `10.0.1.3` y `gamea-pki-admin` reconectado en `10.0.1.5` con alias
+> preservados. Queda pendiente la corrección permanente de reservas de IP
+> (Clase C). La ventana anterior `20261215T025557Z` (2026-12-15) pasó a
+> `6.8.0-155-generic` con `FAIL=0 WARN=0`. **Fecha del análisis inicial:**
+> 2026-12-14.
 
 ## 1. Objetivo
 
@@ -192,9 +195,29 @@ fallida.
   `20240318.git3b128b60.0ubuntu3.1`.
 - Evidencia completa:
   `/var/backups/gamea-pki/ventana-kernel-20261228T161545Z/post-check.log`.
-- Pendiente: identificar el contenedor que ocupa `10.0.1.3`, recuperar
-  `coolify-db` con autorización y corregir de forma permanente las IP estáticas
-  de los contenedores de la red `coolify`.
+- Recuperado el 2026-12-28: se liberó `10.0.1.3`, `coolify-db` arrancó
+  `healthy` en `10.0.1.3` y `gamea-pki-admin` se reconectó en `10.0.1.5` con
+  aliases `gamea-pki-admin` y `pki-admin` preservados. Queda pendiente la
+  corrección permanente de las IP estáticas/reservas de la red `coolify`.
+
+#### Recuperación y post-check final (2026-12-28T18:14:24Z)
+
+- Respaldo previo de red y contenedores en
+  `/var/backups/gamea-pki/red-coolify-<STAMP>/` (`network-coolify.json`,
+  `containers.json`).
+- Secuencia aplicada: `docker network disconnect coolify gamea-pki-admin` →
+  `docker start coolify-db` (`healthy`, `10.0.1.3/24`) →
+  `docker network connect --alias gamea-pki-admin --alias pki-admin coolify
+  gamea-pki-admin` (`10.0.1.5/24`).
+- Resultado: 11 contenedores en ejecución; `coolify` `healthy` y Coolify local
+  `302`; `coolify-db` `healthy`; `gamea-pki-admin` `healthy`; CA, PostgreSQL,
+  portal, Authelia, `coolify-proxy-error-pages` y `coolify-sentinel`
+  operativos; `validar-app-admin.sh` **`OK=30 WARN=0 FAIL=0`**.
+- Post-check final `2026-12-28T18:14:24Z`: **`FAIL=0 WARN=0`**; mismos
+  contenedores e imágenes que antes del reinicio; sin unidades systemd
+  fallidas; portal, CA, Authelia, `/admin/` (`302`), certificado
+  (`notAfter=Jan 26 04:26:46 2027 GMT`) y NTP OK.
+- Evidencia: `/var/backups/gamea-pki/ventana-kernel-20261228T161545Z/post-check.log`.
 
 ## 4. Riesgos y mitigaciones
 
@@ -240,7 +263,8 @@ kernel anterior en GRUB y registrar el incidente.
 | Fecha (UTC) | Responsable | Acción | Resultado | Evidencia |
 |---|---|---|---|---|
 | 2026-12-15T02:57:24Z | `cponce` / `root` | Ventana `20261215T025557Z` (`--apply --reboot` + `--check`) | `FAIL=0 WARN=0`; `uname -r` = `6.8.0-155-generic`; CA, DB, Portal, Authelia, Coolify y NTP OK | `/var/backups/gamea-pki/gamea-stepca-20261215-025557.tar.gz.gpg`, `/var/backups/gamea-pki/ventana-kernel-20261215T025557Z/post-check.log` |
-| 2026-12-28T16:15:45Z (post-check 16:26:42Z) | `root` | Ventana `20261228T161545Z` (`--apply --upgrade --reboot` + `--check`) | `FAIL=0 WARN=2`; `uname -r` = `6.8.0-163-generic`; paquetes de kernel `6.8.0-163.163` y `linux-firmware 20240318.git3b128b60.0ubuntu3.1`; sin reinicio pendiente; CA/DB/Portal/Authelia/Panel/error-pages y endpoints OK; NTP OK. WARN: `coolify-db` `exited (128)` por `Address already in use` (probable colisión IP `10.0.1.3`), `coolify` `unhealthy` y Coolify local `000` | `/var/backups/gamea-pki/gamea-stepca-20261228-161547.tar.gz.gpg`, `/var/backups/gamea-pki/ventana-kernel-20261228T161545Z/post-check.log` |
+| 2026-12-28T16:15:45Z (post-check inicial 16:26:42Z) | `root` | Ventana `20261228T161545Z` (`--apply --upgrade --reboot` + `--check`) | `FAIL=0 WARN=2` inicial; `uname -r` = `6.8.0-163-generic`; paquetes de kernel `6.8.0-163.163` y `linux-firmware 20240318.git3b128b60.0ubuntu3.1`; sin reinicio pendiente; CA/DB/Portal/Authelia/Panel/error-pages y endpoints OK; NTP OK. WARN: `coolify-db` `exited (128)` por `Address already in use` (colisión IP `10.0.1.3` con `gamea-pki-admin`), `coolify` `unhealthy` y Coolify local `000` | `/var/backups/gamea-pki/gamea-stepca-20261228-161547.tar.gz.gpg`, `/var/backups/gamea-pki/ventana-kernel-20261228T161545Z/post-check.log` |
+| 2026-12-28T18:14:24Z | `root` | Recuperación red `coolify` (`disconnect/connect gamea-pki-admin`, `start coolify-db`) + post-check final | `coolify-db` `healthy` `10.0.1.3`; `gamea-pki-admin` `healthy` `10.0.1.5` con aliases preservados; 11 contenedores; `coolify` `healthy` y local `302`; `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0`; post-check final **`FAIL=0 WARN=0`** | `/var/backups/gamea-pki/red-coolify-<STAMP>/`, `/var/backups/gamea-pki/ventana-kernel-20261228T161545Z/post-check.log` |
 
 ## 7. Referencias
 
