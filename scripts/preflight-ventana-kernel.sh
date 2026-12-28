@@ -184,10 +184,10 @@ if [[ -s "${CERT}" ]]; then
   else
     fail "vence en 7 días o menos; renovar antes de reiniciar"
   fi
-  if openssl x509 -in "${CERT}" -noout -checkend $((30 * 86400)) >/dev/null 2>&1; then
-    ok "vigente por más de 30 días"
+  if openssl x509 -in "${CERT}" -noout -checkend $((15 * 86400)) >/dev/null 2>&1; then
+    ok "vigente por más de 15 días"
   else
-    warn "vence en 30 días o menos; el timer de renovación debería resolverlo"
+    warn "vence en 15 días o menos; el timer de renovación debería resolverlo"
   fi
   SAN="$(openssl x509 -in "${CERT}" -noout -ext subjectAltName 2>/dev/null || true)"
   grep -q "DNS:${DOMAIN}" <<<"${SAN}" && ok "SAN DNS:${DOMAIN}" || fail "falta SAN DNS:${DOMAIN}"

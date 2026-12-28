@@ -229,11 +229,41 @@ class PanelTest(unittest.TestCase):
 
     def test_por_vencer_va_antes_que_los_vencidos(self):
         certs = [make_cert(f'viejo-{i}', -i) for i in range(1, 31)]
-        certs += [make_cert('vence-20', 20), make_cert('vence-3', 3)]
+        certs += [make_cert('vence-12', 12), make_cert('vence-3', 3)]
         self.patch('db_client', FakeDb(certs))
         alerts = self.get('/api/system/health').get_json()['inventory']['alerts']
         self.assertEqual(len(alerts), 20)
-        self.assertEqual([a['cn'] for a in alerts[:3]], ['vence-3', 'vence-20', 'viejo-1'])
+        self.assertEqual([a['cn'] for a in alerts[:3]], ['vence-3', 'vence-12', 'viejo-1'])
+
+    def test_umbral_15_dias_y_critico_7_dias(self):
+        certs = [
+            make_cert('nuevo-30', 30),
+            make_cert('activo-16', 16),
+            make_cert('aviso-15', 15),
+            make_cert('aviso-8', 8),
+            make_cert('critico-7', 7),
+        ]
+        self.patch('db_client', FakeDb(certs))
+        health = self.get('/api/system/health').get_json()
+        inv = health['inventory']
+        self.assertEqual(inv['thresholds'], {'expiring_days': 15, 'critical_days': 7})
+        self.assertEqual(inv['summary']['active'], 2)
+        self.assertEqual(inv['summary']['expiring'], 3)
+        self.assertEqual([a['cn'] for a in inv['alerts']], ['critico-7', 'aviso-8', 'aviso-15'])
+        self.assertEqual(
+            [(a['cn'], a['severity']) for a in inv['alerts']],
+            [('critico-7', 'critical'), ('aviso-8', 'warning'), ('aviso-15', 'warning')],
+        )
+        items = {item['cn']: item for item in self.get('/api/inventory').get_json()['items']}
+        self.assertEqual(items['nuevo-30']['status'], 'active')
+        self.assertEqual(items['activo-16']['status'], 'active')
+        self.assertEqual(items['aviso-15']['status'], 'expiring')
+        self.assertEqual(items['aviso-15']['severity'], 'warning')
+        self.assertEqual(items['critico-7']['severity'], 'critical')
+        self.assertEqual(
+            self.get('/api/inventory').get_json()['thresholds'],
+            {'expiring_days': 15, 'critical_days': 7},
+        )
 
     # --- Auditoría -----------------------------------------------------------
 
@@ -296,6 +326,8 @@ class PanelTest(unittest.TestCase):
         self.assertIn('function renderInventoryGroup', html)
         self.assertIn('group-detail', html)
         self.assertIn('emisiones', html)
+        self.assertIn('Por vencer en 15 días o menos', html)
+        self.assertIn('var EXPIRY_WINDOW_DAYS = 15;', html)
 
     def test_dashboard_compatible_con_csp(self):
         """La CSP solo admite bloques con nonce: nada en línea ni de otros sitios."""

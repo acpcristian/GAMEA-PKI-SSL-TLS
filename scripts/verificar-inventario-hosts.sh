@@ -9,7 +9,7 @@ set -uo pipefail
 
 INVENTARIO="${1:-config/hosts-inventario.example.json}"
 DNS_SERVER="${DNS_SERVER:-172.16.100.2}"
-WARN_DAYS="${WARN_DAYS:-30}"
+WARN_DAYS="${WARN_DAYS:-15}"
 
 if [[ ! -f "${INVENTARIO}" ]]; then
   echo "ERROR: No existe el archivo de inventario: ${INVENTARIO}" >&2

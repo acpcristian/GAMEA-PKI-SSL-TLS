@@ -139,6 +139,14 @@ class Config:
     TRAEFIK_URL = _env_http_url('TRAEFIK_URL', 'http://coolify-proxy:80')
     HEALTH_TIMEOUT_SECONDS = _env_int('HEALTH_TIMEOUT_SECONDS', 5, 1, 30)
 
+    EXPIRY_CRIT_DAYS = _env_int('EXPIRY_CRIT_DAYS', 7, 1, 365)
+    EXPIRY_WARN_DAYS = _env_int('EXPIRY_WARN_DAYS', 15, 1, 365)
+    if EXPIRY_WARN_DAYS < EXPIRY_CRIT_DAYS:
+        raise SystemExit(
+            f"Configuración inválida: EXPIRY_WARN_DAYS={EXPIRY_WARN_DAYS} "
+            f"debe ser >= EXPIRY_CRIT_DAYS={EXPIRY_CRIT_DAYS}"
+        )
+
     DB_HOST = (os.getenv('DB_HOST') or 'gamea-step-db').strip()
     DB_PORT = _env_int('DB_PORT', 5432, 1, 65535)
     DB_NAME = (os.getenv('DB_NAME') or 'stepca').strip()
@@ -224,6 +232,8 @@ app.config.update(
     PORTAL_URL=Config.PORTAL_URL,
     TRAEFIK_URL=Config.TRAEFIK_URL,
     HEALTH_TIMEOUT_SECONDS=Config.HEALTH_TIMEOUT_SECONDS,
+    EXPIRY_CRIT_DAYS=Config.EXPIRY_CRIT_DAYS,
+    EXPIRY_WARN_DAYS=Config.EXPIRY_WARN_DAYS,
     DB_HOST=Config.DB_HOST,
     DB_PORT=Config.DB_PORT,
     DB_NAME=Config.DB_NAME,
@@ -758,6 +768,8 @@ def _parse_cert(serial: str, der: bytes, data_raw: Optional[bytes],
     classification = _inventory_classification(metadata)
 
     days_left = int((not_after - now).total_seconds() // 86400)
+    crit_days = app.config['EXPIRY_CRIT_DAYS']
+    warn_days = app.config['EXPIRY_WARN_DAYS']
     is_revoked = serial in revoked
     if is_revoked:
         status = 'revoked'
@@ -765,10 +777,10 @@ def _parse_cert(serial: str, der: bytes, data_raw: Optional[bytes],
     elif not_after <= now:
         status = 'expired'
         severity = 'critical'
-    elif days_left <= 7:
+    elif days_left <= crit_days:
         status = 'expiring'
         severity = 'critical'
-    elif days_left <= 30:
+    elif days_left <= warn_days:
         status = 'expiring'
         severity = 'warning'
     else:
@@ -1077,6 +1089,10 @@ def _system_health_payload() -> Dict:
             'summary': inventory_summary,
             'alerts': inventory_alerts,
             'excluded_test': inventory_excluded_test,
+            'thresholds': {
+                'expiring_days': app.config['EXPIRY_WARN_DAYS'],
+                'critical_days': app.config['EXPIRY_CRIT_DAYS'],
+            },
             'error': inventory_error,
         },
         'monitor': monitor,
@@ -1129,6 +1145,7 @@ def dashboard():
         identity=ident,
         perms=g.permissions,
         all_permissions=ALL_PERMISSIONS,
+        expiry_warn_days=app.config['EXPIRY_WARN_DAYS'],
     )
 
 
@@ -1284,6 +1301,10 @@ def api_inventory():
         'summary': summary,
         'classification': classification,
         'excluded_test': excluded_test,
+        'thresholds': {
+            'expiring_days': app.config['EXPIRY_WARN_DAYS'],
+            'critical_days': app.config['EXPIRY_CRIT_DAYS'],
+        },
         'generated_at': iso_utc(utc_now()),
     })
 

@@ -2,7 +2,7 @@
 # Monitor de salud, vencimientos y disco para GAMEA PKI (solo lectura sobre la
 # CA y el portal; escribe únicamente estado e historial locales).
 #
-# - Umbrales de vencimiento: 30, 15, 7, 3, 1 y 0 días (WARN hasta 30; FAIL <=7).
+# - Umbrales de vencimiento: 15, 7, 3, 1 y 0 días (WARN <=15; FAIL <=7).
 # - Certificado de vida corta de step-ca (:9000, 24 h): se evalúa en horas
 #   (WARN <=8 h, FAIL <=2 h) porque su renovación automática es a 2/3 de vida.
 # - Deduplicación: una alerta por transición de estado (no repite cada ejecución).
@@ -202,7 +202,7 @@ fi
 cert_bucket() {
   local days="$1" t
   if (( days <= 0 )); then echo "0"; return; fi
-  for t in 0 1 3 7 15 30; do
+  for t in 0 1 3 7 15; do
     if (( days <= t )); then echo "${t}"; return; fi
   done
   echo ""

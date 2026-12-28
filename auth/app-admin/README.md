@@ -135,6 +135,20 @@ habilitada en `ca.json`, el panel devuelve `200` con
 `{"ok":true,"enabled":false,"upstream_status":404,"message":"CRL no habilitada
 en step-ca"}`. No es una caída de la CA y no se muestra como error rojo.
 
+### Umbral de vencimiento
+
+- Los certificados productivos se clasifican como `expiring` con severidad
+  `warning` cuando `days_left <= EXPIRY_WARN_DAYS` (por defecto **15 días**) y
+  con severidad `critical` cuando `days_left <= EXPIRY_CRIT_DAYS` (por defecto
+  **7 días**). Antes de esos umbrales quedan `active`.
+- El umbral de aviso se alinea con la renovación del portal (`<= 15 días`) y
+  evita que un certificado nuevo de 30 días aparezca como `expiring` desde su
+  emisión. Los umbrales efectivos se exponen en `inventory.thresholds` de
+  `/admin/api/system/health` y `/admin/api/inventory`, y la plantilla usa el
+  valor de aviso para las etiquetas y la barra de avance.
+- El monitor (`scripts/monitor-salud.sh`) y las verificaciones de hosts y
+  preflight usan el mismo aviso a 15 días y el crítico a 7 días.
+
 ### Clasificación de inventario (prueba/diagnóstico)
 
 - La imagen incluye `cert-meta.default.json`, catálogo auditado de los 33
@@ -199,6 +213,8 @@ app verifique TLS. Antes de desplegar se registra el estado previo en
 | `CA_ROOT_CERT` | `/etc/gamea-pki/root_ca.crt` | Raíz pública montada `:ro`; obligatoria |
 | `CA_TIMEOUT_SECONDS` | `5` | Timeout por consulta a la CA |
 | `CA_MAX_RESPONSE_BYTES` | `262144` | Tope de respuesta upstream |
+| `EXPIRY_WARN_DAYS` | `15` | Días restantes a partir de los cuales un certificado se marca `expiring` (aviso); debe ser `>= EXPIRY_CRIT_DAYS` |
+| `EXPIRY_CRIT_DAYS` | `7` | Días restantes a partir de los cuales `expiring` es crítico |
 | `AUDIT_LOG_FILE` | `/data/audit.log` | Log JSONL en el volumen |
 | `AUDIT_MAX_BYTES` | `5242880` | Umbral de rotación por archivo |
 | `AUDIT_BACKUPS` | `5` | Archivos rotados que se conservan (`.1` … `.N`) |

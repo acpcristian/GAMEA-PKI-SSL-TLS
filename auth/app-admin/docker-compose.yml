@@ -36,6 +36,8 @@ services:
       PORTAL_URL: 'https://ssl.ca.elalto.gob.bo'
       TRAEFIK_URL: 'http://coolify-proxy:80'
       HEALTH_TIMEOUT_SECONDS: '5'
+      EXPIRY_WARN_DAYS: '15'
+      EXPIRY_CRIT_DAYS: '7'
       DB_HOST: 'gamea-step-db'
       DB_PORT: '5432'
       DB_NAME: 'stepca'

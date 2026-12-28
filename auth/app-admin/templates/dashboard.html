@@ -213,7 +213,7 @@
     <div class="cols">
       <div class="stack">
         <div class="panel">
-          <header><h2>Certificados que requieren atención</h2><p>Por vencer en 30 días o menos, y vencidos, agrupados por dominio. Excluye registros de prueba/diagnóstico clasificados.</p></header>
+          <header><h2>Certificados que requieren atención</h2><p>Por vencer en {{ expiry_warn_days }} días o menos, y vencidos, agrupados por dominio. Excluye registros de prueba/diagnóstico clasificados.</p></header>
           <div class="scroll"><table>
             <thead><tr><th>Certificado</th><th>Vence</th><th>Estado</th></tr></thead>
             <tbody id="health-alerts"></tbody>
@@ -462,7 +462,7 @@
 
   var BASE = '/admin';
   var PERMS = {{ perms|list|tojson }};
-  var EXPIRY_WINDOW_DAYS = 30;
+  var EXPIRY_WINDOW_DAYS = {{ expiry_warn_days|tojson }};
   var STATUS = {
     active: ['Activo', 'ok'],
     expiring: ['Por vencer', 'warn'],
@@ -611,7 +611,7 @@
     clear(box);
     box.hidden = !summary;
     if (!summary) { return; }
-    [['', 'Emitidos en total', 'total'], ['active', 'Activos', 'active'], ['expiring', 'Por vencer (30 días)', 'expiring'],
+    [['', 'Emitidos en total', 'total'], ['active', 'Activos', 'active'], ['expiring', 'Por vencer (' + EXPIRY_WINDOW_DAYS + ' días)', 'expiring'],
       ['expired', 'Vencidos', 'expired'], ['revoked', 'Revocados', 'revoked']].forEach(function (item) {
       var value = summary[item[2]];
       var btn = make('button', '', [make('b', '', value == null ? '—' : value), make('span', '', item[1])]);
