@@ -182,10 +182,11 @@ fallida.
      la caída de `coolify-db`.
 - Diagnóstico de `coolify-db`: `docker inspect` reporta `status=exited`,
   `exit=128`, `err=failed to set up container networking: Address already in
-  use`. Causa probable: colisión de su IP estática `10.0.1.3` (`docs/26` §4)
-  con otro contenedor de la red `coolify` que la obtuvo primero al arrancar
-  Docker; confirmar qué contenedor la ocupa con `docker network inspect coolify`
-  antes de recuperar.
+  use`. **Confirmado con `docker network inspect coolify`:** `gamea-pki-admin`
+  ocupa `10.0.1.3/24` en la red `coolify` con aliases `[gamea-pki-admin
+  pki-admin]`; `coolify-db` tiene la IP estática `10.0.1.3` y alias `postgres`
+  en esa red. Causa: colisión de IP entre `gamea-pki-admin` (dinámica) y
+  `coolify-db` (estática) al arrancar Docker tras el reinicio.
 - Versiones confirmadas tras `--upgrade`: `linux-image-generic`,
   `linux-generic` y `linux-headers-generic` `6.8.0-163.163`; `linux-firmware`
   `20240318.git3b128b60.0ubuntu3.1`.
