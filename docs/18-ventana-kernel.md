@@ -76,9 +76,15 @@ fallidas. **No modifica nada.** Si hay `FAIL`, no abrir la ventana.
   presente; `/boot` con ~42 GB libres; sin unidades systemd fallidas; Coolify
   local `302`.
 - Observación: `apt list --upgradable` mostró `0` en la caché actual; la
-  ventana `--upgrade` ejecuta `apt-get update` antes de actualizar. Si tras esa
-  actualización no apareciera `6.8.0-163`, el script se detiene antes del
-  reinicio y deberá ajustarse `TARGET_KERNEL` o revisar el repositorio apt.
+  ventana `--upgrade` ejecuta `apt-get update` antes de actualizar.
+- **Verificación de repositorio apt (2026-12-28, posterior al preflight):**
+  `git pull --ff-only` a `4282616`; `sudo apt-get update` completó correctamente.
+  Candidatos confirmados:
+  - `linux-image-generic`: `6.8.0-163.163` (instalado `6.8.0-155.155`).
+  - `linux-generic` y `linux-headers-generic`: actualizables a `6.8.0-163.163`.
+  - `linux-firmware`: actualizable de `20240318.git3b128b60-0ubuntu2.26` a
+    `20240318.git3b128b60.0ubuntu3.1`.
+  La ventana con `--upgrade` dispone del kernel objetivo documentado.
 - **No autorizado aún:** no se ejecutó `--apply` ni `--reboot`.
 
 ### 3.2 Preparación (dry-run y respaldo)
