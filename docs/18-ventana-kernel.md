@@ -10,7 +10,8 @@
 > `libc6`/`apparmor` (`docs/29` §7). Los scripts usan por defecto
 > `TARGET_KERNEL=6.8.0-163-generic` y la validación posterior incluye
 > `gamea-pki-admin` y `coolify-proxy-error-pages`; **esta ventana aún no se
-> ejecutó**.
+> ejecutó**. Preflight de preparación 2026-12-28T14:35:38Z: `FAIL=0 WARN=3`;
+> pendiente autorización expresa.
 
 ## 1. Objetivo
 
@@ -53,6 +54,32 @@ Comprueba kernel en ejecución/instalado, `/boot`, espacio, NTP, Docker y
 contenedores, endpoints (`/`, `/roots.pem`, `/health`, `/1.0/health`, `:9000`,
 `/auth/`), certificado servido, respaldo reciente, passphrase legible y unidades
 fallidas. **No modifica nada.** Si hay `FAIL`, no abrir la ventana.
+
+#### Evidencia del preflight de preparación (2026-12-28T14:35:38Z)
+
+- Repo `/root/gamea-pki` en `2eb128e`; `git status --short` vacío.
+- Resultado: **`FAIL=0 WARN=3`**; `Preflight OK`.
+- WARN esperados: `linux-image-6.8.0-163-generic` y
+  `/boot/vmlinuz-6.8.0-163-generic` aún no instalados; la ventana con
+  `--upgrade` los instala (sin `--upgrade` se bloquea).
+- WARN de sesión: sin `SSH_CLIENT`; para el reinicio usar SSH o consola con
+  acceso de recuperación (hipervisor).
+- Kernel en ejecución `6.8.0-155-generic`; `/var/run/reboot-required` por
+  `libc6` y `apparmor`; NTP sincronizado.
+- Docker/contenedores: CA, PostgreSQL, portal, Authelia y `gamea-pki-admin`
+  sanos; `coolify-proxy-error-pages` en ejecución; 11 contenedores activos.
+- Endpoints: portal `200`, `/roots.pem` `200`, `/health` `200`, `/1.0/health`
+  `404`, CA `:9000/health` `200`, `/admin/` `302`, `/auth/` `200`.
+- Certificado `ssl.ca.elalto.gob.bo`: vence `2027-01-26T04:26:46Z` (>15 días);
+  SAN correcta; Traefik sirve el certificado del archivo.
+- Respaldo reciente: `gamea-stepca-20261228-033916.tar.gz.gpg` (10 h), checksum
+  presente; `/boot` con ~42 GB libres; sin unidades systemd fallidas; Coolify
+  local `302`.
+- Observación: `apt list --upgradable` mostró `0` en la caché actual; la
+  ventana `--upgrade` ejecuta `apt-get update` antes de actualizar. Si tras esa
+  actualización no apareciera `6.8.0-163`, el script se detiene antes del
+  reinicio y deberá ajustarse `TARGET_KERNEL` o revisar el repositorio apt.
+- **No autorizado aún:** no se ejecutó `--apply` ni `--reboot`.
 
 ### 3.2 Preparación (dry-run y respaldo)
 
