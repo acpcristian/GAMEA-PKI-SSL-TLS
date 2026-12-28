@@ -1,19 +1,18 @@
 # 33. Umbral de vencimiento a 15 días y vencimiento natural de certificados anteriores (2026-12-28)
 
 > **Estado: desplegado y validado técnicamente en `srv-sslpanel` el 2026-12-28
-> (13:30–13:32 UTC).** Ventana ejecutada por el administrador.
+> (13:30–13:42 UTC).** Ventana ejecutada por el administrador.
 > Clase **B/C** (umbral de aviso del panel y scripts operativos de solo lectura;
 > reconstruye y recrea el contenedor del panel con rollback).
-> Commits: `fc468ae` (cambio) y `210cc93` (documentación).
+> Commits: `fc468ae` (cambio), `210cc93` y `85af65e` (documentación/evidencia).
 > Evidencia de despliegue: respaldo
 > `/var/backups/gamea-pki/app-admin-20261228T133040Z/` e imagen de rollback
 > `gamea-pki-admin:rollback-20261228T133046Z`.
 > No se modificaron PostgreSQL, la CRL, `ca.json` ni la CA; **no se revocó
 > ningún certificado**. Las tres emisiones antiguas del portal siguen su curso
 > y vencerán naturalmente entre el 2027-01-08 y el 2027-01-11.
-> **Pendiente menor:** ejecutar una corrida real del monitor para persistir la
-> resolución de `warn:30`, y comprobar en el panel autenticado los umbrales
-> expuestos y el inventario (`nuevo=active`, antiguos=`expiring`).
+> **Pendiente menor:** comprobar en el panel autenticado los umbrales expuestos
+> y el inventario (`thresholds`, nuevo=`active`, antiguos=`expiring`).
 
 ---
 
@@ -160,11 +159,14 @@ preservando los no rastreados `scripts/__pycache__/` y `ssh-backup/`.
 | `validar-app-admin.sh` | `OK=30 WARN=0 FAIL=0`; `Remote-*` en auditoría OK; auditoría reciente con `SYSTEM_HEALTH_READ status=ok` (CA/DB/portal/Traefik en `true`) e `INVENTORY_READ` de 4 registros |
 | Regresión portal/CA | `/`, `/roots.pem`, `/health`, `/pki-test`, `/auth/` → `200`; CA `/health` `{"status":"ok"}`; versión `0.31.0` |
 | `monitor-salud.sh --dry-run` | `2026-12-28T13:32:00Z` `cert:ssl.ca.elalto.gob.bo:443 resolved RESUELTO (antes warn:30)`; `FAIL=0 WARN=0`; el dry-run no modifica `state.tsv` |
+| Variables del contenedor | `docker exec gamea-pki-admin printenv EXPIRY_WARN_DAYS EXPIRY_CRIT_DAYS` → `15` y `7`; `grep -c 'expiry_warn_days' /app/templates/dashboard.html` → `2` |
+| Monitor real | `systemctl start gamea-pki-monitor.service` → `Result=success`, `ExecMainStatus=0`; `state.tsv`: `cert:ssl.ca.elalto.gob.bo:443 ok 2026-12-28T13:42:27Z` (sin `warn:30`) |
+| Sincronización documental | `git pull --ff-only` posterior: `210cc93..85af65e` (solo documentación; sin impacto en servicios) |
 
 ### 6.2 Comandos ejecutados
 
-Procedimiento ejecutado en `srv-sslpanel` (las comprobaciones de contenedor y
-la corrida real del monitor quedan en §6.3):
+Procedimiento ejecutado en `srv-sslpanel` (la comprobación pendiente del panel
+autenticado queda en §6.3):
 
 ```bash
 cd /root/gamea-pki
@@ -188,30 +190,13 @@ sudo bash auth/scripts/validar-app-admin.sh
 sudo bash scripts/monitor-salud.sh --dry-run
 ```
 
-### 6.3 Verificación pendiente en el host
+### 6.3 Verificación pendiente en el panel
 
-El dry-run del monitor mostró la resolución pero **no escribió** el estado; la
-corrida real (`systemctl start gamea-pki-monitor.service`) actualizará
-`state.tsv` e `history.log`. Además, la verificación posterior al despliegue
-no incluyó aún la comprobación directa de los umbrales en el panel autenticado:
+Las variables del contenedor (`15`/`7`), el marcador de plantilla y la corrida
+real del monitor ya quedaron verificados (§6.1). Falta comprobar directamente
+en el panel con sesión 2FA, o mediante consulta interna autorizada, los
+umbrales expuestos y el inventario:
 
-```bash
-# Variables y marcador de plantilla en el contenedor
-docker exec gamea-pki-admin printenv EXPIRY_WARN_DAYS EXPIRY_CRIT_DAYS
-docker exec gamea-pki-admin sh -lc "grep -c 'expiry_warn_days' /app/templates/dashboard.html"
-
-# Persistir la resolución del WARN histórico del monitor
-sudo systemctl start gamea-pki-monitor.service
-systemctl show gamea-pki-monitor.service -p Result -p ExecMainStatus
-sudo tail -n 5 /var/lib/gamea-pki-monitor/state.tsv
-```
-
-Resultados esperados de esta comprobación:
-
-- `EXPIRY_WARN_DAYS=15`, `EXPIRY_CRIT_DAYS=7`; marcador `expiry_warn_days`
-  presente en la plantilla.
-- `monitor-salud.sh` real con `Result=success`, `ExecMainStatus=0` y `state.tsv`
-  sin `warn:30` (el estado de `:443` queda `ok`).
 - En el panel con sesión 2FA: encabezado «Por vencer en 15 días o menos»,
   contador «Por vencer (15 días)»; `/admin/api/system/health` e
   `/admin/api/inventory` exponen
@@ -268,10 +253,10 @@ verificado y autorización expresa; no forma parte de este cambio.
   panel y umbrales de scripts de lectura. El despliegue ya se ejecutó con
   respaldo e imagen de rollback, y la validación de solo lectura quedó
   `OK=30 WARN=0 FAIL=0`.
-- **Estado actual:** panel y scripts desplegados en `srv-sslpanel`; el monitor
-  aún debe ejecutarse en modo real para persistir la resolución del `WARN`
-  anterior (el dry-run mostró `FAIL=0 WARN=0`, pero no toca `state.tsv`).
-- **Siguiente paso:** ejecutar la verificación de la sección 6.3 y registrar en
-  este documento la salida de `printenv`, `state.tsv` y la comprobación visual
-  de los umbrales/inventario en el panel. Después del 2027-01-11, confirmar que
+- **Estado actual:** panel y scripts desplegados en `srv-sslpanel`; variables
+  `15`/`7`, plantilla y corrida real del monitor (`Result=success`,
+  `ExecMainStatus=0`, `state.tsv` con `:443 ok` el 2026-12-28T13:42:27Z)
+  verificadas.
+- **Siguiente paso:** completar la verificación de la sección 6.3 (umbrales e
+  inventario en el panel autenticado) y, después del 2027-01-11, confirmar que
   los tres seriales antiguos figuran `expired` y no revocados.

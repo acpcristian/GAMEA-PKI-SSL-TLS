@@ -134,9 +134,11 @@ SMTP/Telegram verificadas. No se modificó la CA ni el portal.
 > cambió los buckets de vida normal a 15, 7, 3, 1 y 0 días (WARN ≤15, FAIL ≤7)
 > para alinearlos con la renovación del portal. El host se actualizó a `210cc93`
 > el 2026-12-28; `--dry-run` a las 13:32:00Z mostró `FAIL=0 WARN=0` y
-> `RESUELTO (antes warn:30)`. Como el dry-run no escribe estado, `state.tsv`
-> conserva `warn:30` hasta la próxima corrida real. Las evidencias históricas
-> con «umbral 30» corresponden al comportamiento anterior. Ver `docs/33` §6.
+> `RESUELTO (antes warn:30)`. La corrida real (`systemctl start
+> gamea-pki-monitor.service`) terminó `Result=success`, `ExecMainStatus=0` y
+> dejó `cert:ssl.ca.elalto.gob.bo:443 ok 2026-12-28T13:42:27Z` en `state.tsv`,
+> sin `warn:30`. Las evidencias históricas con «umbral 30» corresponden al
+> comportamiento anterior. Ver `docs/33` §6.
 
 Instalación aplicada (referencia):
 

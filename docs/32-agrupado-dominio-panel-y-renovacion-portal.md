@@ -200,10 +200,12 @@ El timer se ejecutó según su programación, sin forzar el script:
    desplegable conserva las emisiones.
 2. **Desplegado 2026-12-28:** el umbral de «por vencer» se ajustó a 15 días
    de aviso / 7 crítico (commit `fc468ae`, documentación `210cc93`) y se
-   desplegó en `srv-sslpanel` a las 13:30–13:32 UTC: `validar-app-admin.sh`
-   `OK=30 WARN=0 FAIL=0`, monitor `--dry-run` `FAIL=0 WARN=0` con
-   `RESUELTO (antes warn:30)`. Evidencia en `docs/33` §6; falta la corrida real
-   del monitor y la comprobación visual/API de umbrales e inventario.
+   desplegó en `srv-sslpanel` a las 13:30–13:42 UTC: `validar-app-admin.sh`
+   `OK=30 WARN=0 FAIL=0`, contenedor con `EXPIRY_WARN_DAYS=15` y
+   `EXPIRY_CRIT_DAYS=7`, monitor `--dry-run` `FAIL=0 WARN=0` y corrida real
+   `Result=success`/`ExecMainStatus=0` con `state.tsv` en `:443 ok`
+   (2026-12-28T13:42:27Z, sin `warn:30`). Evidencia en `docs/33` §6; queda la
+   comprobación visual/API de umbrales e inventario en el panel autenticado.
 3. Dejar que las emisiones antiguas venzan naturalmente (8–11 de enero de 2027)
    y conservar los respaldos de renovación según la política de 5 pares.
 4. Repetir la auditoría de solo lectura del timer tras la siguiente ejecución
