@@ -14,6 +14,10 @@
 > `healthy` y `gamea-pki-admin` se reconectó en `10.0.1.5` con alias
 > preservados. `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0`. **Pendiente:**
 > corrección permanente de reservas de IP en la red `coolify` (Clase C).
+> **Preparación 2026-12-28:** compose del panel fijado a `10.0.1.5` y de
+> Authelia a `10.0.1.7`; preflight/post-check validan `coolify-db`,
+> `coolify` y reservas estáticas; faltan `IPAMConfig` del servidor y la
+> ventana de aplicación (`docs/29` §9).
 
 > **Ventana clase C ejecutada 2026-12-24T04:46–05:04Z (`docs/29`):**
 > actualización de paquetes (154 actualizables al inicio; 4 de kernel/firmware

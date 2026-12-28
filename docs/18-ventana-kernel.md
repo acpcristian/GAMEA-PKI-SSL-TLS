@@ -218,6 +218,12 @@ fallida.
   fallidas; portal, CA, Authelia, `/admin/` (`302`), certificado
   (`notAfter=Jan 26 04:26:46 2027 GMT`) y NTP OK.
 - Evidencia: `/var/backups/gamea-pki/ventana-kernel-20261228T161545Z/post-check.log`.
+- **Corrección permanente en preparación (2026-12-28):** se fijaron las IP de
+  `gamea-pki-admin` (`10.0.1.5`) y `gamea-authelia` (`10.0.1.7`) en los
+  compose del repo, y `preflight-ventana-kernel.sh` /
+  `post-ventana-kernel.sh` ahora validan `coolify-db` y las reservas estáticas
+  de `coolify`; falta confirmar `IPAMConfig` de los 8 contenedores y ejecutar
+  la ventana Clase C. Ver `docs/29` §9.
 
 ## 4. Riesgos y mitigaciones
 

@@ -73,8 +73,11 @@ services:
       - '/etc/systemd/system/timers.target.wants:/etc/systemd/system/timers.target.wants:ro'
       - '/var/lib/systemd/timers:/var/lib/systemd/timers:ro'
     networks:
-      - 'coolify'
-      - 'gamea-pki-app'
+      # IP fija en la red `coolify`: evita que el contenedor dinámico ocupe
+      # las IP reservadas de coolify-db (10.0.1.3) o del proxy (10.0.1.2/.8).
+      coolify:
+        ipv4_address: '10.0.1.5'
+      gamea-pki-app: {}
     labels:
       - 'traefik.enable=true'
       - 'traefik.docker.network=coolify'

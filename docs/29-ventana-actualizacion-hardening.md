@@ -159,3 +159,50 @@ No fue necesario revertir la ventana completa; se documenta el procedimiento si 
 - Respaldo: `gamea-stepca-20261224-044618.tar.gz.gpg` + `.sha256`; copia en `D:\respaldo`.
 - Respaldo previo de referencia: `gamea-stepca-20261224-034132.tar.gz.gpg`, aún en `/var/backups/gamea-pki/` y copia externa.
 - No se modificó `ca.json`, la política de emisión, la CRL, los provisioners, los certificados emitidos ni los datos de Authelia.
+
+## 9. Preparación de reservas IP permanentes en la red `coolify` (2026-12-28)
+
+Motivo: la colisión se repitió dos veces (`coolify-proxy-error-pages`
+`10.0.1.2` el 2026-12-24 y `coolify-db` `10.0.1.3` el 2026-12-28) porque
+`gamea-pki-admin` quedó con IP dinámica en la red `coolify` tras la recuperación
+del 2026-12-24. La IP esperada de `gamea-pki-admin` es `10.0.1.5` y la de
+`gamea-authelia` es `10.0.1.7`; el resto de contenedores de Coolify ocupa
+`10.0.1.2`–`10.0.1.9`.
+
+Cambios preparados en el repositorio (no aplicados todavía en producción):
+
+- `auth/app-admin/docker-compose.yml`: red `coolify` con
+  `ipv4_address: 10.0.1.5`; `gamea-pki-app` sigue externa y dinámica.
+- `auth/docker-compose.authelia.traefik.yml`: red `coolify` con
+  `ipv4_address: 10.0.1.7`; se conserva `gamea-auth`.
+- `scripts/preflight-ventana-kernel.sh`: añade chequeo de `coolify-db`
+  (`running`/`healthy`) y de las reservas `10.0.1.2`–`10.0.1.9` en la red
+  `coolify`; avisa si un contenedor tiene la IP esperada pero sin
+  `IPAMConfig` estático.
+- `scripts/post-ventana-kernel.sh`: exige `coolify-db` en ejecución y
+  `healthy`, valida el estado de `coolify` y comprueba que
+  `gamea-pki-admin` (`10.0.1.5`) y, si corresponde, `gamea-authelia`
+  (`10.0.1.7`) tengan reserva estática.
+
+Validación local ejecutada:
+
+- `docker compose -f auth/app-admin/docker-compose.yml config -q` → RC=0;
+  `config --format json` muestra `coolify.ipv4_address=10.0.1.5`.
+- `docker compose -f auth/docker-compose.authelia.yml -f auth/docker-compose.authelia.traefik.yml config -q`
+  → RC=0; muestra `coolify.ipv4_address=10.0.1.7`.
+- `bash -n` en `scripts/preflight-ventana-kernel.sh`,
+  `scripts/post-ventana-kernel.sh` y `scripts/ventana-kernel.sh` → RC=0.
+
+Pendiente antes de la ventana Clase C:
+
+1. Obtener la salida de solo lectura de `docker inspect` con `IPAMConfig` de los
+   ocho contenedores conectados a `coolify`.
+2. Confirmar autorización expresa y ventana; respaldar red y contenedores en
+   `/var/backups/gamea-pki/red-coolify-<STAMP>/`.
+3. Reconectar `gamea-pki-admin` con `--ip 10.0.1.5` y sus alias
+   (`gamea-pki-admin`, `pki-admin`); si `gamea-authelia` no tiene
+   `IPAMConfig.IPv4Address=10.0.1.7`, reconectarla con `--ip 10.0.1.7`.
+4. Validar los 8 contenedores de `coolify`, 11 contenedores activos,
+   `coolify` `healthy` y local `302`, `validar-app-admin.sh`
+   `OK=30 WARN=0 FAIL=0` y post-check `FAIL=0 WARN=0`. Registrar evidencia y
+   no reiniciar servicios fuera de la ventana.

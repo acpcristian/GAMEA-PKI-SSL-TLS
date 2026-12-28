@@ -158,6 +158,7 @@ if have docker && docker info >/dev/null 2>&1; then
   check_running "Authelia" "gamea-authelia" 0
   check_running "Panel admin" "gamea-pki-admin" 1
   check_running "Coolify error-pages" "coolify-proxy-error-pages" 1
+  check_running "Coolify DB" "coolify-db" 1
   if docker ps --format '{{.Names}}' | grep -Eq 'coolify-proxy|traefik'; then
     ok "proxy Traefik presente"
   else
@@ -166,6 +167,34 @@ if have docker && docker info >/dev/null 2>&1; then
   docker ps --format '  {{.Names}}\t{{.Status}}' | head -n 20
 else
   fail "Docker no responde"
+fi
+
+section "Reservas de IP en red coolify"
+if have docker && docker info >/dev/null 2>&1; then
+  while read -r cname expected; do
+    actual="$(docker inspect -f '{{with index .NetworkSettings.Networks "coolify"}}{{.IPAddress}}{{end}}' "${cname}" 2>/dev/null || true)"
+    ipam="$(docker inspect -f '{{with index .NetworkSettings.Networks "coolify"}}{{with .IPAMConfig}}{{.IPv4Address}}{{end}}{{end}}' "${cname}" 2>/dev/null || true)"
+    if [[ "${actual}" == "${expected}" && "${ipam}" == "${expected}" ]]; then
+      ok "${cname}: ${actual} con reserva estática"
+    elif [[ -z "${actual}" ]]; then
+      warn "${cname}: no conectado a la red coolify"
+    elif [[ "${actual}" != "${expected}" ]]; then
+      fail "${cname}: IP ${actual}, esperada ${expected}"
+    else
+      warn "${cname}: IP ${actual} sin reserva estática (IPAMConfig vacío); fijar antes del reinicio"
+    fi
+  done <<'EOF'
+coolify-proxy-error-pages 10.0.1.2
+coolify-db 10.0.1.3
+coolify-redis 10.0.1.4
+gamea-pki-admin 10.0.1.5
+coolify-sentinel 10.0.1.6
+gamea-authelia 10.0.1.7
+coolify-proxy 10.0.1.8
+coolify 10.0.1.9
+EOF
+else
+  warn "no se pudieron validar las reservas de IP: Docker no responde"
 fi
 
 section "Endpoints y certificado"

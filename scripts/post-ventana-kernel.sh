@@ -106,11 +106,11 @@ else
       fail "gamea-authelia no volvió a arrancar"
     fi
   fi
-  for name in gamea-pki-admin coolify-proxy-error-pages; do
+  for name in gamea-pki-admin coolify-proxy-error-pages coolify-db; do
     if grep -Eq "^${name}(-|$)" <<<"${running_names}"; then
       ok "contenedor ${name} en ejecución"
     else
-      fail "contenedor ${name} no está en ejecución (revisar colisión de IP del proxy)"
+      fail "contenedor ${name} no está en ejecución (revisar colisión de IP en red coolify)"
     fi
   done
   admin_health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}no-health{{end}}' gamea-pki-admin 2>/dev/null || true)"
@@ -118,6 +118,32 @@ else
     ok "gamea-pki-admin healthy"
   else
     fail "gamea-pki-admin no está healthy (${admin_health:-inexistente})"
+  fi
+  db_health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}no-health{{end}}' coolify-db 2>/dev/null || true)"
+  if [[ "${db_health}" == "healthy" ]]; then
+    ok "coolify-db healthy"
+  else
+    fail "coolify-db no está healthy (${db_health:-inexistente})"
+  fi
+  coolify_health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}no-health{{end}}' coolify 2>/dev/null || true)"
+  if [[ "${coolify_health}" == "healthy" || "${coolify_health}" == "no-health" ]]; then
+    ok "coolify (${coolify_health})"
+  else
+    fail "coolify no está healthy (${coolify_health:-inexistente})"
+  fi
+  check_static_ipam() {
+    local name="$1" expected="$2" actual ipam
+    actual="$(docker inspect -f '{{with index .NetworkSettings.Networks "coolify"}}{{.IPAddress}}{{end}}' "${name}" 2>/dev/null || true)"
+    ipam="$(docker inspect -f '{{with index .NetworkSettings.Networks "coolify"}}{{with .IPAMConfig}}{{.IPv4Address}}{{end}}{{end}}' "${name}" 2>/dev/null || true)"
+    if [[ "${actual}" == "${expected}" && "${ipam}" == "${expected}" ]]; then
+      ok "${name}: IP ${actual} reservada estáticamente"
+    else
+      fail "${name}: IP ${actual:-?} / reserva ${ipam:-vacía}; se esperaba ${expected} reservada estáticamente"
+    fi
+  }
+  check_static_ipam gamea-pki-admin 10.0.1.5
+  if [[ "${AUTHELIA_EXPECTED:-0}" -eq 1 ]]; then
+    check_static_ipam gamea-authelia 10.0.1.7
   fi
   docker ps --format '  {{.Names}}\t{{.Status}}' | tee -a "${LOG}"
   if [[ -f "${WORK}/docker-ps.before" ]]; then

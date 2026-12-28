@@ -15,8 +15,11 @@
 services:
   gamea-authelia:
     networks:
-      - 'gamea-auth'
-      - 'coolify'
+      gamea-auth: {}
+      # IP fija en la red `coolify`: evita colisiones con las reservas de
+      # coolify-db (10.0.1.3), proxy (10.0.1.2/.8) y el panel (10.0.1.5).
+      coolify:
+        ipv4_address: '10.0.1.7'
     labels:
       - 'traefik.enable=true'
       - 'traefik.docker.network=coolify'
