@@ -169,8 +169,8 @@ El timer se ejecutó según su programación, sin forzar el script:
 > «por vencer» a partir de ≤30 días; por eso aparecía como `expiring` desde el
 > primer día (quedaban ~29d 23h al consultarlo). Ese comportamiento no se
 > modificó en esta ventana. El 2026-12-28 se revisó y ajustó en el repositorio
-> a 15 días de aviso / 7 crítico (commit `fc468ae`; ver `docs/33`); el
-> despliegue en producción estaba pendiente al cierre de este registro.
+> a 15 días de aviso / 7 crítico (commit `fc468ae`; ver `docs/33`),
+> desplegado en `srv-sslpanel` el 2026-12-28 (13:30–13:32 UTC).
 
 ## 7. Riesgos y reversión
 
@@ -198,9 +198,12 @@ El timer se ejecutó según su programación, sin forzar el script:
    en `https://ssl.ca.elalto.gob.bo/admin/` que el dominio
    `ssl.ca.elalto.gob.bo` aparece agrupado en una sola fila y que el detalle
    desplegable conserva las emisiones.
-2. **Revisado 2026-12-28:** el umbral de «por vencer» se ajustó en el
-   repositorio a 15 días de aviso / 7 crítico (commit `fc468ae`, `docs/33`),
-   junto con los scripts operativos; falta desplegarlo en `srv-sslpanel`.
+2. **Desplegado 2026-12-28:** el umbral de «por vencer» se ajustó a 15 días
+   de aviso / 7 crítico (commit `fc468ae`, documentación `210cc93`) y se
+   desplegó en `srv-sslpanel` a las 13:30–13:32 UTC: `validar-app-admin.sh`
+   `OK=30 WARN=0 FAIL=0`, monitor `--dry-run` `FAIL=0 WARN=0` con
+   `RESUELTO (antes warn:30)`. Evidencia en `docs/33` §6; falta la corrida real
+   del monitor y la comprobación visual/API de umbrales e inventario.
 3. Dejar que las emisiones antiguas venzan naturalmente (8–11 de enero de 2027)
    y conservar los respaldos de renovación según la política de 5 pares.
 4. Repetir la auditoría de solo lectura del timer tras la siguiente ejecución

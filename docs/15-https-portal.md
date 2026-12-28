@@ -223,8 +223,8 @@ El timer corre a diario a las 04:15 (con hasta 15 min de dispersión). La renova
 > **Umbral de aviso (repositorio, 2026-12-28):** el panel y los scripts
 > operativos se alinearon a 15 días de aviso / 7 crítico (commit `fc468ae`),
 > de modo que un certificado nuevo de 30 días queda `active` y solo pasa a
-> `expiring` cuando se acerca la ventana de renovación de ≤15 días. Despliegue
-> en `srv-sslpanel` pendiente; ver `docs/33`.
+> `expiring` cuando se acerca la ventana de renovación de ≤15 días. Desplegado
+> en `srv-sslpanel` el 2026-12-28 (13:30–13:32 UTC); ver `docs/33` §6.
 
 ### Rollback manual
 

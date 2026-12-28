@@ -1,14 +1,19 @@
 # 33. Umbral de vencimiento a 15 días y vencimiento natural de certificados anteriores (2026-12-28)
 
-> **Estado: cambio preparado y validado localmente; despliegue en producción
-> pendiente de acceso/ventana en `srv-sslpanel`.**
+> **Estado: desplegado y validado técnicamente en `srv-sslpanel` el 2026-12-28
+> (13:30–13:32 UTC).** Ventana ejecutada por el administrador.
 > Clase **B/C** (umbral de aviso del panel y scripts operativos de solo lectura;
-> requiere reconstruir y recrear el contenedor del panel con rollback).
-> Commit del cambio: `fc468ae` (`fix(umbral): avisar vencimiento a 15 dias y
-> mantener critico en 7`).
+> reconstruye y recrea el contenedor del panel con rollback).
+> Commits: `fc468ae` (cambio) y `210cc93` (documentación).
+> Evidencia de despliegue: respaldo
+> `/var/backups/gamea-pki/app-admin-20261228T133040Z/` e imagen de rollback
+> `gamea-pki-admin:rollback-20261228T133046Z`.
 > No se modificaron PostgreSQL, la CRL, `ca.json` ni la CA; **no se revocó
 > ningún certificado**. Las tres emisiones antiguas del portal siguen su curso
 > y vencerán naturalmente entre el 2027-01-08 y el 2027-01-11.
+> **Pendiente menor:** ejecutar una corrida real del monitor para persistir la
+> resolución de `warn:30`, y comprobar en el panel autenticado los umbrales
+> expuestos y el inventario (`nuevo=active`, antiguos=`expiring`).
 
 ---
 
@@ -19,8 +24,8 @@ certificado recién emitido de 30 días, y dejar documentado que los certificado
 antiguos del portal **no se revocan** sino que vencen naturalmente.
 
 La autorización del operador fue ejecutar los pasos convenientes cuidando que
-no se rompa el sistema ni su funcionamiento. Este documento distingue lo ya
-hecho localmente de lo que queda pendiente en el servidor.
+no se rompa el sistema ni su funcionamiento. Este documento registra el cambio
+local y la ventana ejecutada en `srv-sslpanel`.
 
 ## 2. Auditoría del estado previo
 
@@ -133,14 +138,33 @@ No se tocaron la CA, PostgreSQL, la CRL, el portal ni certificados.
   `EXPIRY_CRIT_DAYS=7`): el proceso sale con código 1 y mensaje
   `EXPIRY_WARN_DAYS=5 debe ser >= EXPIRY_CRIT_DAYS=7`.
 
-## 6. Despliegue en producción (pendiente)
+## 6. Despliegue en producción (ejecutado el 2026-12-28)
 
-El 2026-12-28 no hubo acceso SSH operativo desde la estación de trabajo (no se
-dispuso de la credencial temporal y la clave de root fue rechazada). Por eso el
-contenedor de producción sigue con la imagen anterior y `/root/gamea-pki` sigue
-en `c3d5cf7` hasta que el administrador ejecute la ventana.
+La ventana se ejecutó en `srv-sslpanel` el 2026-12-28 entre las 13:30 y las
+13:32 UTC. El repositorio pasó de `c3d5cf7` a `210cc93` por avance rápido,
+preservando los no rastreados `scripts/__pycache__/` y `ssh-backup/`.
 
-Procedimiento exacto, en `srv-sslpanel`:
+### 6.1 Evidencia de ejecución
+
+| Paso | Resultado |
+|---|---|
+| `git status --short` | Solo `?? scripts/__pycache__/` y `?? ssh-backup/` antes del pull |
+| `git merge --ff-only origin/main` | `c3d5cf7..210cc93`; fast-forward, 15 archivos actualizados |
+| `bash -n` de los tres scripts | Sin errores (`BASH_SYNTAX_OK`) |
+| Preflight `desplegar-app-admin.sh` | 12 comprobaciones `OK`; compose válido y sin routers en conflicto |
+| Respaldo previo | `/var/backups/gamea-pki/app-admin-20261228T133040Z/` (sin secretos) |
+| Imagen de rollback | `gamea-pki-admin:rollback-20261228T133046Z` |
+| Construcción y despliegue | Imagen `gamea-pki-admin:local` construida; contenedor `gamea-pki-admin` `Up (healthy)` |
+| `readyz` interno | `200 {"ca":"ok","status":"ready","upstream_status":200}` |
+| Acceso externo sin sesión | `/admin` y `/admin/` → `302` (Authelia); `/adminX` y `/administrator` → `200` (portal) |
+| `validar-app-admin.sh` | `OK=30 WARN=0 FAIL=0`; `Remote-*` en auditoría OK; auditoría reciente con `SYSTEM_HEALTH_READ status=ok` (CA/DB/portal/Traefik en `true`) e `INVENTORY_READ` de 4 registros |
+| Regresión portal/CA | `/`, `/roots.pem`, `/health`, `/pki-test`, `/auth/` → `200`; CA `/health` `{"status":"ok"}`; versión `0.31.0` |
+| `monitor-salud.sh --dry-run` | `2026-12-28T13:32:00Z` `cert:ssl.ca.elalto.gob.bo:443 resolved RESUELTO (antes warn:30)`; `FAIL=0 WARN=0`; el dry-run no modifica `state.tsv` |
+
+### 6.2 Comandos ejecutados
+
+Procedimiento ejecutado en `srv-sslpanel` (las comprobaciones de contenedor y
+la corrida real del monitor quedan en §6.3):
 
 ```bash
 cd /root/gamea-pki
@@ -149,7 +173,6 @@ cd /root/gamea-pki
 git status --short
 git fetch origin
 git merge --ff-only origin/main
-git log -2 --oneline
 
 # 2. Sintaxis de los scripts modificados
 bash -n scripts/monitor-salud.sh scripts/preflight-ventana-kernel.sh scripts/verificar-inventario-hosts.sh
@@ -161,44 +184,52 @@ sudo CONFIRM_DEPLOY=YES bash auth/scripts/desplegar-app-admin.sh --apply
 # 4. Validación del panel
 sudo bash auth/scripts/validar-app-admin.sh
 
-# 5. Comprobar variables y marcador de plantilla en el contenedor
-docker inspect -f 'status={{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' gamea-pki-admin
+# 5. Verificación del monitor (solo dry-run)
+sudo bash scripts/monitor-salud.sh --dry-run
+```
+
+### 6.3 Verificación pendiente en el host
+
+El dry-run del monitor mostró la resolución pero **no escribió** el estado; la
+corrida real (`systemctl start gamea-pki-monitor.service`) actualizará
+`state.tsv` e `history.log`. Además, la verificación posterior al despliegue
+no incluyó aún la comprobación directa de los umbrales en el panel autenticado:
+
+```bash
+# Variables y marcador de plantilla en el contenedor
 docker exec gamea-pki-admin printenv EXPIRY_WARN_DAYS EXPIRY_CRIT_DAYS
 docker exec gamea-pki-admin sh -lc "grep -c 'expiry_warn_days' /app/templates/dashboard.html"
 
-# 6. Verificación del monitor y actualización de su estado (clase B)
-sudo bash scripts/monitor-salud.sh --dry-run
+# Persistir la resolución del WARN histórico del monitor
 sudo systemctl start gamea-pki-monitor.service
 systemctl show gamea-pki-monitor.service -p Result -p ExecMainStatus
+sudo tail -n 5 /var/lib/gamea-pki-monitor/state.tsv
 ```
 
-Resultados esperados:
+Resultados esperados de esta comprobación:
 
-- `desplegar-app-admin.sh --apply` con `APPLY_RC=0` y directorio de respaldo
-  `/var/backups/gamea-pki/app-admin-<timestamp>/`; anotar la imagen de rollback
-  `gamea-pki-admin:rollback-<timestamp>`.
-- Contenedor `healthy`; `EXPIRY_WARN_DAYS=15`, `EXPIRY_CRIT_DAYS=7`.
-- `validar-app-admin.sh`: `OK=30 WARN=0 FAIL=0`.
-- `/admin/api/system/health` e `/admin/api/inventory` (con sesión 2FA o
-  verificación interna autorizada) exponen:
+- `EXPIRY_WARN_DAYS=15`, `EXPIRY_CRIT_DAYS=7`; marcador `expiry_warn_days`
+  presente en la plantilla.
+- `monitor-salud.sh` real con `Result=success`, `ExecMainStatus=0` y `state.tsv`
+  sin `warn:30` (el estado de `:443` queda `ok`).
+- En el panel con sesión 2FA: encabezado «Por vencer en 15 días o menos»,
+  contador «Por vencer (15 días)»; `/admin/api/system/health` e
+  `/admin/api/inventory` exponen
   `thresholds: {"expiring_days": 15, "critical_days": 7}`.
-- Inventario visible del panel: el certificado nuevo del portal debe figurar
-  `active`; las tres emisiones antiguas deben figurar `expiring` con severidad
-  `warning` mientras les queden entre 8 y 15 días, y luego `expiring` crítica
-  al entrar en `<=7` días; el resumen conserva `expired` sin degradar la salud.
-- `monitor-salud.sh --dry-run`: el certificado del portal (30 días) ya no debe
-  generar un `WARN` por sí solo; no debe aparecer `umbral 30` en el estado
-  nuevo. Tras `systemctl start`, el estado `warn:30` anterior debe resolverse y
-  quedar en `ok` (o en el estado que corresponda a otros controles).
+- Inventario visible: el certificado nuevo del portal debe figurar `active`;
+  las tres emisiones antiguas deben figurar `expiring` con severidad `warning`
+  mientras les queden entre 8 y 15 días, y luego `expiring` crítica al entrar
+  en `<=7` días; el resumen conserva `expired` sin degradar la salud.
 
 ### Rollback
 
-- **Panel:** usar la imagen de rollback que imprimió `--apply`:
+- **Panel:** usar la imagen de rollback generada en esta ventana:
   ```bash
-  docker tag gamea-pki-admin:rollback-<timestamp> gamea-pki-admin:local
+  docker tag gamea-pki-admin:rollback-20261228T133046Z gamea-pki-admin:local
   docker compose -f /root/gamea-pki/auth/app-admin/docker-compose.yml up -d --force-recreate
   ```
-  El cambio no altera datos ni volúmenes; el respaldo de `--apply` se conserva.
+  El cambio no altera datos ni volúmenes; el respaldo
+  `/var/backups/gamea-pki/app-admin-20261228T133040Z/` se conserva.
 - **Scripts:** `git revert fc468ae` en el repositorio, `git pull --ff-only` y
   volver a ejecutar la verificación; no hay estado persistente afectado salvo
   el historial del monitor (que registra la transición).
@@ -234,12 +265,13 @@ verificado y autorización expresa; no forma parte de este cambio.
 ## 8. Riesgos y siguiente paso
 
 - **Riesgo del cambio:** bajo; solo afecta clasificación/avisos y etiquetas del
-  panel y umbrales de scripts de lectura. El despliegue recrea el contenedor
-  del panel con respaldo e imagen de rollback.
-- **Riesgo si el despliegue se retrasa:** el panel seguirá mostrando el umbral
-  anterior de 30 días y el monitor mantendrá el `WARN` de 30 días; los
-  certificados nuevos de 30 días seguirán apareciendo como `expiring`. No hay
-  impacto en la CA ni en la validez de los certificados.
-- **Siguiente paso:** ejecutar la ventana de la sección 6 y registrar en este
-  documento la fecha/hora UTC, el directorio de respaldo, la imagen de rollback,
-  el resultado de `validar-app-admin.sh` y la salida de `monitor-salud.sh`.
+  panel y umbrales de scripts de lectura. El despliegue ya se ejecutó con
+  respaldo e imagen de rollback, y la validación de solo lectura quedó
+  `OK=30 WARN=0 FAIL=0`.
+- **Estado actual:** panel y scripts desplegados en `srv-sslpanel`; el monitor
+  aún debe ejecutarse en modo real para persistir la resolución del `WARN`
+  anterior (el dry-run mostró `FAIL=0 WARN=0`, pero no toca `state.tsv`).
+- **Siguiente paso:** ejecutar la verificación de la sección 6.3 y registrar en
+  este documento la salida de `printenv`, `state.tsv` y la comprobación visual
+  de los umbrales/inventario en el panel. Después del 2027-01-11, confirmar que
+  los tres seriales antiguos figuran `expired` y no revocados.
