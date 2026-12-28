@@ -19,3 +19,9 @@ backups/*.enc
 # Archivos temporales
 *.tmp
 *.log
+
+# Artefactos locales de Python y copias de respaldo SSH en el host
+__pycache__/
+*.py[cod]
+.pytest_cache/
+ssh-backup/

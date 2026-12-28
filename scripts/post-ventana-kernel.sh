@@ -106,6 +106,19 @@ else
       fail "gamea-authelia no volvió a arrancar"
     fi
   fi
+  for name in gamea-pki-admin coolify-proxy-error-pages; do
+    if grep -Eq "^${name}(-|$)" <<<"${running_names}"; then
+      ok "contenedor ${name} en ejecución"
+    else
+      fail "contenedor ${name} no está en ejecución (revisar colisión de IP del proxy)"
+    fi
+  done
+  admin_health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}no-health{{end}}' gamea-pki-admin 2>/dev/null || true)"
+  if [[ "${admin_health}" == "healthy" ]]; then
+    ok "gamea-pki-admin healthy"
+  else
+    fail "gamea-pki-admin no está healthy (${admin_health:-inexistente})"
+  fi
   docker ps --format '  {{.Names}}\t{{.Status}}' | tee -a "${LOG}"
   if [[ -f "${WORK}/docker-ps.before" ]]; then
     docker ps --format '{{.Names}}\t{{.Image}}' | sort > "${WORK}/docker-ps.after"
@@ -169,6 +182,7 @@ check_code "HTTPS /roots.pem" "https://${DOMAIN}/roots.pem" 443 200
 check_code "HTTPS /health" "https://${DOMAIN}/health" 443 200
 check_code "HTTPS /1.0/health" "https://${DOMAIN}/1.0/health" 443 404
 check_code "CA :9000/health" "https://${DOMAIN}:9000/health" 9000 200
+check_code "HTTPS /admin/" "https://${DOMAIN}/admin/" 443 302
 if [[ "${AUTHELIA_EXPECTED:-0}" -eq 1 ]]; then
   check_code "Authelia /auth/" "https://${DOMAIN}/auth/" 443 200
 fi

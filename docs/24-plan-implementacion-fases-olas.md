@@ -19,7 +19,7 @@
 - **Bloque 1 — Higiene y operación inmediata**
   - `[~]` **1.1** Passphrase de `clientes`: rotación y validación hechas (`docs/26`); falta distribución presencial segura y destrucción de copia anterior.
   - `[ ]` **1.2** Notificaciones SMTP (`NOTIFY_CMD`): helper `scripts/notificar-smtp.py` listo, **bloqueado externo** por timeout a `correo.gamea.gob.bo:25/465/587` y credenciales (`docs/27`).
-  - `[ ]` **1.3** Actualizar a `step-ca 0.31.1` estable: **en espera upstream** (al `2026-12-26` solo existe `0.31.1-rc1-hsm`, sin `0.31.1` estable).
+  - `[ ]` **1.3** Actualizar a `step-ca 0.31.1` estable: **en espera upstream** (verificado el `2026-12-28`: GitHub última release `v0.31.0`; Docker Hub solo `0.31.1-rc1`/`0.31.1-rc1-hsm`, sin `0.31.1` estable).
   - `[x]` **1.4** Retirar `EnableIPv6` de red `coolify` (`docs/26` §4) + hardening SSH/`fail2ban`/`auditd` (`docs/29`). *(Opcional: evaluar repo privado).*
 
 - **Bloque 2 — Identidad y Dashboard `/admin`**
@@ -74,7 +74,7 @@
 3. **Custodia de credenciales en backend:** el navegador **nunca** recibe tokens JWK ni contraseñas de provisioner; el backend lee un **provisioner dedicado** (p. ej. `admin-panel`, distinto de `clientes`) montado solo como secreto de Coolify.
 
 #### 2.2 Módulos funcionales del Dashboard Interactivo (`auth/app-admin/` v2)
-1. **Vista Resumen y Salud Operativa:** estado en vivo de `step-ca` (`:9000/health`, versión), PostgreSQL `stepca`, portal HTTPS, Traefik, resultados del monitor (`state.tsv` / `history.log`), estado de timers `systemd` (`backup`, `portal-tls`, `monitor`) y alertas de certificados próximos a vencer (`≤30` / `≤7` días).
+1. **Vista Resumen y Salud Operativa:** estado en vivo de `step-ca` (`:9000/health`, versión), PostgreSQL `stepca`, portal HTTPS, Traefik, resultados del monitor (`state.tsv` / `history.log`), estado de timers `systemd` (`backup`, `portal-tls`, `monitor`) y alertas de certificados próximos a vencer (`≤15` / `≤7` días, configurables con `EXPIRY_WARN_DAYS`/`EXPIRY_CRIT_DAYS`).
 2. **Inventario Centralizado de Certificados:** consulta en tiempo real mediante rol PostgreSQL de **solo lectura** (`SELECT` en tablas x509 de `stepca`) enriquecida con metadatos institucionales (servidor, IP, responsable, unidad, servicio Nginx/Apache/IIS), búsqueda y filtros por estado (`activo`, `por vencer`, `revocado`, `expirado`).
 3. **Flujo de Solicitudes y Aprobación Administrativa:** formulario para solicitar certificados (FQDN, SANs, IP, servidor, vigencia, justificación, CSR), cola de revisión y aprobación/rechazo con separación de funciones (quien solicita ≠ quien aprueba).
 4. **Emisión, Renovación y Revocación Controlada:** emisión asistida desde solicitud aprobada (validando política de dominios `elalto.gob.bo` / `gamea.gob.bo`), descarga segura del certificado público + cadena, y revocación con motivo (`step ca revoke` + actualización de CRL al habilitar Bloque 3.2) con doble confirmación.

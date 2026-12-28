@@ -10,7 +10,7 @@
 #
 # Variables opcionales:
 #   DOMAIN=ssl.ca.elalto.gob.bo
-#   TARGET_KERNEL=6.8.0-155-generic
+#   TARGET_KERNEL=6.8.0-163-generic
 #   BACKUP_DIR=/var/backups/gamea-pki
 #   BACKUP_PASSPHRASE_FILE=/root/.config/gamea-pki/backup.pass
 #   MAX_BACKUP_AGE_H=24
@@ -18,7 +18,7 @@
 set -uo pipefail
 
 DOMAIN="${DOMAIN:-ssl.ca.elalto.gob.bo}"
-TARGET_KERNEL="${TARGET_KERNEL:-6.8.0-155-generic}"
+TARGET_KERNEL="${TARGET_KERNEL:-6.8.0-163-generic}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/gamea-pki}"
 PASS_FILE="${BACKUP_PASSPHRASE_FILE:-/root/.config/gamea-pki/backup.pass}"
 MAX_BACKUP_AGE_H="${MAX_BACKUP_AGE_H:-24}"
@@ -156,6 +156,8 @@ if have docker && docker info >/dev/null 2>&1; then
   check_running "PostgreSQL" "gamea-step-db" 1
   check_running "Portal" "gamea-pki-portal" 1
   check_running "Authelia" "gamea-authelia" 0
+  check_running "Panel admin" "gamea-pki-admin" 1
+  check_running "Coolify error-pages" "coolify-proxy-error-pages" 1
   if docker ps --format '{{.Names}}' | grep -Eq 'coolify-proxy|traefik'; then
     ok "proxy Traefik presente"
   else
@@ -173,6 +175,7 @@ check_code "HTTPS /roots.pem" "https://${DOMAIN}/roots.pem" 443 200
 check_code "HTTPS /health" "https://${DOMAIN}/health" 443 200
 check_code "HTTPS /1.0/health" "https://${DOMAIN}/1.0/health" 443 404
 check_code "CA :9000/health" "https://${DOMAIN}:9000/health" 9000 200
+check_code "HTTPS /admin/" "https://${DOMAIN}/admin/" 443 302
 printf '  /auth/  -> %s (200 esperado con Authelia desplegado)\n' "$(http_code "https://${DOMAIN}/auth/" 443)"
 
 CERT="${CERT_DIR}/${DOMAIN}.crt"

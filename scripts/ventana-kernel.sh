@@ -19,7 +19,7 @@
 #
 # Variables opcionales:
 #   DOMAIN=ssl.ca.elalto.gob.bo
-#   TARGET_KERNEL=6.8.0-155-generic
+#   TARGET_KERNEL=6.8.0-163-generic
 #   REPO_DIR=/root/gamea-pki
 #   BACKUP_PASSPHRASE_FILE=/root/.config/gamea-pki/backup.pass
 
@@ -28,7 +28,7 @@ umask 077
 
 REPO_DIR="${REPO_DIR:-/root/gamea-pki}"
 DOMAIN="${DOMAIN:-ssl.ca.elalto.gob.bo}"
-TARGET_KERNEL="${TARGET_KERNEL:-6.8.0-155-generic}"
+TARGET_KERNEL="${TARGET_KERNEL:-6.8.0-163-generic}"
 BACKUP_ROOT="${BACKUP_ROOT:-/var/backups/gamea-pki}"
 PASS_FILE="${BACKUP_PASSPHRASE_FILE:-/root/.config/gamea-pki/backup.pass}"
 CERT_DIR="/data/coolify/proxy/certs"

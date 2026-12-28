@@ -4,6 +4,13 @@
 > arranque. Requiere ventana, respaldo verificado y aprobación expresa.
 > **Estado:** ventana ejecutada y validada el 2026-12-15T02:57:24Z (`uname -r` = `6.8.0-155-generic`, `FAIL=0 WARN=0`).
 > **Fecha del análisis:** 2026-12-14 (ejecución: 2026-12-15 UTC).
+> **Próxima ventana pendiente (2026-12-28):** el host sigue en
+> `6.8.0-155-generic`; quedan pendientes `linux-generic`/`linux-image-generic`/
+> `linux-headers-generic`/`linux-firmware` (`6.8.0-163`) y el reinicio por
+> `libc6`/`apparmor` (`docs/29` §7). Los scripts usan por defecto
+> `TARGET_KERNEL=6.8.0-163-generic` y la validación posterior incluye
+> `gamea-pki-admin` y `coolify-proxy-error-pages`; **esta ventana aún no se
+> ejecutó**.
 
 ## 1. Objetivo
 
@@ -90,6 +97,12 @@ sudo CONFIRM_REBOOT=YES bash scripts/ventana-kernel.sh --apply --reboot
 `--apply --reboot` repite preflight y respaldo, valida y recién entonces
 `systemctl reboot`. Sin `CONFIRM_REBOOT=YES` el script se detiene antes. El
 reinicio tarda; la sesión SSH se corta.
+
+Para la próxima ventana (`6.8.0-163-generic` aún no instalado) usar
+`--apply --upgrade --reboot` (o preparar con `--apply --upgrade` y luego
+`--apply --reboot`); sin `--upgrade` el script se detiene si el kernel objetivo
+no está instalado. Si `apt` ofrece un kernel más nuevo, pasar
+`TARGET_KERNEL=<versión>-generic` explícitamente.
 
 ### 3.5 Validación posterior
 
