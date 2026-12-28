@@ -165,10 +165,12 @@ El timer se ejecutó según su programación, sin forzar el script:
   `excluded_test=33`, sin cambios en PostgreSQL/CRL/CA. La agrupación sigue
   mostrando un solo dominio y las cuatro emisiones quedan en el desplegable.
 
-> Nota: el certificado nuevo dura 30 días y el panel considera «por vencer»
-> a partir de ≤30 días; por eso aparece como `expiring` desde el primer día
-> (quedaban ~29d 23h al consultarlo). Es el comportamiento existente del
-> umbral y no se modificó en esta ventana.
+> Nota histórica: el certificado nuevo dura 30 días y el panel consideraba
+> «por vencer» a partir de ≤30 días; por eso aparecía como `expiring` desde el
+> primer día (quedaban ~29d 23h al consultarlo). Ese comportamiento no se
+> modificó en esta ventana. El 2026-12-28 se revisó y ajustó en el repositorio
+> a 15 días de aviso / 7 crítico (commit `fc468ae`; ver `docs/33`); el
+> despliegue en producción estaba pendiente al cierre de este registro.
 
 ## 7. Riesgos y reversión
 
@@ -196,9 +198,9 @@ El timer se ejecutó según su programación, sin forzar el script:
    en `https://ssl.ca.elalto.gob.bo/admin/` que el dominio
    `ssl.ca.elalto.gob.bo` aparece agrupado en una sola fila y que el detalle
    desplegable conserva las emisiones.
-2. Revisar el umbral de «por vencer» del panel cuando el certificado portal
-   tiene exactamente 30 días de vigencia (actualmente se marca `expiring`
-   desde su emisión); cualquier cambio de umbral es una decisión separada.
+2. **Revisado 2026-12-28:** el umbral de «por vencer» se ajustó en el
+   repositorio a 15 días de aviso / 7 crítico (commit `fc468ae`, `docs/33`),
+   junto con los scripts operativos; falta desplegarlo en `srv-sslpanel`.
 3. Dejar que las emisiones antiguas venzan naturalmente (8–11 de enero de 2027)
    y conservar los respaldos de renovación según la política de 5 pares.
 4. Repetir la auditoría de solo lectura del timer tras la siguiente ejecución

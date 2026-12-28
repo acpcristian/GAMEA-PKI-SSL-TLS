@@ -26,7 +26,7 @@
 
 | Módulo | Implementación |
 |---|---|
-| Resumen y salud | Comprobaciones en vivo de CA (`/health`, `/1.0/version`), PostgreSQL, portal HTTPS, Traefik interno; estado e historial del monitor; timers systemd habilitados y último disparo; alertas de certificados ≤30 días/vencidos |
+| Resumen y salud | Comprobaciones en vivo de CA (`/health`, `/1.0/version`), PostgreSQL, portal HTTPS, Traefik interno; estado e historial del monitor; timers systemd habilitados y último disparo; alertas de certificados ≤15 días (configurable; ver `docs/33`) / vencidos |
 | Inventario | Consulta real a PostgreSQL; parseo X.509 con `cryptography`; serial, CN, SAN DNS/IP, emisor, fechas, días restantes, estado (`active`, `expiring`, `expired`, `revoked`), provisioner y metadatos opcionales |
 | Búsqueda/filtros | Filtro por texto (`q`) y estado; paginación (`limit`/`offset`); resumen por estado |
 | CA | Consultas de solo lectura existentes (`health`, `version`, `roots`, `crl`, `provisioners`) |
@@ -68,6 +68,7 @@
 - **Agrupado por dominio y renovación del portal (2026-12-27, `docs/32`):** el panel agrupa resumen e inventario por CN (una fila por dominio; las emisiones se conservan en un `group-detail` desplegable). La API mantiene una entrada por emisión. El commit `886dd7c` se desplegó con rollback `gamea-pki-admin:rollback-20261227T040031Z` y `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0`; la renovación automática del portal se ejecutó a las 04:26:43Z con el timer, dejó el serial `FAA905FAAB73C8FAE936D9F961DF7EE0` servido por Traefik (vence 2027-01-26) y respaldó el par anterior. No se revocaron los certificados antiguos. Confirmación visual con sesión 2FA real del operador: 2026-12-28, dominio agrupado en una sola fila.
 - El estado de timers muestra habilitado y último disparo visible por stamp file; el próximo disparo exacto requiere consultar systemd en el host.
 - `state.tsv` del monitor pasa a modo `0644` (sin secretos) para lectura por el contenedor; el script `scripts/monitor-salud.sh` conserva ese modo en ejecuciones futuras.
+- **Umbral de vencimiento (2026-12-28, `docs/33`):** el repositorio ajusta el aviso a 15 días y mantiene el crítico en 7 (`EXPIRY_WARN_DAYS` / `EXPIRY_CRIT_DAYS`), expone los umbrales en `/admin/api/system/health` e `/admin/api/inventory` y elimina el valor fijo 30 de la plantilla. Commit `fc468ae`; **despliegue en producción pendiente** de acceso/ventana en `srv-sslpanel`.
 - **No se habilitaron acciones de escritura (2.3):** siguen pendientes aprobación expresa, CSRF/Origin, RBAC de escritura, provisioner dedicado y diseño de custodia.
 
 ## 5. Reversión

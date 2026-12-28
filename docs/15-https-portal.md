@@ -220,6 +220,12 @@ El timer corre a diario a las 04:15 (con hasta 15 min de dispersión). La renova
 
 > **Renovación real ejecutada y validada el 2026-12-27:** el timer disparó el servicio a las 04:26:43 UTC y terminó con `Result=success` a las 04:26:49 UTC. El nuevo certificado activo es el serial `333184618387471913170103077260119473888` (`FAA905FAAB73C8FAE936D9F961DF7EE0`), `notBefore=2026-12-27T04:25:46Z`, `notAfter=2027-01-26T04:26:46Z`, SAN `DNS:ssl.ca.elalto.gob.bo`; disco y Traefik coinciden y la clave corresponde. El par anterior quedó en `/root/gamea-pki/tls/backup/ssl.ca.elalto.gob.bo.{crt,key}.20261227T042647Z`. Portal `/`, `/health`, `/roots.pem` y bootstrap HTTP `200`; CA `/health` `{"status":"ok"}`; contenedores sanos; siguiente disparo `2026-12-28T04:29:59Z`. Detalle en `docs/32`.
 
+> **Umbral de aviso (repositorio, 2026-12-28):** el panel y los scripts
+> operativos se alinearon a 15 días de aviso / 7 crítico (commit `fc468ae`),
+> de modo que un certificado nuevo de 30 días queda `active` y solo pasa a
+> `expiring` cuando se acerca la ventana de renovación de ≤15 días. Despliegue
+> en `srv-sslpanel` pendiente; ver `docs/33`.
+
 ### Rollback manual
 
 Los respaldos están en `/root/gamea-pki/tls/backup/`:

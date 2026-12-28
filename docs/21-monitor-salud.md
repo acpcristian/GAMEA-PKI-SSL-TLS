@@ -16,8 +16,10 @@ Implementación: `scripts/monitor-salud.sh`.
 - Uso de disco `/` con umbrales de aviso/crítico (80 % / 90 % por defecto).
 - Vencimiento de certificados TLS de `ssl.ca.elalto.gob.bo:443` y de los
   archivos PEM indicados en `MONITOR_CERT_FILES`.
-- Umbrales de vencimiento para certificados de vida normal: **30, 15, 7, 3, 1 y
-  0 días**. Aviso hasta 30 días; fallo a ≤7 días.
+- Umbrales de vencimiento para certificados de vida normal: **15, 7, 3, 1 y
+  0 días**. Aviso hasta 15 días; fallo a ≤7 días. (Cambio del repositorio,
+  commit `fc468ae`, 2026-12-28; ver `docs/33`. El script desplegado en el host
+  conserva el umbral anterior hasta ejecutar la ventana de actualización.)
 - El certificado de `ssl.ca.elalto.gob.bo:9000` es de vida corta (24 h, renovación
   automática de step-ca a 2/3 de vida). Se evalúa en horas: **WARN ≤8 h, FAIL
   ≤2 h**. Los umbrales se pueden ajustar con `MONITOR_SHORT_LIVED_ENDPOINTS`,
@@ -127,6 +129,12 @@ certificado de 24 h de step-ca).
 
 **Pendiente:** configurar `NOTIFY_CMD` cuando existan credenciales
 SMTP/Telegram verificadas. No se modificó la CA ni el portal.
+
+> **Actualización 2026-12-28:** el script del repositorio (commit `fc468ae`)
+> cambió los buckets de vida normal a 15, 7, 3, 1 y 0 días (WARN ≤15, FAIL ≤7)
+> para alinearlos con la renovación del portal. Las evidencias históricas de
+> esta página con «umbral 30» corresponden al comportamiento anterior. El
+> despliegue en el host está pendiente de acceso/ventana; ver `docs/33`.
 
 Instalación aplicada (referencia):
 
