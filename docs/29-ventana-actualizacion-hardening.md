@@ -35,7 +35,7 @@ No se reinició el servidor ni se activó un kernel nuevo.
 - `openssh-server 1:9.6p1-3ubuntu13.20` instalado; sin actualización pendiente.
 - SSH efectivo: `passwordauthentication yes`, `permitrootlogin without-password`, `pubkeyauthentication yes`, `kbdinteractiveauthentication no`, `x11forwarding yes`, `maxauthtries 6`, `logingracetime 120`.
 - `fail2ban` y `auditd` no instalados.
-- `/etc/ssh/sshd_config.d/50-cloud-init.conf` fija `PasswordAuthentication yes`.
+- `/etc/ssh/sshd_config.d/50-cloud-init.conf` fija `PasswordAuthentication yes` (desde el 2026-12-29 lo precede `10-gamea-password-auth.conf` con `PasswordAuthentication no`; ver §10).
 - `/root/.ssh/authorized_keys`: solo la clave `coolify`; `/home/cponce/.ssh/authorized_keys` vacío; sin clave persistente de operador verificada para deshabilitar contraseña.
 - 11 contenedores activos, todos con política `always` o `unless-stopped`; `gamea-*` sanos.
 - Disco `/`: 28 % usado (41 GB libres).
@@ -84,7 +84,7 @@ Directorio `/var/backups/gamea-pki/ventana-clase-c-20261224T0451Z/`:
 - Drop-in creado: `/etc/ssh/sshd_config.d/60-gamea-hardening.conf`.
 - `sshd -t` OK; `systemctl reload ssh.service` y luego `systemctl restart ssh.service` (`05:03:34Z`) correctos; conexiones SSH nuevas funcionales.
 - Valores efectivos: `x11forwarding no`, `maxauthtries 4`, `logingracetime 30`, `clientaliveinterval 300`, `clientalivecountmax 2`, `permitrootlogin without-password`, `kbdinteractiveauthentication no`, `permitemptypasswords no`, `pubkeyauthentication yes`.
-- **`passwordauthentication yes` se conserva deliberadamente.** No existe una clave persistente del operador validada: `root` solo tiene la clave de Coolify (no disponible en la estación de trabajo), `cponce` tiene `authorized_keys` vacío y la clave local `coolify_host_ed25519` no fue aceptada. Deshabilitar contraseñas habría bloqueado el acceso administrativo. Queda pendiente instalar/validar la clave pública del operador y recién entonces deshabilitar `PasswordAuthentication`.
+- **`passwordauthentication yes` se conserva deliberadamente.** No existe una clave persistente del operador validada: `root` solo tiene la clave de Coolify (no disponible en la estación de trabajo), `cponce` tiene `authorized_keys` vacío y la clave local `coolify_host_ed25519` no fue aceptada. Deshabilitar contraseñas habría bloqueado el acceso administrativo. Queda pendiente instalar/validar la clave pública del operador y recién entonces deshabilitar `PasswordAuthentication`. **Resuelto 2026-12-29T12:49:54Z (§10):** clave pública del operador instalada y validada en `cponce`; drop-in `10-gamea-password-auth.conf` con `PasswordAuthentication no`; `sshd -T` efectivo `passwordauthentication no`; login por contraseña rechazado (`Permission denied (publickey)`); `root` conserva solo la clave de Coolify.
 
 ### 4.4 `fail2ban`
 
@@ -124,7 +124,7 @@ Directorio `/var/backups/gamea-pki/ventana-clase-c-20261224T0451Z/`:
 - PostgreSQL: `accepting connections`; `provisioners=2`; `authority_policies=1`.
 - Portal: `/` `200`, `/roots.pem` `200`; `/admin` → `302` (Authelia).
 - `validar-app-admin.sh`: `OK=30 WARN=0 FAIL=0`; A17 completo.
-- SSH: `sshd -t` OK; valores endurecidos activos; `PasswordAuthentication yes` aún activo; conexiones nuevas exitosas.
+- SSH: `sshd -t` OK; valores endurecidos activos; `PasswordAuthentication yes` aún activo; conexiones nuevas exitosas. (Superado el 2026-12-29: `passwordauthentication no` efectivo, ver §10.)
 - `fail2ban`: activo, 1 jail (`sshd`), 0 IPs actualmente bloqueadas.
 - `auditd`: activo, 11 reglas, `enabled 1`, `lost 0`, eventos registrados.
 - Monitor `--dry-run`: `FAIL=0 WARN=1` (solo aviso de 30 días del certificado `:443`, que vence `2027-01-11`; renovación automática diaria sin errores).
@@ -146,11 +146,11 @@ No fue necesario revertir la ventana completa; se documenta el procedimiento si 
 
 ## 7. Pendientes y riesgos residuales
 
-1. **Deshabilitar `PasswordAuthentication`:** requiere que el operador instale/valide su clave pública SSH persistente (por ejemplo en `cponce` o cuenta autorizada) y probar el acceso; luego crear un drop-in con `PasswordAuthentication no` y recargar `sshd`. No hacerlo sin esa validación.
+1. **Deshabilitar `PasswordAuthentication` (hecho 2026-12-29, §10):** clave pública del operador (`gamea-pki-admin@ssl.ca`, `SHA256:0+V1NcQThWcDtEmoAK9trrF/v21F4zathBkhBbyUgBY`) instalada y validada en `cponce`; drop-in `/etc/ssh/sshd_config.d/10-gamea-password-auth.conf` con `PasswordAuthentication no` (se lee antes de `50-cloud-init.conf`), `sshd -t` OK y `systemctl reload ssh.service`; `sshd -T` efectivo `passwordauthentication no`, `pubkeyauthentication yes`, `permitrootlogin without-password`, `kbdinteractiveauthentication no`; login por contraseña rechazado desde la estación (`Permission denied (publickey)`); `root` conserva solo la clave de Coolify.
 2. **Ventana de kernel ejecutada 2026-12-28:** ventana `20261228T161545Z` con `--apply --upgrade --reboot`; post-check `2026-12-28T16:26:42Z` con **`FAIL=0 WARN=2`** y `uname -r` = `6.8.0-163-generic`; sin `/var/run/reboot-required`; CA, PostgreSQL, portal, Authelia, panel y `coolify-proxy-error-pages` en ejecución; endpoints OK; certificado vigente hasta `2027-01-26T04:26:46Z`; NTP OK. Versiones confirmadas: `linux-image-generic`, `linux-generic` y `linux-headers-generic` `6.8.0-163.163`; `linux-firmware 20240318.git3b128b60.0ubuntu3.1`. Respaldo `gamea-stepca-20261228-161547.tar.gz.gpg`; evidencia `/var/backups/gamea-pki/ventana-kernel-20261228T161545Z/post-check.log`. **Diagnóstico de los WARN:** (a) el `diff` de contenedores confirma que falta `coolify-db` (`postgres:15-alpine`), que quedó `exited (128)` con `failed to set up container networking: Address already in use`; (b) `coolify` está `unhealthy` y Coolify local responde `000`, coherente con la ausencia de `coolify-db`. Causa confirmada con `docker network inspect coolify`: `gamea-pki-admin` ocupaba `10.0.1.3/24` (aliases `gamea-pki-admin`, `pki-admin`) en la red `coolify`, la misma IP estática que necesita `coolify-db` (alias `postgres`). **Recuperado el 2026-12-28:** respaldo de red/contenedores en `/var/backups/gamea-pki/red-coolify-<STAMP>/`; se desconectó `gamea-pki-admin` de `coolify`, se arrancó `coolify-db` (`healthy`, `10.0.1.3`) y se reconectó `gamea-pki-admin` con sus alias (`10.0.1.5`); `coolify` quedó `healthy` y local `302`; post-check final `2026-12-28T18:14:24Z` con **`FAIL=0 WARN=0`**; `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0`; 11 contenedores operativos. **Corrección permanente ejecutada 2026-12-28T18:42:05Z (§9):** 8/8 contenedores con `IPAMConfig` estático y post-check `FAIL=0 WARN=0`. Antecedentes: preparación 2026-12-28T14:35:38Z `FAIL=0 WARN=3`; `apt-get update` confirmó los candidatos aplicados.
 3. **Colisión de IP en la red `coolify`:** verificar el estado de `coolify-db`, `coolify-proxy-error-pages`, `gamea-pki-admin` y `gamea-authelia` tras cada reinicio de Docker. **2026-12-24:** `coolify-proxy-error-pages` (`10.0.1.2`) falló con `Address already in use` y se recuperó reconectando `gamea-pki-admin`; **2026-12-28:** se repite con `coolify-db` (`10.0.1.3`, `exited 128`) tras la ventana de kernel; `gamea-pki-admin` ocupaba `10.0.1.3/24`. **Recuperado 2026-12-28:** desconexión temporal de `gamea-pki-admin`, arranque de `coolify-db` en `10.0.1.3` y reconexión de `gamea-pki-admin` en `10.0.1.5` con alias; post-check final `FAIL=0 WARN=0`. **Corrección permanente 2026-12-28T18:42:05Z (§9):** `gamea-pki-admin` reconectado con `--ip 10.0.1.5` y alias, 8/8 reservas `IPAMConfig` estáticas validadas y post-check `FAIL=0 WARN=0`; `gamea-authelia` ya tenía `ipam=10.0.1.7`. `post-ventana-kernel.sh` comprueba `gamea-pki-admin` (`healthy`), `coolify-proxy-error-pages`, `coolify` local y el conjunto de contenedores al cierre.
-4. **Restos temporales:** `/tmp/gamea-export-20261224T041435Z/` contiene la copia cifrada del respaldo `20261224-034132`, propiedad de `certificado` (modo `0700`). No se eliminó porque la purga de archivos es clase D y requiere autorización expresa. Revisar y retirar en la limpieza autorizada.
-5. **Cuenta temporal `certificado`:** sigue activa con `sudo` y acceso por contraseña. Al cerrar el acceso, rotar/eliminar la cuenta con autorización (clase D) y verificar que el acceso administrativo restante sea el nominal `cponce`.
+4. **Restos temporales (cerrado 2026-12-29, §10):** `/tmp/gamea-export-20261224T041435Z/` ya no existía antes de la ventana (comprobado `ausente` a las 12:48Z y en el precheck de las 12:49Z); no se ejecutó borrado adicional. Los respaldos `gamea-stepca-20261224-034132.tar.gz.gpg` y `gamea-stepca-20261224-044618.tar.gz.gpg` permanecen intactos en `/var/backups/gamea-pki/`.
+5. **Cuenta temporal `certificado` (cerrada 2026-12-29, §10):** retirada con `userdel -f -r certificado` (`rc=0`); sin referencias en `passwd`/`group`/`shadow`/`gshadow`, sin home, sin procesos, sin crontab, sin archivo en `/etc/sudoers.d` y sin lingering. El acceso administrativo restante es `cponce` (clave pública del operador autorizada) y `root` (solo clave de Coolify).
 6. **Residuos de red/CA:** siguen vigentes los bloqueos externos de SMTP/SIREGAR/DNS-01 (`docs/27`) y el residuo de vulnerabilidades de `step-ca 0.31.0` hasta una versión estable superior. **Verificación upstream 2026-12-28:** GitHub `smallstep/certificates` última release `v0.31.0`; Docker Hub solo `0.31.1-rc1*`, sin `0.31.1` estable.
 
 ## 8. Evidencia y trazabilidad
@@ -238,3 +238,84 @@ Validación local ejecutada:
 - **Cierre:** riesgo de colisión de IP eliminado; no se modificaron CA, CRL,
   PostgreSQL, certificados emitidos, secretos ni la configuración viva de
   Authelia.
+
+## 10. Cierre de acceso temporal y deshabilitación de contraseña SSH (2026-12-29)
+
+Motivo: cerrar el acceso temporal `certificado` (clase D) y pasar
+`PasswordAuthentication` a `no` tras validar una clave pública persistente del
+operador (clase C), con autorización expresa del operador para ejecutar las
+acciones pendientes.
+
+### Ejecución (2026-12-29T12:49:29Z–12:50:00Z)
+
+- **Respaldo previo:** `/var/backups/gamea-pki/cierre-acceso-20261229T124929Z/`
+  (root-only `0700`) con `sshd_config.pre`, `sshd_config.d.pre.tar.gz`,
+  `sshd-T.pre.txt`, `root_authorized_keys.pre`,
+  `cponce_authorized_keys.pre`, `home-certificado.pre.tar.gz`,
+  `passwd.pre.txt`, `group.pre.txt`, `stat.pre.txt`, `estado.pre.txt`,
+  `acciones.log` y `sha256sums.txt`.
+- **Estado previo comprobado:** `PasswordAuthentication yes`; `certificado`
+  uid `1001` con `sudo` (`(ALL : ALL) ALL`), contraseña activa, home solo con
+  esqueleto de shell, sin crontab, sin archivo en `/etc/sudoers.d`, sin
+  lingering y sin otros archivos uid `1001`; `cponce` uid `1000`, grupo `sudo`,
+  `authorized_keys` vacío; `root` con una sola clave (`coolify`,
+  `SHA256:tfZ3jL58ObAfJdfU6K/mEPV9QUJFEvJ5xPV0P38Llo0`).
+- **Clave del operador en `cponce`:**
+  `/home/cponce/.ssh/authorized_keys` (`0600 cponce:cponce`, `.ssh` `0700`) con
+  la clave pública `gamea-pki-admin@ssl.ca`
+  (`SHA256:0+V1NcQThWcDtEmoAK9trrF/v21F4zathBkhBbyUgBY`). Es la misma clave
+  cuyo acceso a `root` se retiró el 2026-12-22; ahora queda autorizada solo
+  para `cponce`. Login con clave validado desde la estación: `uid=1000(cponce)`
+  con grupo `sudo`.
+- **Acceso temporal de ventana:** la clave pública del operador se agregó a
+  `/root/.ssh/authorized_keys` solo durante la ventana; al finalizar se
+  restauró byte a byte desde el respaldo (`cmp` OK) y quedó únicamente la
+  clave de Coolify (`1` línea). El login con la clave del operador como `root`
+  fue rechazado después (`Permission denied (publickey)`).
+- **Deshabilitar contraseña SSH:** creado
+  `/etc/ssh/sshd_config.d/10-gamea-password-auth.conf` (`0644 root:root`) con
+  `PasswordAuthentication no`; se lee antes de `50-cloud-init.conf` (que fija
+  `yes`); `sshd -t` OK y `systemctl reload ssh.service` (`active`). Valores
+  efectivos: `passwordauthentication no`, `pubkeyauthentication yes`,
+  `permitrootlogin without-password`, `kbdinteractiveauthentication no`.
+  Prueba desde la estación con `PubkeyAuthentication=no`,
+  `PreferredAuthentications=password` y `BatchMode=yes`:
+  `Permission denied (publickey)`.
+- **Retiro de cuenta temporal:** `loginctl terminate-user certificado` y
+  `pkill -TERM -u certificado`, luego `userdel -f -r certificado` (`rc=0`).
+  Verificado: `getent passwd certificado` y `getent group certificado` sin
+  resultado; sin referencias en `/etc/passwd`, `/etc/group`, `/etc/shadow` ni
+  `/etc/gshadow`; `/home/certificado` eliminado; sin procesos; sin lingering.
+- **Restos en `/tmp`:** `/tmp/gamea-export-20261224T041435Z` ya estaba ausente
+  antes de la ventana (verificado en la auditoría previa y en el precheck);
+  no se borró nada.
+- **Limpieza local:** eliminado el archivo temporal de credencial usado por la
+  estación para la conexión administrativa; no se registran secretos en
+  documentos ni logs.
+
+### Validación posterior
+
+- Login con clave como `cponce` (`uid=1000`, grupos `sudo`): OK;
+  `getent passwd certificado` vacío; `/home/certificado` ausente.
+- Login con clave como `root`: `Permission denied (publickey)`; autorizados de
+  `root` solo con `coolify`; `authorized_keys` de `cponce` con la clave del
+  operador (`SHA256:0+V1…`).
+- `auth/scripts/validar-app-admin.sh`: **`OK=30 WARN=0 FAIL=0`**; 11
+  contenedores `Up`/`healthy`; CA `0.31.0` `/health ok`; Coolify MCP reporta
+  `gamea-step-ca` `running:healthy`, `restart_count=0`.
+- Evidencia remota: `/var/backups/gamea-pki/cierre-acceso-20261229T124929Z/`
+  (`acciones.log`, `sha256sums.txt`).
+
+### Reversión
+
+- Restaurar `sshd_config.d` desde `sshd_config.d.pre.tar.gz` (o retirar
+  `10-gamea-password-auth.conf`), ejecutar `sshd -t` y
+  `systemctl reload ssh.service`.
+- Restaurar `root_authorized_keys.pre` en `/root/.ssh/authorized_keys` y
+  `cponce_authorized_keys.pre` en `/home/cponce/.ssh/authorized_keys` con
+  `chown`/`chmod` originales (`stat.pre.txt`).
+- Si se necesitara recrear la cuenta temporal: `useradd -m -s /bin/bash
+  certificado`, asignar contraseña, agregar a `sudo` y restaurar
+  `home-certificado.pre.tar.gz`; no se conserva su contraseña anterior.
+- No se modificaron CA, CRL, PostgreSQL, certificados, contenedores ni
+  configuración de Coolify.

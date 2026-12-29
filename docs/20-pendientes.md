@@ -24,6 +24,23 @@
 > `/var/backups/gamea-pki/red-coolify-20261228T184205Z/`. La colisión de IP en
 > `coolify` queda cerrada.
 
+> **Cierre de acceso temporal y endurecimiento SSH 2026-12-29T12:49:29Z (`docs/29` §10):**
+> clave pública del operador (`gamea-pki-admin@ssl.ca`, `SHA256:0+V1…`)
+> instalada y validada en `cponce` (`0600 cponce:cponce`); `PasswordAuthentication no`
+> mediante `/etc/ssh/sshd_config.d/10-gamea-password-auth.conf` (efectivo
+> `passwordauthentication no`, `pubkeyauthentication yes`,
+> `permitrootlogin without-password`; `systemctl reload ssh.service` OK; login
+> por contraseña rechazado desde la estación). `root` conserva solo la clave de
+> Coolify tras restaurar byte a byte el respaldo de la clave temporal de ventana.
+> Cuenta temporal `certificado` retirada con `userdel -f -r` (`rc=0`), sin
+> referencias en `passwd`/`group`/`shadow`/`gshadow`, home eliminado, sin
+> procesos, crontab ni lingering. `/tmp/gamea-export-20261224T041435Z` ya estaba
+> ausente antes de la ventana (no requirió borrado). `validar-app-admin.sh`
+> `OK=30 WARN=0 FAIL=0`; 11 contenedores sanos; CA `0.31.0` `/health ok`;
+> Coolify MCP `gamea-step-ca` `running:healthy`. Evidencia
+> `/var/backups/gamea-pki/cierre-acceso-20261229T124929Z/` (`acciones.log`,
+> `sha256sums.txt`).
+
 > **Ventana clase C ejecutada 2026-12-24T04:46–05:04Z (`docs/29`):**
 > actualización de paquetes (154 actualizables al inicio; 4 de kernel/firmware
 > retenidos para ventana separada) y Docker `29.10.2` / containerd `2.4.3`
@@ -32,18 +49,18 @@
 > ban/unban y 11 reglas de auditoría cargadas; SSH endurecido (X11 off,
 > `MaxAuthTries 4`, `LoginGraceTime 30`, keepalive, root `without-password`).
 > **`PasswordAuthentication yes` se mantiene** porque no hay clave persistente
-> de operador validada; deshabilitarla sigue pendiente tras instalar/probar esa
-> clave. Tras el reinicio de Docker se corrigió la colisión de IP de
+> de operador validada (luego deshabilitado el 2026-12-29, ver bloque superior
+> y `docs/29` §10). Tras el reinicio de Docker se corrigió la colisión de IP de
 > `coolify-proxy-error-pages` (`10.0.1.2`); los 11 contenedores quedaron
 > activos/sanos y `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0`. Respaldo previo
 > `gamea-stepca-20261224-044618.tar.gz.gpg` verificado (`--restore-test`: 2/1) y
 > copiado a `D:\respaldo` con hash coincidente. **Pendientes al cierre de esa
-> ventana:** reboot por `libc6`/`apparmor` y kernel/firmware `6.8.0-163`
-> (atendidos en la ventana de kernel del 2026-12-28, ver bloque superior);
-> deshabilitar autenticación SSH por contraseña tras validar clave;
-> limpieza autorizada de `/tmp/gamea-export-20261224T041435Z`; rotar y retirar
-> la cuenta temporal `certificado`. Evidencia en
-> `/var/backups/gamea-pki/ventana-clase-c-20261224T0451Z/`.
+> ventana (atendidos después):** reboot por `libc6`/`apparmor` y
+> kernel/firmware `6.8.0-163` (ventana de kernel del 2026-12-28);
+> `PasswordAuthentication no` tras validar clave y retiro de la cuenta temporal
+> `certificado` (2026-12-29, `docs/29` §10); `/tmp/gamea-export-20261224T041435Z`
+> ya ausente antes de la ventana del 2026-12-29 (no requirió borrado). Evidencia
+> de la ventana: `/var/backups/gamea-pki/ventana-clase-c-20261224T0451Z/`.
 
 > **Actualizado 2026-12-23:** simulacro DR cronometrado aislado
 > (`scripts/simulacro-dr.sh`) con `RTO=16s`, `RPO=80001s` (~22h13m21s) y
@@ -172,13 +189,16 @@ se eliminó entonces el usuario temporal `certificado` con `userdel -f -r`
 CA `/health` OK y 5 contenedores `gamea-*` activos tras el retiro.
 **Reautorización 2026-12-24:** el operador autorizó acceso con una cuenta
 temporal `certificado` (uid 1001, grupo `sudo`) para auditoría y la ventana
-clase C. Al cierre de la ventana la cuenta **sigue activa**; su rotura de
-contraseña y retiro (clase D) quedan pendientes de autorización expresa. La
-cuenta nominal de administración sigue siendo `cponce`.
+clase C. **Cierre 2026-12-29T12:49:54Z (`docs/29` §10):** cuenta temporal
+retirada con `userdel -f -r certificado` (`rc=0`), sin referencias, home ni
+procesos; `PasswordAuthentication no` efectivo; la cuenta nominal de
+administración es `cponce` con la clave pública del operador autorizada y
+validada, y `root` conserva solo la clave de Coolify.
 
 | Pendiente | Clase | Referencia / comando |
 |---|---|---|
-| Ventana clase C de paquetes/Docker y endurecimiento SSH/`fail2ban`/`auditd` | C | **Ejecutada 2026-12-24T04:46–05:04Z; evidencia en `docs/29`.** Docker `29.10.2`, containerd `2.4.3`, `systemd 255.4-1ubuntu8.19`, `fwupd 2.0.20` (corregida la incompatibilidad `libfwupd`/daemon); `fail2ban 1.0.2-3ubuntu0.1` activo con jail `sshd`/`systemd`/`nftables` y ban/unban probado; `auditd 3.1.2` activo con 11 reglas de vigilancia; SSH endurecido (`X11Forwarding no`, `MaxAuthTries 4`, `LoginGraceTime 30`, `ClientAliveInterval 300`, `PermitRootLogin without-password`). `PasswordAuthentication yes` se conserva al no existir clave persistente de operador validada. 11/11 contenedores activos/sanos (corregida colisión de IP de `coolify-proxy-error-pages` tras reinicio de Docker); `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0`; CA `0.31.0`, `/health ok`; monitor `--dry-run` `FAIL=0 WARN=1`. Respaldo `gamea-stepca-20261224-044618.tar.gz.gpg` verificado y copiado a `D:\respaldo`. **Pendientes:** reboot por `libc6`/`apparmor`, kernel/firmware `6.8.0-163`, clave SSH del operador para deshabilitar contraseña, limpieza autorizada de `/tmp/gamea-export-20261224T041435Z` y retiro de la cuenta temporal `certificado` |
+| Ventana clase C de paquetes/Docker y endurecimiento SSH/`fail2ban`/`auditd` | C | **Ejecutada 2026-12-24T04:46–05:04Z; evidencia en `docs/29`.** Docker `29.10.2`, containerd `2.4.3`, `systemd 255.4-1ubuntu8.19`, `fwupd 2.0.20` (corregida la incompatibilidad `libfwupd`/daemon); `fail2ban 1.0.2-3ubuntu0.1` activo con jail `sshd`/`systemd`/`nftables` y ban/unban probado; `auditd 3.1.2` activo con 11 reglas de vigilancia; SSH endurecido (`X11Forwarding no`, `MaxAuthTries 4`, `LoginGraceTime 30`, `ClientAliveInterval 300`, `PermitRootLogin without-password`). `PasswordAuthentication yes` se conserva al no existir clave persistente de operador validada. 11/11 contenedores activos/sanos (corregida colisión de IP de `coolify-proxy-error-pages` tras reinicio de Docker); `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0`; CA `0.31.0`, `/health ok`; monitor `--dry-run` `FAIL=0 WARN=1`. Respaldo `gamea-stepca-20261224-044618.tar.gz.gpg` verificado y copiado a `D:\respaldo`. **Cierre posterior:** reboot/kernel atendidos en la ventana de kernel del 2026-12-28 (`docs/18`); `PasswordAuthentication no`, clave del operador en `cponce`, retiro de la cuenta temporal `certificado` y verificación de `/tmp/gamea-export-20261224T041435Z` ausente ejecutados el 2026-12-29 (`docs/29` §10) |
+| Cierre de acceso temporal, `PasswordAuthentication no` y limpieza de `/tmp` | C/D | **Ejecutado 2026-12-29T12:49:29–12:50:00Z (`docs/29` §10).** Respaldo `/var/backups/gamea-pki/cierre-acceso-20261229T124929Z/`; clave pública del operador autorizada y validada en `cponce`; drop-in `10-gamea-password-auth.conf` con `PasswordAuthentication no` (`sshd -t` OK, reload `ssh.service`, `sshd -T` `passwordauthentication no`); `root` restaurado solo con clave de Coolify (`cmp` OK; login con clave del operador como `root` denegado); cuenta temporal `certificado` retirada con `userdel -f -r` (`rc=0`, sin referencias/home/procesos/linger); `/tmp/gamea-export-20261224T041435Z` ya ausente antes de la ventana; login por contraseña rechazado (`Permission denied (publickey)`); login con clave `cponce` OK; `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0`; CA `0.31.0` `/health ok`; 11 contenedores sanos |
 | Primera ejecución real del monitor y revisión de historial | A | **Hecho 2026-12-17T02:51:36Z** (ejecución manual de `gamea-pki-monitor.service`): `status=0/SUCCESS`; `history.log` (152 B) con `WARN` único de `:443` (26 días) y `state.tsv` (360 B) creados. **Primer disparo automático confirmado 2026-12-17T06:24:32Z:** `ExecMainStatus=0`, `Result=success`, `FAIL=0 WARN=1`; próximo disparo `12:21:18Z`. **Prueba manual 2026-12-18T03:53:23Z:** `FAIL=0 WARN=1`, `NOTIFY_CMD` desactivado y sin intento SMTP |
 | Simulacro periódico de restauración y copia externa semanal | B/C | **Verificación, simulacro y copia externa hechos 2026-12-18** con `gamea-stepca-20261218-033651.tar.gz.gpg`: `sha256sum -c` OK; `scripts/verificar-respaldo.sh --restore-test` restauró en PostgreSQL temporal (`provisioners=2`); `auth/scripts/prueba-restauracion.sh` dio B2a/B2b/B2c/B3 PASS y producción intacta. Advertencia esperada: el respaldo no incluía `db.sqlite3-wal`; el TOTP de `cponce` sobrevivió. **Copia externa:** `.tar.gz.gpg` y `.sha256` copiados a `D:\respaldo`; `Get-FileHash` coincidió (`4320aba6…41961e`) → `COPIA EXTERNA OK`. **Respaldo fresco 2026-12-18T13:35:25Z:** `gamea-stepca-20261218-133525.tar.gz.gpg` verificado (`sha256sum -c` OK; restore-test `provisioners=2`; advertencia por ausencia de `db.sqlite3-wal`) y copiado a `D:\respaldo`; SHA-256 `d95ffab7…1109125` coincide. **Respaldo fresco 2026-12-22T04:36:22Z (post política/CRL):** `gamea-stepca-20261222-043622.tar.gz.gpg`; `sha256sum -c` OK; `verificar-respaldo.sh --restore-test` (script `678ecd9`) OK: `ca.json crl.enabled=true crl.generateOnRevoke=true crl.idpURL=https://ssl.ca.elalto.gob.bo:9000/1.0/crl authority.enableAdmin=true`, `provisioners=2`, `authority_policies=1`; advertencia por ausencia de `db.sqlite3-wal`; copiado a `D:\respaldo` con `Get-FileHash` SHA-256 `959a913d…884c0a05` coincidente → `COPIA EXTERNA OK`. El respaldo `20261222-040126` es anterior a política/CRL. **Simulacro cronometrado 2026-12-23T02:49:46Z:** `scripts/simulacro-dr.sh` con el respaldo `20261222-043622`: `provisioners=2`, `authority_policies=1`, CA temporal healthy, emisión de prueba verificada, `RTO=16s`, `RPO=80001s` (~22h13m21s), sin restos; Authelia con el mismo respaldo: B2a/B2b/B2c/B3 PASS, producción intacta (`docs/11`). **Respaldo pre-ventana clase C 2026-12-24T04:46:18Z:** `gamea-stepca-20261224-044618.tar.gz.gpg`; `sha256sum -c` OK; `--restore-test` `provisioners=2`/`authority_policies=1`; `crl.enabled=true`/`authority.enableAdmin=true`; copiado a `D:\respaldo` con SHA-256 `e7ff35f4…babe1bd` coincidente (`docs/29`). **Pendiente:** replicar al medio/repositorio externo institucional (fuera de `D:\respaldo`) |
 | Verificar/cerrar evidencia de firewall IPv4, logging de `9000` y `CA_CIDRS` | C/A | **Etapa 2 aplicada 2026-12-18T04:33:41Z.** `CA_CIDRS=172.16.100.64/26 172.16.230.5/32 172.16.0.41/32`; se retiraron `10.0.3.5/32`, `10.0.3.1/32` y `10.0.3.3/32` porque corresponden a la red Docker interna `10.0.3.0/24` (portal, bridge, CA y proxy), no a clientes externos. Unidad persistida en `a278ea6`; `systemctl restart gamea-pki-firewall.service` → `Result=success`, `ExecMainStatus=0`; snapshot previo `iptables-filter-20261218T043341Z.rules`; respaldo de unidad `gamea-pki-firewall.service.20261218T043341Z.bak`. Validado: portal HTTP/HTTPS `200`, CA `/health` OK, `GAMEA-PKI6`/`GAMEA-PKI6-IN` activos. Rollback: restaurar unidad previa y reiniciar, o `iptables-restore < snapshot` |

@@ -119,10 +119,13 @@ cierra la verificación pendiente de las pestañas Solicitudes y Hosts.**
   volumen `pki-admin-data`; no hay emisión directa ni provisioner dedicado. Cualquier
   ampliación a emisión/revocación desde el panel sigue siendo clase C/D y requiere
   diseño de custodia y autorización expresa.
-- **Restos previos (sin cambios):** `PasswordAuthentication yes` por falta de clave
-  de operador validada; reboot/kernel pendiente (`libc6`/`apparmor` y `6.8.0-163`);
-  cuenta temporal `certificado` y `/tmp/gamea-export-20261224T041435Z/` conservan su
-  estado hasta autorización clase D.
+- **Restos previos (cerrados después):** en esa ventana seguían `PasswordAuthentication yes`
+  por falta de clave de operador validada; reboot/kernel pendiente (`libc6`/`apparmor` y
+  `6.8.0-163`); cuenta temporal `certificado` y `/tmp/gamea-export-20261224T041435Z/`
+  presentes. **Actualización:** reboot/kernel atendidos el 2026-12-28 (`docs/18`);
+  `PasswordAuthentication no`, clave del operador en `cponce`, retiro de `certificado`
+  y verificación de `/tmp/gamea-export-20261224T041435Z` ausente ejecutados el
+  2026-12-29 (`docs/29` §10).
 
 ## 5. Reversión
 
