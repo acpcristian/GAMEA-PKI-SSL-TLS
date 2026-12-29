@@ -54,11 +54,15 @@ class AdminV3Tests(unittest.TestCase):
         app_dir = str(Path(__file__).resolve().parents[1])
         if app_dir not in sys.path:
             sys.path.insert(0, app_dir)
+        # test_app imports the module at collection time with write actions disabled;
+        # force a fresh import so this class sees its own environment.
+        sys.modules.pop('app', None)
         cls.mod = importlib.import_module('app')
         cls.client = cls.mod.app.test_client()
 
     @classmethod
     def tearDownClass(cls) -> None:
+        sys.modules.pop('app', None)
         cls.tmpdir.cleanup()
 
     def _headers(self, user: str, groups: str, csrf: str = '', origin: str = 'https://ssl.ca.elalto.gob.bo'):

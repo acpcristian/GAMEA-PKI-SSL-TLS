@@ -41,6 +41,42 @@
 > `/var/backups/gamea-pki/cierre-acceso-20261229T124929Z/` (`acciones.log`,
 > `sha256sums.txt`).
 
+> **Revalidación de solo lectura 2026-12-29T12:58–13:06Z:** desde
+> `srv-sslpanel` (SSH `cponce`), kernel `6.8.0-163-generic`; unidades
+> `gamea-pki-monitor.service` (`12:24:28Z`), `gamea-pki-backup.service`
+> (`03:38:40Z`) y `gamea-pki-portal-tls.service` (`04:26:37Z`) con
+> `Result=success`/`ExecMainStatus=0`; portal HTTP/HTTPS `200`, CA `0.31.0`
+> `/1.0/version` y `/health` `ok`; cuenta `certificado` ausente;
+> `/etc/gamea-pki/monitor.env` y `/var/backups/gamea-pki` son `root:root` no
+> legibles por `cponce`. Siguen sin conexión desde el servidor SIREGAR
+> `172.16.0.41:9000/443/3389` y SMTP `correo.gamea.gob.bo:25/465/587`; desde
+> la estación SIREGAR solo responde TCP `80` (`9000/443/3389` cerrados),
+> `correo.gamea.gob.bo` responde `25/443` (`465/587` cerrados),
+> `ssl.ca.elalto.gob.bo` sigue NXDOMAIN en `1.1.1.1` y NS
+> `ns1.elalto.gob.bo`/`ns.gamea.gob.bo`. Upstream: última release estable
+> `step-ca v0.31.0`; `v0.31.1-rc1` continúa como prerelease (Docker Hub sin
+> `0.31.1` estable). Copia externa `D:\respaldo`: último
+> `gamea-stepca-20261224-044618.tar.gz.gpg` con `.sha256` coincidente
+> (`e7ff35f4eb5d…`), sin actualizar desde el 2026-12-24 porque el respaldo
+> diario reciente está en directorio `root`-only; la copia requiere al
+> operador. Estación local: PowerShell 5.1, sin IIS (`W3SVC`/`appcmd.exe`
+> ausentes), sin `step`, Docker detenido, WSL solo `docker-desktop` detenido y
+> `gh` sin sesión; no permite prueba real Windows Server/IIS ni staging Linux.
+> Se rotaron los cuatro secretos manuales de webhook de la app Coolify (sin
+> cambios de contenedores; app `running:healthy`).
+
+> **Repositorio privado — intento revertido 2026-12-29:** se confirmó acceso
+> administrador de GitHub (`acpcristian`), se creó una deploy key read-only y
+> una clave privada en Coolify, pero la API de Coolify `4.7.13` rechazó (`422`)
+> asignar `private_key_uuid` a la app existente y usar `git_https_*` para
+> `github.com` (la app pública se clasifica como `source`; Coolify exige
+> GitHub App o cambio a Deploy Key desde la UI). Se eliminaron la deploy key
+> de GitHub (`174872569`), la clave privada de Coolify y los temporales; el
+> repositorio permanece público (`private=false`, 0 forks) y sin claves de
+> deploy. Para privatizar: configurar Deploy Key/GitHub App en la UI de
+> Coolify (o ventana de migración de app) y luego cambiar la visibilidad;
+> alternativa: sanitizar el historial (clase D).
+
 > **Ventana clase C ejecutada 2026-12-24T04:46–05:04Z (`docs/29`):**
 > actualización de paquetes (154 actualizables al inicio; 4 de kernel/firmware
 > retenidos para ventana separada) y Docker `29.10.2` / containerd `2.4.3`
@@ -206,7 +242,7 @@ validada, y `root` conserva solo la clave de Coolify.
 | Revisar/completar política/claims y agregar provisioner ACME con política | C | **Hecho 3.1 el 2026-12-22 (ACME interno sigue deshabilitado).** `enableAdmin=true` hace que step-ca cargue la política desde PostgreSQL (`authority_policies`), no desde `ca.json`; política cargada con `step ca policy authority` y 1 fila activa: `allow.dns` = `step`, `*.elalto.gob.bo`, `elalto.gob.bo`, `*.ca.elalto.gob.bo`, `*.gamea.gob.bo`, `gamea.gob.bo`; `wildcards deny`; sin `allow.ip` (SAN IP denegados). Pruebas: `prueba-politica-20261222b.elalto.gob.bo` emitido/revocado; `example.com` rechazado (`dns name "example.com" not allowed`); `10.0.0.1` rechazado (`ip name "10.0.0.1" not allowed`). `scripts/aplicar-politica.sh` bloquea si `enableAdmin=true`; plantilla actualizada con `step` | Cerrado 3.1; evidencia en `docs/26` §1 y `docs/05`. ACME interno bloqueado por 4.1 (sin DNS público/NAT ni DNS-01) |
 | Habilitar CRL y `crlDistributionPoints` | C/D | **Parcial 2026-12-22 (bloque 3.2).** Respaldo `ca.json` `/var/backups/gamea-pki/ca.json.pre-crl-20261222T041613Z`; `crl.enabled=true`, `generateOnRevoke=true`, `cacheDuration=24h`, `renewPeriod=8h`, `idpURL=https://ssl.ca.elalto.gob.bo:9000/1.0/crl`; `/1.0/crl` `200 application/pkix-crl` (DER); CRL inicial `04:16:16Z`, tras revocar `prueba-crl-20261222b...` (serial `5549B163C8067E35005C79DBCB82EB57`) se regeneró `04:16:56Z` y contiene el serial. **Limitación:** step-ca 0.31.0 no emite `crlDistributionPoints` en hojas y la CRL lleva IDP crítico; `openssl verify -crl_check` da `error 44 different CRL scope`. Requiere soporte/plantilla X.509 o CA personalizada y reemisión gradual | CRL operativa; `crlDistributionPoints` en hojas pendiente (limitación upstream/ventana de reemisión). Evidencia en `docs/26` §2 |
 | Auditoría de red pública, NAT y DNS autoritativo (bloque 4.1) | A | **Hecho lectura 2026-12-22; pendiente confirmación externa.** Servidor `172.16.100.120/26`, gw `172.16.100.65` ping OK; DNS interno `172.16.100.2` → `ssl.ca.elalto.gob.bo` = `172.16.100.120`; resolver público `1.1.1.1` da NXDOMAIN para `ssl.ca...`; NS públicos: `elalto.gob.bo` → `ns1.elalto.gob.bo`, `gamea.gob.bo` → `ns.gamea.gob.bo`; salida NAT observada (IP pública no registrada en repo); NAT entrante/IP pública institucional sin confirmar; estación interna `172.16.230.5/26` alcanza 80/443/9000 (no prueba NAT público). ACME interno sigue deshabilitado | Evidencia en `docs/26` §3; falta confirmación del administrador de red y mecanismo DNS-01 para 4.2 |
-| Repositorio privado / sanitización | C | `docs/14` P1-2; requiere decisión y Deploy Key/GitHub App |
+| Repositorio privado / sanitización | C | `docs/14` P1-2. **Bloqueado por limitación de API Coolify 4.7.13 (2026-12-29).** Repo aún público (`private=false`, 0 forks); se probó deploy key y se revirtió todo (repo sin deploy keys, Coolify solo conserva key localhost, temporales eliminados). La API rechaza (`422`) `private_key_uuid` y `git_https_*` para la app GitHub pública existente (`deploymentType=source`); se requiere configurar Deploy Key/GitHub App desde la UI de Coolify (o ventana de migración) antes de cambiar visibilidad, o sanitizar historial (clase D) |
 | Imágenes fijadas por digest, escaneo y auto-updates | B/C | **Evaluación manual 2026-12-18** (`docs/22` §1–6) y **ventana de actualización 2026-12-18** (`docs/22` §7). Portal actualizado a `nginx:1.30.9-alpine` fijado por digest (`01568ff`); Grype portal posterior: 1 crítica (`CVE-2026-4738`, corregible), 3 altas corregibles y 1 media. PostgreSQL recreado con `postgres:16-alpine` digest `e764…`; Grype posterior: 0 críticas, 2 altas (1 corregible). Respaldo fresco `gamea-stepca-20261218-133525…` verificado y copiado a `D:\respaldo`. Validación final: contenedores `gamea-*` sanos, portal HTTP/HTTPS 200, CA `/health` 200, `root_ca_key` ausente. **Verificación 2026-12-21 (clase A):** el escáner nativo completó las 3 imágenes — portal `ok`, PostgreSQL `ok`, CA `update_available` (11 críticas / 47 altas, 1 KEV `CVE-2026-111497` en brotli corregible con `apk upgrade`); digests fijados en repo para PostgreSQL (`e764…`) y base de la CA (`0.30.2@a2b178…`); `step-ca 0.31.0` sigue siendo la última estable. Deriva observada: Coolify `4.7.13`, Traefik `3.8.3` (tags flotantes). **Ventana `step-ca` 0.30.2 → 0.31.0 ejecutada 2026-12-22** (`ea2107a`, deploy `pddsn5rcm…`): `/version` `0.31.0`, Grype 61→5 críticas y 297→34 altas (misma base), KEV brotli eliminada, portal 200/200 y monitor `FAIL=0`. Residuo aceptado con excepción del operador: 5 críticas en módulos Go embebidos (`stdlib`, `x/crypto`, `x/net`) hasta que upstream publique `0.31.1` estable. Escaneo nativo de las nuevas imágenes completado 2026-12-22 02:38–02:43Z: CA `update_available` (9 C / 37 H únicas, 46 problemas; antes 11 C / 47 H), portal y PostgreSQL `ok`. **Verificación upstream 2026-12-28:** GitHub `smallstep/certificates` última release `v0.31.0`; Docker Hub solo `0.31.1-rc1`/`0.31.1-rc1-hsm`, sin `0.31.1` estable; el residuo Go persiste |
 | Verificar que el `docker_compose` guardado en Coolify coincida con el repositorio | A/B | **Hecho 2026-12-22.** Verificado vía API de Coolify (`GET /api/v1/applications/j68uqracufs0utok9sompah0`, campo `docker_compose_raw`) frente a `docker-compose.yml` de `main`: **paridad idéntica** (solo diferencia CRLF/LF); no requiere redeploy correctivo |
 | Rotar la passphrase del provisioner de clientes y confirmar el retiro de la clave SSH temporal | C/A | **Hecho 2026-12-22T02:29–02:30Z.** Provisioner real `clientes` (no existe `certificado`): misma clave (`kid X94e…`) re-cifrada con passphrase nueva y archivo reemplazado atómicamente; emisión/revocación OK, passphrase anterior rechazada, `gamea-pki-portal-tls.service` sin error. Clave SSH temporal `gamea-pki-admin@ssl.ca` (`SHA256:0+V1…`) retirada; solo queda `coolify` (`SHA256:tfZ3…`); `sshd -t` OK y acceso con la clave retirada denegado. Procedimiento corregido en `docs/23` §7.2 y `docs/05`. **2026-12-22:** passphrase nueva validada contra `encryptedKey` de `clientes` (`NEW_PASSPHRASE_OK`); copia temporal anterior rechazada (`OLD_REJECTED`) y destruida con `shred -u`; `secrets-backup/` vacío. Pendiente: distribuir la passphrase nueva a operadores por canal seguro/presencial |

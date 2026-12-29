@@ -27,7 +27,7 @@
 | 16 | Auditoría | Registro de acceso y trazabilidad de emisión/renovación/distribución | **Parcial** | `/admin` registra `user/name/email/groups/ip` en `/data/audit.log` con rotación y exportación CSV/JSON (`docs/25`); PostgreSQL conserva `x509_certs` y `revoked_x509_certs`. La emisión, renovación y distribución desde clientes no queda en un log central de auditoría. |
 | 17 | Puertos mínimos | Solo puertos necesarios expuestos, con firewall y logging | **Parcial** | Firewall IPv4/IPv6 y `CA_CIDRS` depurados (`docs/26` §4); `9000` con logging; `root_ca_key` ausente. Falta confirmación de NAT/IP pública y revisión externa (`docs/27` #3). |
 
-## 2. Evidencias recientes (2026-12-23)
+## 2. Evidencias recientes (2026-12-23 a 2026-12-29)
 
 - Renovación Linux: `linux/test/test-renovar.sh` `PASS=33 FAIL=0` en Git Bash y `srv-sslpanel`; integración contra CA real con certificado temporal, `nginx`/`systemctl` simulados y certificados de prueba revocados (`docs/08`).
 - DR cronometrado aislado CA+DB: `scripts/simulacro-dr.sh` con `RTO=16s`, `RPO=80001s` (~22h13m21s); restauración Authelia B2a/B2b/B2c/B3 PASS (`docs/11`).
@@ -35,6 +35,7 @@
 - Panel `/admin`: pruebas aisladas `auth/app-admin/tests/` sin red, PostgreSQL ni CA real; el 2026-12-23 se ejecutaron `14 passed, 1 skipped` (la prueba que invoca `openssl` se omite si no está en el `PATH`). Cubren huella DER, revocados, estado `degraded`, alertas y auditoría rotada/exportación (`docs/25` §4).
 - Windows (validación estática): parser Windows PowerShell 5.1 `PASS` en `windows/instalar-ca.ps1`, `windows/solicitar-certificado.ps1` y `windows/renovar-certificado.ps1`; corregido en `renovar-certificado.ps1` el orden de flags de `step ca renew` y endurecidas precondiciones/limpieza (`docs/07`, `docs/08`). Falta prueba real en Windows Server + IIS (bloque 5.1).
 - Sintaxis de scripts: `bash -n` sin errores en `auth/scripts/*.sh`, `scripts/*.sh` y `linux/*.sh`; `python -m py_compile` OK en `scripts/notificar-smtp.py` y `auth/app-admin/app.py` (2026-12-23, estación de trabajo).
+- Revalidación 2026-12-29: bloques externos siguen vigentes (SIREGAR `9000/443/3389` y SMTP `25/465/587` sin conexión desde `srv-sslpanel`; desde la estación SIREGAR solo TCP `80`, SMTP `25/443`; `ssl.ca.elalto.gob.bo` NXDOMAIN en `1.1.1.1`). `step-ca` sigue en `v0.31.0` estable; la copia externa `D:\respaldo` más reciente es `20261224-044618` (hash verificado) porque el respaldo diario nuevo está en directorio `root`-only. No hubo prueba real en Windows Server/IIS ni host Linux de staging (`docs/20`, `docs/27`). Regresión local: `auth/app-admin` 24 tests OK (1 skip por `openssl` ausente), `linux/test/test-renovar.sh` `PASS=33 FAIL=0`, `bash -n` OK y parser PS 5.1 `PASS`; corregido el aislamiento de importación en `tests/test_admin_v3.py` para que la suite combinada pase.
 
 ## 3. Bloqueos externos
 
