@@ -77,7 +77,7 @@ Directorio `/var/backups/gamea-pki/ventana-clase-c-20261224T0451Z/`:
   2. `docker start coolify-proxy-error-pages` → obtuvo `10.0.1.2`.
   3. `docker network connect --alias gamea-pki-admin --alias pki-admin coolify gamea-pki-admin` → `gamea-pki-admin` obtuvo `10.0.1.5`.
 - Verificado: 11/11 contenedores en ejecución; `gamea-pki-admin` sano, alias conservados, `/admin` detrás de Traefik responde `302` hacia Authelia, portal `200`, `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0`.
-- **Riesgo residual:** la colisión de IP podría repetirse en un futuro reinicio de Docker; tras cada reinicio verificar que `coolify-proxy-error-pages` arranque. Una corrección permanente requiere planificar la IP estática de `gamea-pki-admin` o de `coolify-proxy-error-pages` (clase C).
+- **Riesgo residual (cerrado 2026-12-28T18:42:05Z):** la colisión se repitió con `coolify-db` el 2026-12-28 y se corrigió de forma permanente en la ventana Clase C del §9: reservas `IPAMConfig` estáticas para los 8 contenedores de la red `coolify` (`gamea-pki-admin` en `10.0.1.5` y `gamea-authelia` en `10.0.1.7`), con `ipam` validado 8/8 y post-check `FAIL=0 WARN=0`. `preflight-ventana-kernel.sh` y `post-ventana-kernel.sh` comprueban las reservas tras cada reinicio.
 
 ### 4.3 SSH
 
@@ -147,8 +147,8 @@ No fue necesario revertir la ventana completa; se documenta el procedimiento si 
 ## 7. Pendientes y riesgos residuales
 
 1. **Deshabilitar `PasswordAuthentication`:** requiere que el operador instale/valide su clave pública SSH persistente (por ejemplo en `cponce` o cuenta autorizada) y probar el acceso; luego crear un drop-in con `PasswordAuthentication no` y recargar `sshd`. No hacerlo sin esa validación.
-2. **Ventana de kernel ejecutada 2026-12-28:** ventana `20261228T161545Z` con `--apply --upgrade --reboot`; post-check `2026-12-28T16:26:42Z` con **`FAIL=0 WARN=2`** y `uname -r` = `6.8.0-163-generic`; sin `/var/run/reboot-required`; CA, PostgreSQL, portal, Authelia, panel y `coolify-proxy-error-pages` en ejecución; endpoints OK; certificado vigente hasta `2027-01-26T04:26:46Z`; NTP OK. Versiones confirmadas: `linux-image-generic`, `linux-generic` y `linux-headers-generic` `6.8.0-163.163`; `linux-firmware 20240318.git3b128b60.0ubuntu3.1`. Respaldo `gamea-stepca-20261228-161547.tar.gz.gpg`; evidencia `/var/backups/gamea-pki/ventana-kernel-20261228T161545Z/post-check.log`. **Diagnóstico de los WARN:** (a) el `diff` de contenedores confirma que falta `coolify-db` (`postgres:15-alpine`), que quedó `exited (128)` con `failed to set up container networking: Address already in use`; (b) `coolify` está `unhealthy` y Coolify local responde `000`, coherente con la ausencia de `coolify-db`. Causa confirmada con `docker network inspect coolify`: `gamea-pki-admin` ocupaba `10.0.1.3/24` (aliases `gamea-pki-admin`, `pki-admin`) en la red `coolify`, la misma IP estática que necesita `coolify-db` (alias `postgres`). **Recuperado el 2026-12-28:** respaldo de red/contenedores en `/var/backups/gamea-pki/red-coolify-<STAMP>/`; se desconectó `gamea-pki-admin` de `coolify`, se arrancó `coolify-db` (`healthy`, `10.0.1.3`) y se reconectó `gamea-pki-admin` con sus alias (`10.0.1.5`); `coolify` quedó `healthy` y local `302`; post-check final `2026-12-28T18:14:24Z` con **`FAIL=0 WARN=0`**; `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0`; 11 contenedores operativos. Queda pendiente la corrección permanente de reservas de IP (Clase C). Antecedentes: preparación 2026-12-28T14:35:38Z `FAIL=0 WARN=3`; `apt-get update` confirmó los candidatos aplicados.
-3. **Colisión de IP en la red `coolify`:** verificar el estado de `coolify-db`, `coolify-proxy-error-pages`, `gamea-pki-admin` y `gamea-authelia` tras cada reinicio de Docker. **2026-12-24:** `coolify-proxy-error-pages` (`10.0.1.2`) falló con `Address already in use` y se recuperó reconectando `gamea-pki-admin`; **2026-12-28:** se repite con `coolify-db` (`10.0.1.3`, `exited 128`) tras la ventana de kernel; `gamea-pki-admin` ocupaba `10.0.1.3/24`. **Recuperado 2026-12-28:** desconexión temporal de `gamea-pki-admin`, arranque de `coolify-db` en `10.0.1.3` y reconexión de `gamea-pki-admin` en `10.0.1.5` con alias; post-check final `FAIL=0 WARN=0`. **Pendiente:** corregir de forma permanente las IP estáticas/reservas en una ventana Clase C. `post-ventana-kernel.sh` comprueba `gamea-pki-admin` (`healthy`), `coolify-proxy-error-pages`, `coolify` local y el conjunto de contenedores al cierre.
+2. **Ventana de kernel ejecutada 2026-12-28:** ventana `20261228T161545Z` con `--apply --upgrade --reboot`; post-check `2026-12-28T16:26:42Z` con **`FAIL=0 WARN=2`** y `uname -r` = `6.8.0-163-generic`; sin `/var/run/reboot-required`; CA, PostgreSQL, portal, Authelia, panel y `coolify-proxy-error-pages` en ejecución; endpoints OK; certificado vigente hasta `2027-01-26T04:26:46Z`; NTP OK. Versiones confirmadas: `linux-image-generic`, `linux-generic` y `linux-headers-generic` `6.8.0-163.163`; `linux-firmware 20240318.git3b128b60.0ubuntu3.1`. Respaldo `gamea-stepca-20261228-161547.tar.gz.gpg`; evidencia `/var/backups/gamea-pki/ventana-kernel-20261228T161545Z/post-check.log`. **Diagnóstico de los WARN:** (a) el `diff` de contenedores confirma que falta `coolify-db` (`postgres:15-alpine`), que quedó `exited (128)` con `failed to set up container networking: Address already in use`; (b) `coolify` está `unhealthy` y Coolify local responde `000`, coherente con la ausencia de `coolify-db`. Causa confirmada con `docker network inspect coolify`: `gamea-pki-admin` ocupaba `10.0.1.3/24` (aliases `gamea-pki-admin`, `pki-admin`) en la red `coolify`, la misma IP estática que necesita `coolify-db` (alias `postgres`). **Recuperado el 2026-12-28:** respaldo de red/contenedores en `/var/backups/gamea-pki/red-coolify-<STAMP>/`; se desconectó `gamea-pki-admin` de `coolify`, se arrancó `coolify-db` (`healthy`, `10.0.1.3`) y se reconectó `gamea-pki-admin` con sus alias (`10.0.1.5`); `coolify` quedó `healthy` y local `302`; post-check final `2026-12-28T18:14:24Z` con **`FAIL=0 WARN=0`**; `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0`; 11 contenedores operativos. **Corrección permanente ejecutada 2026-12-28T18:42:05Z (§9):** 8/8 contenedores con `IPAMConfig` estático y post-check `FAIL=0 WARN=0`. Antecedentes: preparación 2026-12-28T14:35:38Z `FAIL=0 WARN=3`; `apt-get update` confirmó los candidatos aplicados.
+3. **Colisión de IP en la red `coolify`:** verificar el estado de `coolify-db`, `coolify-proxy-error-pages`, `gamea-pki-admin` y `gamea-authelia` tras cada reinicio de Docker. **2026-12-24:** `coolify-proxy-error-pages` (`10.0.1.2`) falló con `Address already in use` y se recuperó reconectando `gamea-pki-admin`; **2026-12-28:** se repite con `coolify-db` (`10.0.1.3`, `exited 128`) tras la ventana de kernel; `gamea-pki-admin` ocupaba `10.0.1.3/24`. **Recuperado 2026-12-28:** desconexión temporal de `gamea-pki-admin`, arranque de `coolify-db` en `10.0.1.3` y reconexión de `gamea-pki-admin` en `10.0.1.5` con alias; post-check final `FAIL=0 WARN=0`. **Corrección permanente 2026-12-28T18:42:05Z (§9):** `gamea-pki-admin` reconectado con `--ip 10.0.1.5` y alias, 8/8 reservas `IPAMConfig` estáticas validadas y post-check `FAIL=0 WARN=0`; `gamea-authelia` ya tenía `ipam=10.0.1.7`. `post-ventana-kernel.sh` comprueba `gamea-pki-admin` (`healthy`), `coolify-proxy-error-pages`, `coolify` local y el conjunto de contenedores al cierre.
 4. **Restos temporales:** `/tmp/gamea-export-20261224T041435Z/` contiene la copia cifrada del respaldo `20261224-034132`, propiedad de `certificado` (modo `0700`). No se eliminó porque la purga de archivos es clase D y requiere autorización expresa. Revisar y retirar en la limpieza autorizada.
 5. **Cuenta temporal `certificado`:** sigue activa con `sudo` y acceso por contraseña. Al cerrar el acceso, rotar/eliminar la cuenta con autorización (clase D) y verificar que el acceso administrativo restante sea el nominal `cponce`.
 6. **Residuos de red/CA:** siguen vigentes los bloqueos externos de SMTP/SIREGAR/DNS-01 (`docs/27`) y el residuo de vulnerabilidades de `step-ca 0.31.0` hasta una versión estable superior. **Verificación upstream 2026-12-28:** GitHub `smallstep/certificates` última release `v0.31.0`; Docker Hub solo `0.31.1-rc1*`, sin `0.31.1` estable.
@@ -160,7 +160,7 @@ No fue necesario revertir la ventana completa; se documenta el procedimiento si 
 - Respaldo previo de referencia: `gamea-stepca-20261224-034132.tar.gz.gpg`, aún en `/var/backups/gamea-pki/` y copia externa.
 - No se modificó `ca.json`, la política de emisión, la CRL, los provisioners, los certificados emitidos ni los datos de Authelia.
 
-## 9. Preparación de reservas IP permanentes en la red `coolify` (2026-12-28)
+## 9. Reservas IP permanentes en la red `coolify` (preparación y ejecución 2026-12-28)
 
 Motivo: la colisión se repitió dos veces (`coolify-proxy-error-pages`
 `10.0.1.2` el 2026-12-24 y `coolify-db` `10.0.1.3` el 2026-12-28) porque
@@ -169,7 +169,8 @@ del 2026-12-24. La IP esperada de `gamea-pki-admin` es `10.0.1.5` y la de
 `gamea-authelia` es `10.0.1.7`; el resto de contenedores de Coolify ocupa
 `10.0.1.2`–`10.0.1.9`.
 
-Cambios preparados en el repositorio (no aplicados todavía en producción):
+Cambios preparados y aplicados en el repositorio (commit `4a6a0ae`, desplegado
+en el servidor durante la ventana):
 
 - `auth/app-admin/docker-compose.yml`: red `coolify` con
   `ipv4_address: 10.0.1.5`; `gamea-pki-app` sigue externa y dinámica.
@@ -193,16 +194,47 @@ Validación local ejecutada:
 - `bash -n` en `scripts/preflight-ventana-kernel.sh`,
   `scripts/post-ventana-kernel.sh` y `scripts/ventana-kernel.sh` → RC=0.
 
-Pendiente antes de la ventana Clase C:
+### Ejecución de la ventana Clase C (2026-12-28T18:42:05Z)
 
-1. Obtener la salida de solo lectura de `docker inspect` con `IPAMConfig` de los
-   ocho contenedores conectados a `coolify`.
-2. Confirmar autorización expresa y ventana; respaldar red y contenedores en
-   `/var/backups/gamea-pki/red-coolify-<STAMP>/`.
-3. Reconectar `gamea-pki-admin` con `--ip 10.0.1.5` y sus alias
-   (`gamea-pki-admin`, `pki-admin`); si `gamea-authelia` no tiene
-   `IPAMConfig.IPv4Address=10.0.1.7`, reconectarla con `--ip 10.0.1.7`.
-4. Validar los 8 contenedores de `coolify`, 11 contenedores activos,
-   `coolify` `healthy` y local `302`, `validar-app-admin.sh`
-   `OK=30 WARN=0 FAIL=0` y post-check `FAIL=0 WARN=0`. Registrar evidencia y
-   no reiniciar servicios fuera de la ventana.
+- **Diagnóstico previo (solo lectura):** 7 de 8 contenedores tenían
+  `IPAMConfig` estático igual a su IP esperada; `gamea-pki-admin` mostraba
+  `ip=10.0.1.5 ipam=invalid IP` (reserva no válida, IP dinámica).
+  `gamea-authelia` ya tenía `ip=10.0.1.7 ipam=10.0.1.7`, por lo que no se
+  reconectó en vivo; sus alias vacíos se mantuvieron.
+- **Repositorio en servidor:** `git -C /root/gamea-pki status` limpio;
+  `git pull --ff-only` actualizó `9f6a9a5..4a6a0ae`
+  (`HEAD=4a6a0ae feat(red): fijar reservas IP de panel y Authelia y reforzar chequeos`).
+- **Respaldo:** `/var/backups/gamea-pki/red-coolify-20261228T184205Z/`
+  (`network-coolify.json`, `containers.json`, `sha256sums.txt`; directorio
+  root-only `0700`).
+- **Cambio aplicado:** `docker network disconnect coolify gamea-pki-admin` →
+  `docker network connect --ip 10.0.1.5 --alias gamea-pki-admin --alias pki-admin coolify gamea-pki-admin`.
+  No se reinició Docker ni se recrearon contenedores.
+- **Incidencia sin impacto:** la línea de fallback se ejecutó por error después
+  de que la reconexión estática ya había tenido éxito; devolvió
+  `endpoint with name gamea-pki-admin already exists in network coolify` y no
+  alteró la reserva ni el estado final.
+- **Inspección final (8/8):**
+  - `coolify-proxy-error-pages` `10.0.1.2` (`ipam=10.0.1.2`)
+  - `coolify-db` `10.0.1.3` (`ipam=10.0.1.3`, alias `postgres`)
+  - `coolify-redis` `10.0.1.4` (`ipam=10.0.1.4`, alias `redis`)
+  - `gamea-pki-admin` `10.0.1.5` (`ipam=10.0.1.5`, alias `gamea-pki-admin`, `pki-admin`)
+  - `coolify-sentinel` `10.0.1.6` (`ipam=10.0.1.6`)
+  - `gamea-authelia` `10.0.1.7` (`ipam=10.0.1.7`)
+  - `coolify-proxy` `10.0.1.8` (`ipam=10.0.1.8`, alias `traefik`)
+  - `coolify` `10.0.1.9` (`ipam=10.0.1.9`, alias `coolify-realtime`)
+- **Salud y servicios:** 11 contenedores en ejecución; `coolify-db`
+  `running/healthy`, `gamea-pki-admin` `running/healthy`, `coolify`
+  `running/healthy`; `coolify-proxy-error-pages` y demás servicios `Up`.
+- **Panel y portal:** `validar-app-admin.sh` **`OK=30 WARN=0 FAIL=0`**;
+  A17 completo (`Remote-User/Groups/Name/Email` en auditoría); `/admin/` `302`,
+  `/auth/` `200`, portal `/` `200`, CA `/health` OK (`0.31.0`).
+- **Post-check final (2026-12-28T18:42:44Z):** **`FAIL=0 WARN=0`**; kernel
+  `6.8.0-163-generic`; sin reinicio pendiente; NTP sincronizado; certificado
+  servido por Traefik `notAfter=Jan 26 04:26:46 2027 GMT`; Coolify local
+  `302`; `gamea-pki-admin` y `gamea-authelia` con reserva estática validada.
+  Evidencia:
+  `/var/backups/gamea-pki/red-coolify-20261228T184205Z/post-check/post-check.log`.
+- **Cierre:** riesgo de colisión de IP eliminado; no se modificaron CA, CRL,
+  PostgreSQL, certificados emitidos, secretos ni la configuración viva de
+  Authelia.

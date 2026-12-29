@@ -10,8 +10,9 @@
 > con `gamea-pki-admin` detectada en el primer post-check (`FAIL=0 WARN=2`,
 > 16:26:42Z) se recuperó el mismo 2026-12-28: `coolify-db` `healthy` en
 > `10.0.1.3` y `gamea-pki-admin` reconectado en `10.0.1.5` con alias
-> preservados. Queda pendiente la corrección permanente de reservas de IP
-> (Clase C). La ventana anterior `20261215T025557Z` (2026-12-15) pasó a
+> preservados. Corrección permanente de reservas IP ejecutada el
+> 2026-12-28T18:42:05Z (ver §3 y `docs/29` §9). La ventana anterior
+> `20261215T025557Z` (2026-12-15) pasó a
 > `6.8.0-155-generic` con `FAIL=0 WARN=0`. **Fecha del análisis inicial:**
 > 2026-12-14.
 
@@ -197,8 +198,9 @@ fallida.
   `/var/backups/gamea-pki/ventana-kernel-20261228T161545Z/post-check.log`.
 - Recuperado el 2026-12-28: se liberó `10.0.1.3`, `coolify-db` arrancó
   `healthy` en `10.0.1.3` y `gamea-pki-admin` se reconectó en `10.0.1.5` con
-  aliases `gamea-pki-admin` y `pki-admin` preservados. Queda pendiente la
-  corrección permanente de las IP estáticas/reservas de la red `coolify`.
+  aliases `gamea-pki-admin` y `pki-admin` preservados. La corrección
+  permanente de las IP estáticas/reservas de la red `coolify` se ejecutó el
+  2026-12-28T18:42:05Z (ver más abajo y `docs/29` §9).
 
 #### Recuperación y post-check final (2026-12-28T18:14:24Z)
 
@@ -218,12 +220,15 @@ fallida.
   fallidas; portal, CA, Authelia, `/admin/` (`302`), certificado
   (`notAfter=Jan 26 04:26:46 2027 GMT`) y NTP OK.
 - Evidencia: `/var/backups/gamea-pki/ventana-kernel-20261228T161545Z/post-check.log`.
-- **Corrección permanente en preparación (2026-12-28):** se fijaron las IP de
-  `gamea-pki-admin` (`10.0.1.5`) y `gamea-authelia` (`10.0.1.7`) en los
-  compose del repo, y `preflight-ventana-kernel.sh` /
-  `post-ventana-kernel.sh` ahora validan `coolify-db` y las reservas estáticas
-  de `coolify`; falta confirmar `IPAMConfig` de los 8 contenedores y ejecutar
-  la ventana Clase C. Ver `docs/29` §9.
+- **Corrección permanente ejecutada (2026-12-28T18:42:05Z):** se fijaron las
+  IP de `gamea-pki-admin` (`10.0.1.5`) y `gamea-authelia` (`10.0.1.7`) en los
+  compose del repo (`4a6a0ae`); la inspección previa confirmó 7/8 reservas
+  estáticas y solo `gamea-pki-admin` con `ipam=invalid IP`. Se reconectó
+  `gamea-pki-admin` con `--ip 10.0.1.5` y alias preservados; inspección final
+  8/8 con `ipam` correcto, 11 contenedores activos, `coolify-db`/`coolify`/
+  `gamea-pki-admin` `healthy`, `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0` y
+  post-check `18:42:44Z` **`FAIL=0 WARN=0`**. Evidencia:
+  `/var/backups/gamea-pki/red-coolify-20261228T184205Z/`. Ver `docs/29` §9.
 
 ## 4. Riesgos y mitigaciones
 
