@@ -12,12 +12,12 @@
 - **Plataforma, kernel y hardening:** Ubuntu Server 24.04 LTS (`srv-sslpanel`, `172.16.100.120`), kernel `6.8.0-163-generic` (`FAIL=0 WARN=0` en `docs/18`), NTP sincronizado, Coolify `4.7.13` con 2FA, Traefik `3.8.3`, Docker `29.10.2` (`containerd.io 2.4.3`), endurecimiento SSH, `fail2ban` y `auditd` (`docs/29`), red `coolify` sin IPv6 (`docs/26`), paridad `docker_compose` verificada (`bcf5378`).
 - **PKI interna (`step-ca` + PostgreSQL):** `smallstep/step-ca:0.31.0` + `postgres:16-alpine`, `root_ca_key` retirada offline, provisioners separados (`clientes` con passphrase rotada), clave SSH temporal retirada, política activa en PostgreSQL (`authority_policies=1`), CRL habilitada (`crl.enabled=true`, `docs/26`) y simulacro aislado de rotación de intermedia aprobado (`PASS=8 FAIL=0`, `docs/19` §2.1).
 - **Portal y autenticación:** portal HTTPS (`https://ssl.ca.elalto.gob.bo/`) con certificado interno y timer de renovación, pie actualizado a `step-ca:0.31.0` (`dfbh58pe2r7i3a78ojaszjns`); Authelia (`/auth` + TOTP + `forward-auth` `A1`–`A17` y `B1`–`B3`); panel `/admin` actualizado a v3 (solicitudes y hosts locales detrás de `authelia@file`, `docs/30`), sin emisión/revocación directa desde el panel.
-- **Firewall, monitoreo y respaldos:** firewall IPv4/IPv6 (`CA_CIDRS` depurado en Etapa 2); `gamea-pki-monitor.service` cada 6 h (`history.log`, `state.tsv`, deduplicación); `backup.sh` cifrado AES-256 (CA + `pg_dump` + Authelia), simulacros DR (`9d6c3c3`) y copia externa en `D:\respaldo`.
+- **Firewall, monitoreo y respaldos:** firewall IPv4/IPv6 (`CA_CIDRS` depurado en Etapa 2); `gamea-pki-monitor.service` cada 6 h (`history.log`, `state.tsv`, deduplicación y reintento de avisos pendientes); `backup.sh` cifrado AES-256 (CA + `pg_dump` + Authelia; en repositorio ya incluye el estado del panel y `admin-db.pass`, **pendiente desplegar/verificar en host**), simulacros DR (`9d6c3c3`) y copia externa en `D:\respaldo` hasta `20261224-044618`.
 
 ### 1.2 Checklist de ejecución por bloque (`[x]` Cerrado · `[~]` Parcial/Preparado · `[ ]` Pendiente / Bloqueado externo)
 
 - **Bloque 1 — Higiene y operación inmediata**
-  - `[~]` **1.1** Passphrase de `clientes`: rotación y validación hechas (`docs/26`); falta distribución presencial segura y destrucción de copia anterior.
+  - `[~]` **1.1** Passphrase de `clientes`: rotación y validación hechas (`docs/26`, `docs/23` §7.2); copia temporal anterior destruida el 2026-12-22; falta distribución presencial segura a operadores.
   - `[ ]` **1.2** Notificaciones SMTP (`NOTIFY_CMD`): helper `scripts/notificar-smtp.py` listo, **bloqueado externo** por timeout a `correo.gamea.gob.bo:25/465/587` y credenciales (`docs/27`).
   - `[ ]` **1.3** Actualizar a `step-ca 0.31.1` estable: **en espera upstream** (revalidado el `2026-12-29`: GitHub última release `v0.31.0`; `v0.31.1-rc1` continúa como prerelease; Docker Hub sin `0.31.1` estable).
   - `[x]` **1.4** Retirar `EnableIPv6` de red `coolify` (`docs/26` §4) + hardening SSH/`fail2ban`/`auditd` (`docs/29`). *(Repo privado bloqueado por API Coolify 4.7.13: requiere Deploy Key/GitHub App desde la UI o ventana de migración; ver `docs/20`).*
@@ -61,19 +61,19 @@
 
 ---
 
-### Bloque 2 — Dashboard Interactivo de Administración (`/admin` v2) e Identidad Nominal (Olas 2–3 / Fase 6)
+### Bloque 2 — Dashboard Interactivo de Administración (`/admin` v3) e Identidad Nominal (Olas 2–3 / Fase 6)
 
-> **Base existente:** hoy opera `auth/app-admin/` **v1 de solo lectura** (todo método distinto de `GET` responde `405`, sin clave de provisioner en el contenedor). Evolucionarlo a **Dashboard Interactivo v2** permite operar y administrar el ciclo de vida completo de la PKI desde la web, manteniendo el aislamiento detrás de `authelia@file` (MFA obligatorio).
+> **Base existente:** opera `auth/app-admin/` **v3** con consulta de inventario/salud, solicitudes y hosts locales detrás de `authelia@file` (MFA obligatorio), sin clave de provisioner en el contenedor. La emisión/renovación/revocación directa desde el panel sigue fuera de alcance hasta disponer de provisioner dedicado y custodia de clave aprobada; los módulos siguientes describen el objetivo completo.
 
 #### 2.1 Requisitos previos de seguridad (para habilitar escritura desde `/admin`)
-1. **Protección CSRF y control de origen:** validar `Origin` / `Referer` (`https://ssl.ca.elalto.gob.bo`) + token CSRF por sesión en todo `POST`/`PUT`/`DELETE` (hoy bloqueados con `405` en v1).
+1. **Protección CSRF y control de origen:** validar `Origin` / `Referer` (`https://ssl.ca.elalto.gob.bo`) + token CSRF por sesión en todo `POST`/`PUT`/`DELETE`. v3 ya lo aplica a solicitudes y hosts locales; el resto de métodos sigue en `405`.
 2. **RBAC estricto por grupos de Authelia:**
-   - `pki-admins`: operación total (aprobar/rechazar solicitudes, emitir, revocar, gestionar inventario y configuración).
+   - `pki-admins`: aprobar/rechazar solicitudes, gestionar hosts locales y configuración permitida; la emisión/revocación directa no está habilitada.
    - `pki-operators`: registrar solicitudes, consultar inventario/salud, descargar artefactos; **sin** aprobación final ni revocación.
    - `pki-auditors`: solo lectura de inventario, bitácora de auditoría y estado del sistema.
-3. **Custodia de credenciales en backend:** el navegador **nunca** recibe tokens JWK ni contraseñas de provisioner; el backend lee un **provisioner dedicado** (p. ej. `admin-panel`, distinto de `clientes`) montado solo como secreto de Coolify.
+3. **Custodia de credenciales en backend:** el navegador **nunca** recibe tokens JWK ni contraseñas de provisioner; el backend leería un **provisioner dedicado** (p. ej. `admin-panel`, distinto de `clientes`) montado solo como secreto de Coolify (decisión pendiente).
 
-#### 2.2 Módulos funcionales del Dashboard Interactivo (`auth/app-admin/` v2)
+#### 2.2 Módulos funcionales del Dashboard Interactivo (`auth/app-admin/` v3; objetivo completo)
 1. **Vista Resumen y Salud Operativa:** estado en vivo de `step-ca` (`:9000/health`, versión), PostgreSQL `stepca`, portal HTTPS, Traefik, resultados del monitor (`state.tsv` / `history.log`), estado de timers `systemd` (`backup`, `portal-tls`, `monitor`) y alertas de certificados próximos a vencer (`≤15` / `≤7` días, configurables con `EXPIRY_WARN_DAYS`/`EXPIRY_CRIT_DAYS`).
 2. **Inventario Centralizado de Certificados:** consulta en tiempo real mediante rol PostgreSQL de **solo lectura** (`SELECT` en tablas x509 de `stepca`) enriquecida con metadatos institucionales (servidor, IP, responsable, unidad, servicio Nginx/Apache/IIS), búsqueda y filtros por estado (`activo`, `por vencer`, `revocado`, `expirado`).
 3. **Flujo de Solicitudes y Aprobación Administrativa:** formulario para solicitar certificados (FQDN, SANs, IP, servidor, vigencia, justificación, CSR), cola de revisión y aprobación/rechazo con separación de funciones (quien solicita ≠ quien aprueba).
@@ -133,7 +133,7 @@
 ## 3. Hoja de ruta recomendada
 
 1. **Corto plazo (inmediato):** `1.1` (cierre passphrase) → `5.1` (prueba real PowerShell en Windows Server / SIREGAR) → `1.2` (`NOTIFY_CMD` SMTP cuando existan credenciales).
-2. **Mediano plazo:** `1.3` (`step-ca 0.31.1` estable al publicarse) → `2.1` (cuentas nominales + prueba de baja) → `2.2`–`2.3` (`/admin` v2 con inventario SQL solo lectura) → `3.1`–`3.2` (política ACME interna y CRL).
+2. **Mediano plazo:** `1.3` (`step-ca 0.31.1` estable al publicarse) → `2.1` (cuentas nominales + prueba de baja) → `2.2`–`2.3` (`/admin` v3 desplegado; completar mejoras locales y decidir emisión directa con provisioner dedicado) → `3.1`–`3.2` (política ACME interna y CRL).
 3. **Largo plazo:** `4.1`–`4.2` (auditoría DNS público + Cert Warden / `acme-dns`) → `5.2`–`5.3` (estandarización Linux + inventario) → `6.1`–`6.3` (simulacro DR RPO/RTO, 17 pruebas y capacitación).
 
 ---

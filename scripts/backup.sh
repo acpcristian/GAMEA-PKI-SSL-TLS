@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Respaldo cifrado de Smallstep CA + PostgreSQL (+ Authelia si está desplegado).
+# Respaldo cifrado de Smallstep CA + PostgreSQL (+ Authelia y panel admin si están desplegados).
 # - Copia /home/step (certificados, configuracion y claves de la CA intermedia).
 # - Genera un pg_dump consistente de la base stepca (provisioners, revocaciones, historial).
 # - Incluye docker inspect (entorno) para reconstruccion; todo el archivo se cifra.
 # - Si /root/gamea-pki/auth existe, agrega configuration.yml, users.yml, .env,
 #   secrets/ y la base SQLite de Authelia (identidades, sesiones y dispositivos MFA).
+# - Si existe el contenedor del panel administrativo, agrega su volumen /data
+#   (hosts-inventario.json, admin-requests.db con WAL/SHM, .csrf_key, audit.log
+#   y cert-meta.json si existe) y /etc/gamea-pki/{admin-db.pass,root_ca.crt}.
 # - Falla si root_ca_key sigue en /home/step; la raiz debe estar en custodia offline.
 #   Para un respaldo de contingencia, definir ALLOW_ROOT_KEY_IN_BACKUP=1.
 set -euo pipefail
@@ -14,6 +17,8 @@ CA_CONTAINER="${CA_CONTAINER:-$(docker ps --filter 'name=gamea-step-ca' --format
 DB_CONTAINER="${DB_CONTAINER:-$(docker ps --filter 'name=gamea-step-db' --format '{{.Names}}' | head -n1)}"
 AUTH_DIR="${AUTH_DIR:-/root/gamea-pki/auth}"
 AUTHELIA_CONTAINER="${AUTHELIA_CONTAINER:-$(docker ps --filter 'name=gamea-authelia' --format '{{.Names}}' | head -n1)}"
+PANEL_CONTAINER="${PANEL_CONTAINER:-$(docker ps -a --filter 'name=gamea-pki-admin' --format '{{.Names}}' | head -n1)}"
+HOST_CONFIG_DIR="${HOST_CONFIG_DIR:-/etc/gamea-pki}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/gamea-pki}"
 RETENTION_DAYS="${RETENTION_DAYS:-30}"
 TIMESTAMP=$(date +%Y%m%d-%H%M%S)
@@ -67,6 +72,9 @@ inspect_targets=("${CA_CONTAINER}" "${DB_CONTAINER}")
 if [[ -n "${AUTHELIA_CONTAINER}" ]]; then
   inspect_targets+=("${AUTHELIA_CONTAINER}")
 fi
+if [[ -n "${PANEL_CONTAINER}" ]]; then
+  inspect_targets+=("${PANEL_CONTAINER}")
+fi
 docker inspect "${inspect_targets[@]}" > "${TMP_DIR}/docker-inspect.json" 2>/dev/null || true
 
 # Authelia es opcional: si no está desplegado, el respaldo de la CA sigue igual.
@@ -106,6 +114,48 @@ if [[ -d "${AUTH_DIR}" ]]; then
   EXTRA_PATHS+=("authelia")
 else
   echo "==> Authelia no desplegado en ${AUTH_DIR}; se omite"
+fi
+
+# Panel administrativo: el estado local (solicitudes, hosts, auditoría y clave
+# CSRF) vive solo en el volumen pki-admin-data. Si no se incluye aquí, una
+# restauración del servidor pierde las solicitudes y el inventario de hosts.
+if [[ -n "${PANEL_CONTAINER}" ]]; then
+  echo "==> Copiando estado del panel desde ${PANEL_CONTAINER}:/data"
+  mkdir -p "${TMP_DIR}/admin-data"
+  chmod 700 "${TMP_DIR}/admin-data"
+  if ! docker cp "${PANEL_CONTAINER}:/data/." "${TMP_DIR}/admin-data/"; then
+    echo "ERROR: no se pudo copiar /data de ${PANEL_CONTAINER}." >&2
+    exit 1
+  fi
+  EXTRA_PATHS+=("admin-data")
+  echo "ADVERTENCIA: admin-requests.db se copió en caliente con su WAL/SHM; si el panel escribía durante la copia, validar con scripts/verificar-respaldo.sh antes de confiar en el respaldo." >&2
+else
+  echo "==> Panel administrativo no encontrado; se omite pki-admin-data"
+fi
+
+# Secretos/raíz del panel fuera del volumen: necesarios para recrear el
+# contenedor y que pki_admin_ro pueda autenticarse en PostgreSQL restaurado.
+if [[ -d "${HOST_CONFIG_DIR}" ]]; then
+  echo "==> Copiando configuración del panel desde ${HOST_CONFIG_DIR}"
+  mkdir -p "${TMP_DIR}/host-config"
+  chmod 700 "${TMP_DIR}/host-config"
+  copied_host_config=0
+  for f in admin-db.pass root_ca.crt; do
+    if [[ -f "${HOST_CONFIG_DIR}/${f}" ]]; then
+      cp -a "${HOST_CONFIG_DIR}/${f}" "${TMP_DIR}/host-config/${f}"
+      copied_host_config=1
+      if [[ "${f}" == "admin-db.pass" ]]; then
+        chmod 600 "${TMP_DIR}/host-config/${f}"
+      fi
+    fi
+  done
+  if [[ "${copied_host_config}" -eq 1 ]]; then
+    EXTRA_PATHS+=("host-config")
+  fi
+fi
+if [[ -n "${PANEL_CONTAINER}" && ! -f "${TMP_DIR}/host-config/admin-db.pass" ]]; then
+  echo "ERROR: contenedor del panel presente pero falta ${HOST_CONFIG_DIR}/admin-db.pass; el respaldo sería incompleto." >&2
+  exit 1
 fi
 
 echo "==> Empaquetando"

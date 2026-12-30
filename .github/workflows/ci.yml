@@ -43,6 +43,9 @@ jobs:
       - name: Prueba aislada de exportación de respaldo
         run: bash scripts/test/test-exportar-respaldo.sh
 
+      - name: Prueba aislada de respaldo y verificación con panel
+        run: bash scripts/test/test-backup.sh
+
   windows-parser:
     name: Parser Windows PowerShell 5.1
     runs-on: windows-latest

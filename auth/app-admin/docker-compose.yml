@@ -1,4 +1,4 @@
-# App administrativa GAMEA PKI — panel de solo lectura enriquecida (v2)
+# App administrativa GAMEA PKI — panel v3 (consulta, solicitudes y hosts locales)
 #
 # - Protegida por Authelia forward-auth (middleware authelia@file en Traefik).
 # - Sin credenciales de step-ca: no emite, renueva ni revoca.

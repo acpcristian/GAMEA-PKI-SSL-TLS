@@ -5,6 +5,7 @@
 - **Copia externa semanal:** Sincronizar archivos `.tar.gz.gpg` y `.sha256` hacia almacenamiento externo institucional.
 - **Monitoreo:** `./scripts/healthcheck.sh`, logs en Coolify (`docker logs gamea-step-ca`) y verificación periódica de expiración con `./scripts/verificar-certificados.sh`.
 - **Authelia (desde 2026-12-13):** si `/root/gamea-pki/auth` existe, el mismo archivo cifrado incluye `configuration.yml`, `users.yml`, `.env`, `secrets/`, `db.sqlite3` (con `-wal`/`-shm` si existen) y `notifications.txt`. Copiar solo `db.sqlite3` sin el WAL pierde las transacciones pendientes (p. ej. el último TOTP enrolado); por eso se copian los tres archivos. La copia sigue siendo en caliente: para una consistencia total, detener `gamea-authelia` durante el respaldo (solo afecta `/auth`) y validar con `auth/scripts/prueba-restauracion.sh`.
+- **Panel administrativo (script actualizado 2026-12-30; pendiente desplegar en host):** si existe el contenedor `gamea-pki-admin` (en ejecución o detenido), el archivo cifrado incluye `admin-data/` con el volumen `pki-admin-data` (`hosts-inventario.json`, `admin-requests.db` + `-wal`/`-shm`, `.csrf_key`, `audit.log`, `cert-meta.json` si existe) y `host-config/admin-db.pass` + `host-config/root_ca.crt` desde `/etc/gamea-pki/`. El respaldo falla si el panel está presente pero no se puede copiar `/data` o falta `admin-db.pass`, para evitar respaldos aparentemente completos. `admin-requests.db` también se copia en caliente: validar la integridad con `verificar-respaldo.sh` o, para consistencia total, detener el panel durante la ventana de respaldo. **No ejecutado aún en `srv-sslpanel`:** el cambio está en el repositorio y debe desplegarse/ejecutarse en ventana autorizada; el timer diario sigue usando la versión anterior hasta entonces.
 
 ## Custodia de secretos de respaldo
 
@@ -67,6 +68,26 @@ sudo bash scripts/prueba-restauracion.sh --from-live   # desde el contenedor en 
 ```
 
 Ambas pruebas son de solo lectura sobre producción: no detienen servicios ni modifican volúmenes.
+
+Si el respaldo contiene `admin-data/` (panel administrativo), `verificar-respaldo.sh`
+comprueba además la presencia de los archivos de estado, la integridad de
+`admin-requests.db` con `PRAGMA integrity_check` (tabla `cert_requests`) y que
+`host-config/admin-db.pass` exista y no esté vacío. Los respaldos anteriores sin
+panel siguen siendo válidos y no exigen esas rutas.
+
+## Evidencia de desarrollo (2026-12-30, pendiente host)
+
+- `scripts/backup.sh` y `scripts/verificar-respaldo.sh` actualizados en el
+  repositorio para incluir y validar `pki-admin-data` y
+  `/etc/gamea-pki/{admin-db.pass,root_ca.crt}`.
+- Prueba aislada nueva `scripts/test/test-backup.sh` (docker/gpg simulados, sin
+  root ni respaldos reales): `PASS=19 FAIL=0` en estación de trabajo; cubre
+  respaldo con panel, rechazo sin secreto, compatibilidad con respaldo legado y
+  rechazo de SQLite corrupta. También se añadió al workflow de CI.
+- **Pendiente:** desplegar el script actualizado en `srv-sslpanel`, ejecutar el
+  respaldo diario o uno manual autorizado y verificar el archivo resultante con
+  `verificar-respaldo.sh`; hasta entonces la copia externa vigente sigue siendo
+  `gamea-stepca-20261224-044618.tar.gz.gpg` (ver `docs/20` §1).
 
 ## Evidencia de verificación (2026-12-18)
 

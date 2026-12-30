@@ -1,5 +1,10 @@
 # 25. Panel administrativo v2 — inventario y salud en modo solo lectura
 
+> **Documento histórico de la versión v2; superado por el panel v3**
+> (`docs/30-ventana-solicitudes-hosts-panel.md`). v3 añade solicitudes y hosts
+> locales sin habilitar emisión/revocación directa. Se conserva como evidencia
+> del bloque 2.2 y de la línea base de solo lectura.
+
 > **Fecha:** 2026-12-22 (actualizado 2026-12-23)
 > **Clase:** C (despliegue de aplicación detrás de Authelia; sin escritura sobre la CA).  
 > **Alcance:** cierre del bloque 2.2 de `docs/24-plan-implementacion-fases-olas.md`.  

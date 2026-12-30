@@ -137,6 +137,11 @@ Procedimiento base en `docs/12-recuperacion.md`; verificación previa en
 4. Confirmar que `/home/step/secrets/root_ca_key` **no** existe tras restaurar.
 5. Authelia se restaura aparte con `auth/scripts/prueba-restauracion.sh` y,
    si hace falta reemplazo real, siguiendo `auth/README.md` §6/§7.
+6. Si el respaldo incluye `admin-data/` (panel v3), validar el archivo con
+   `scripts/verificar-respaldo.sh` antes de restaurar el volumen
+   `pki-admin-data` y `/etc/gamea-pki/{admin-db.pass,root_ca.crt}`; el panel
+   debe arrancar `healthy`, `/admin/` exigir Authelia y conservar solicitudes,
+   hosts y auditoría (`docs/11`, `docs/30`).
 
 ## 5. Fallo de `/auth` o del panel `/admin`
 

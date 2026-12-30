@@ -3,6 +3,8 @@
 # - Descifra en /dev/shm (tmpfs) y valida el contenido esperado.
 # - Rechaza respaldos que contengan root_ca_key.
 # - Valida el pg_dump con pg_restore -l.
+# - Si incluye admin-data/, verifica la base SQLite de solicitudes y la
+#   presencia de los archivos de estado del panel (hosts, CSRF, auditoría).
 # - Con --restore-test, restaura en un PostgreSQL 16 temporal y cuenta provisioners
 #   y filas de authority_policies (política de emisión en PostgreSQL).
 #
@@ -79,6 +81,70 @@ if grep -q '^authelia/' "${WORK}/list.txt"; then
   else
     echo "ADVERTENCIA: Authelia incluido sin db.sqlite3-wal; puede faltar el último estado (TOTP/sesiones)." >&2
   fi
+fi
+if grep -q '^admin-data/' "${WORK}/list.txt"; then
+  state_found=0
+  for f in admin-data/hosts-inventario.json admin-data/admin-requests.db \
+           admin-data/.csrf_key admin-data/audit.log; do
+    if grep -qx "${f}" "${WORK}/list.txt"; then
+      state_found=1
+    else
+      echo "ADVERTENCIA: respaldo del panel sin ${f}; puede ser estado inicial o incompleto." >&2
+    fi
+  done
+  if [[ "${state_found}" -ne 1 ]]; then
+    echo "ERROR: admin-data incluido pero sin archivos de estado reconocibles." >&2
+    exit 1
+  fi
+  if ! grep -qx 'host-config/admin-db.pass' "${WORK}/list.txt"; then
+    echo "ADVERTENCIA: admin-data incluido sin host-config/admin-db.pass; el panel restaurado no podrá autenticarse en PostgreSQL." >&2
+  fi
+  if grep -qx 'admin-data/admin-requests.db' "${WORK}/list.txt"; then
+    panel_db_paths=(admin-data/admin-requests.db)
+    for suffix in -wal -shm; do
+      if grep -qx "admin-data/admin-requests.db${suffix}" "${WORK}/list.txt"; then
+        panel_db_paths+=("admin-data/admin-requests.db${suffix}")
+      fi
+    done
+    tar -C "${WORK}" -xzf "${WORK}/backup.tar.gz" "${panel_db_paths[@]}"
+    if command -v python3 >/dev/null 2>&1; then
+      if python3 - "${WORK}/admin-data/admin-requests.db" <<'PY'
+import sqlite3
+import sys
+
+con = sqlite3.connect(sys.argv[1])
+try:
+    integrity = con.execute('PRAGMA integrity_check').fetchone()[0]
+    tables = {row[0] for row in con.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'"
+    )}
+finally:
+    con.close()
+if integrity != 'ok':
+    raise SystemExit(f'integrity_check={integrity}')
+if 'cert_requests' not in tables:
+    raise SystemExit('falta tabla cert_requests')
+PY
+      then
+        echo "OK: admin-requests.db íntegra (sqlite integrity_check=ok, tabla cert_requests)."
+      else
+        echo "ERROR: admin-requests.db no superó la verificación de integridad." >&2
+        exit 1
+      fi
+    else
+      echo "ADVERTENCIA: python3 no disponible; no se verificó admin-requests.db." >&2
+    fi
+  fi
+  if grep -qx 'host-config/admin-db.pass' "${WORK}/list.txt"; then
+    tar -C "${WORK}" -xzf "${WORK}/backup.tar.gz" host-config/admin-db.pass
+    if [[ ! -s "${WORK}/host-config/admin-db.pass" ]]; then
+      echo "ERROR: host-config/admin-db.pass está vacío en el respaldo." >&2
+      exit 1
+    fi
+    rm -f "${WORK}/host-config/admin-db.pass"
+    echo "OK: secreto del panel presente en host-config/."
+  fi
+  echo "OK: estado del panel administrativo incluido (pki-admin-data)."
 fi
 echo "OK: contenido esperado y sin root_ca_key."
 

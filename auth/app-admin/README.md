@@ -269,8 +269,11 @@ cd auth/app-admin && python -m unittest discover -s tests -v
   comando `step` para ejecución humana.
 - **Solicitudes y hosts locales**: no hay sincronización automática con Ansible
   ni con un CMDB; el inventario de hosts vive en el volumen de la app y las
-  solicitudes en SQLite local. Su respaldo corresponde al respaldo general del
-  servidor.
+  solicitudes en SQLite local. Desde el 2026-12-30 `scripts/backup.sh` incluye
+  `pki-admin-data` y `/etc/gamea-pki/{admin-db.pass,root_ca.crt}` en el respaldo
+  cifrado; **falta desplegar y ejecutar el script actualizado en `srv-sslpanel`**
+  (ventana autorizada) y validar el archivo resultante con
+  `scripts/verificar-respaldo.sh` (ver `docs/11`).
 - **Confianza en el borde**: si alguien retirara el middleware `authelia@file`
   del router, las cabeceras `Remote-*` podrían falsificarse. Mitigación: la
   verificación externa del despliegue y las pruebas periódicas `302/401`.
@@ -278,8 +281,9 @@ cd auth/app-admin && python -m unittest discover -s tests -v
   la CA; el panel lo reporta como `ca_requires_auth` sin romperse.
 - **Rate limit en memoria** de un solo worker de gunicorn (suficiente para un
   panel interno; no es un control perimetral).
-- **Verificación visual pendiente**: el despliegue técnico del 2026-12-27 quedó
-  validado; falta que el operador confirme las pestañas con su sesión 2FA real.
+- **Verificación visual**: confirmada por el operador con sesión 2FA el
+  2026-12-28 (`docs/30` §3.4); el despliegue técnico del 2026-12-27 quedó
+  validado con `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0`.
 
 ## Rollback
 

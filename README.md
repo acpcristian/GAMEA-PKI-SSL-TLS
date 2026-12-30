@@ -12,7 +12,7 @@ Infraestructura centralizada de gestión de certificados SSL/TLS para el **Gobie
 
 ## Estructura del Repositorio
 
-- `.github/workflows/ci.yml`: CI en GitHub Actions para pruebas del panel, sintaxis Bash/Python, renovación Linux aislada, exportación de respaldo y parser Windows PowerShell 5.1.
+- `.github/workflows/ci.yml`: CI en GitHub Actions para pruebas del panel, sintaxis Bash/Python, renovación Linux aislada, exportación y respaldo/verificación aislados y parser Windows PowerShell 5.1.
 - `scripts/exportar-respaldo.sh`: exporta y verifica el respaldo cifrado más reciente a un directorio de tránsito; `--dry-run` disponible.
 - `docker-compose.yml`: Definición del servicio `gamea-step-ca` con volumen persistente `step_ca_data` y healthcheck.
 - `.env.example`: Plantilla de variables de entorno (sin secretos).
@@ -37,7 +37,9 @@ Infraestructura centralizada de gestión de certificados SSL/TLS para el **Gobie
 - `docs/31-clasificacion-pruebas-inventario-panel.md`: Clasificación explícita de certificados de prueba/diagnóstico (opción A), exclusión de alertas/resumen/inventario visible y evidencia de despliegue del 2026-12-27.
 - `docs/32-agrupado-dominio-panel-y-renovacion-portal.md`: Agrupado visual por dominio en el panel, renovación automática del certificado del portal (2026-12-27) y decisión de no revocar certificados antiguos.
 - `docs/33-umbral-vencimiento-15-dias.md`: Revisión del umbral de vencimiento (15 días de aviso / 7 crítico), alineación de scripts operativos, vencimiento natural de los certificados anteriores y evidencia de despliegue del 2026-12-28.
-- `auth/`: Authelia para `/auth` y `/admin` (configuración, compose aislado, middleware, rutas de secretos y rollback) y la app administrativa `auth/app-admin/`. `/auth` desplegado el 2026-12-13; panel v1 de solo lectura desplegado el 2026-12-16 (`docs/16` §14.5–14.7).
+- `docs/34-operaciones-ssh-pendientes.md`: Procedimiento y estado de operaciones SSH/exportación pendientes con `sudo`.
+- `docs/35-verificacion-brecha-desarrollo.md`: Verificación exhaustiva de brecha 2026-12-30, matriz de pendientes y cierre en repositorio del respaldo del panel.
+- `auth/`: Authelia para `/auth` y `/admin` (configuración, compose aislado, middleware, rutas de secretos y rollback) y la app administrativa `auth/app-admin/` v3 (consulta, solicitudes y hosts locales; sin emisión directa). `/auth` desplegado el 2026-12-13; panel v3 validado el 2026-12-27 (`docs/30`).
 - `auth/scripts/ventana-authelia.sh`: Activación controlada de `/auth` con preflight, respaldo y rollback; dry-run por defecto.
 - `auth/scripts/prueba-restauracion.sh`: Restauración aislada de Authelia (B2) y control negativo (B3), sin tocar producción.
 - `AGENTS.md`: Protocolo operativo, reglas de seguridad y formato de respuesta para agentes.

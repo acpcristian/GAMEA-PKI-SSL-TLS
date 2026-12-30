@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Panel administrativo GAMEA PKI — v2 (solo lectura enriquecida).
+Panel administrativo GAMEA PKI — v3 (consulta, solicitudes y hosts locales).
 
 - Protegido por Authelia forward-auth (middleware `authelia@file` en Traefik).
 - La identidad y los grupos llegan en cabeceras Remote-* que Traefik inyecta
@@ -13,7 +13,9 @@ Panel administrativo GAMEA PKI — v2 (solo lectura enriquecida).
 - Salud: CA, PostgreSQL, portal HTTPS, Traefik, monitor local y timers systemd
   (estado habilitado + último disparo visible por stamp files montados en ro).
 - Auditoría JSONL con rotación y exportación CSV/JSON.
-- Todos los métodos distintos de GET/HEAD/OPTIONS siguen respondiendo 405.
+- Escritura local limitada a solicitudes y hosts (`POST`/`DELETE` con
+  `Origin`/CSRF y RBAC); el resto de métodos distintos de GET/HEAD/OPTIONS
+  responde 405.
 - Se sirve con gunicorn (no usar app.run / `flask run` en producción).
 """
 
