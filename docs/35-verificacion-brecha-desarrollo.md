@@ -75,7 +75,7 @@ Leyenda de estado:
 | 17 | Repositorio privado | **Bloqueado por API de Coolify 4.7.13** | La API rechazó `422` Deploy Key/`git_https_*` sobre app existente; repo sigue público. Requiere UI/GitHub App o migración; alternativa sanitizar historial | C/D | Configurar desde UI en ventana o decidir sanitización |
 | 18 | Matriz de 17 pruebas | **Parcial** | `docs/13`: cumplidas con evidencia local/producción 1, 3, 5, 7 y 15 aislada; pendientes por bloqueos externos 2, 4, 8, 9, 11, 13 y partes reales de 6, 10, 12, 14; 16 parcial | A/B/C | Ejecutar pendientes cuando se desbloqueen accesos/ventanas |
 | 19 | Deriva documental (v1/v2, 2FA, passphrase, monitor, solo lectura) | **Repo / pendiente host no aplica** | Corregidos `docs/11`, `12`, `13`, `19`, `20`, `24`, `25`, `auth/app-admin/README.md`, comentarios de `app.py`/`docker-compose.yml` y plantilla | A/B | Revisar en el próximo cambio de documentación |
-| 20 | CI de GitHub Actions | **Parcial (nuevo paso pendiente de push)** | Workflow con `pytest`, `py_compile`, `bash -n`, pruebas de renovación/exportación/respaldo y parser PS 5.1; ejecuciones previas `success`; el nuevo paso `test-backup.sh` se valida localmente y se confirmará al publicar | A/B | Hacer commit/push y verificar el nuevo run |
+| 20 | CI de GitHub Actions | **Hecho** | Workflow con `pytest`, `py_compile`, `bash -n`, pruebas de renovación/exportación/respaldo y parser PS 5.1; run `52670339919` sobre el commit `3fc7f60` (2026-12-30T03:22Z): `success` | A/B | Mantener el nuevo paso `test-backup.sh` en cada cambio |
 
 ---
 
@@ -164,16 +164,19 @@ Leyenda de estado:
 - `python -m py_compile scripts/notificar-smtp.py auth/app-admin/app.py`: OK.
 - Parser Windows PowerShell 5.1 sobre `windows/*.ps1`: `PASS` en los tres
   scripts.
+- CI en GitHub Actions: run `52670339919` sobre el commit `3fc7f60`
+  (2026-12-30T03:22Z), jobs Linux y parser Windows PowerShell 5.1:
+  `success`.
 
-> Estas pruebas son locales/aisladas; no sustituyen la ejecución real en
-> `srv-sslpanel` ni la validación del CI tras el push.
+> Estas pruebas son locales/aisladas y de CI; no sustituyen la ejecución real
+> en `srv-sslpanel`.
 
 ---
 
 ## 6. Próximo paso recomendado
 
-1. Revisar y publicar el cambio en `main`; confirmar que el job nuevo de CI
-   `Prueba aislada de respaldo y verificación con panel` termina en `success`.
+1. ~~Revisar y publicar el cambio en `main` y confirmar CI.~~ **Hecho
+   2026-12-30:** commit `3fc7f60` publicado; run `52670339919` en `success`.
 2. En una ventana autorizada con `sudo` en `srv-sslpanel`:
    - actualizar `/root/gamea-pki` al commit publicado;
    - ejecutar un respaldo manual o el servicio `gamea-pki-backup.service`;

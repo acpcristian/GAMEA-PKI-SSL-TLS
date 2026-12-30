@@ -83,7 +83,8 @@ panel siguen siendo válidos y no exigen esas rutas.
 - Prueba aislada nueva `scripts/test/test-backup.sh` (docker/gpg simulados, sin
   root ni respaldos reales): `PASS=19 FAIL=0` en estación de trabajo; cubre
   respaldo con panel, rechazo sin secreto, compatibilidad con respaldo legado y
-  rechazo de SQLite corrupta. También se añadió al workflow de CI.
+  rechazo de SQLite corrupta. También se añadió al workflow de CI; ejecución
+  `52670339919` del 2026-12-30T03:22Z sobre `3fc7f60`: `success`.
 - **Pendiente:** desplegar el script actualizado en `srv-sslpanel`, ejecutar el
   respaldo diario o uno manual autorizado y verificar el archivo resultante con
   `verificar-respaldo.sh`; hasta entonces la copia externa vigente sigue siendo
