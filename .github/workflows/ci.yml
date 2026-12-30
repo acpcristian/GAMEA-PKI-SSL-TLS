@@ -1,0 +1,72 @@
+name: CI GAMEA-PKI-SSL-TLS
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-tests:
+    name: Pruebas Linux y scripts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: auth/app-admin/requirements.txt
+
+      - name: Instalar dependencias del panel
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r auth/app-admin/requirements.txt pytest
+
+      - name: Pruebas unitarias del panel administrativo
+        run: python -m pytest auth/app-admin/tests -q
+
+      - name: Compilación sintáctica Python
+        run: python -m py_compile scripts/notificar-smtp.py auth/app-admin/app.py
+
+      - name: Sintaxis de scripts Bash
+        run: git ls-files -z '*.sh' | xargs -0 -n1 bash -n
+
+      - name: Prueba aislada de renovación Linux
+        run: bash linux/test/test-renovar.sh
+
+      - name: Prueba aislada de exportación de respaldo
+        run: bash scripts/test/test-exportar-respaldo.sh
+
+  windows-parser:
+    name: Parser Windows PowerShell 5.1
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validar sintaxis de windows/*.ps1
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = Get-ChildItem -Path 'windows' -Filter '*.ps1' -File
+          if (-not $files) { throw 'No se encontraron scripts PowerShell en windows/' }
+          $failed = $false
+          foreach ($f in $files) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $failed = $true
+              Write-Host "FAIL $($f.Name)"
+              $errors | ForEach-Object { Write-Host $_.Message }
+            } else {
+              Write-Host "PASS $($f.Name)"
+            }
+          }
+          if ($failed) { exit 1 }

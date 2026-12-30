@@ -12,6 +12,8 @@ Infraestructura centralizada de gestión de certificados SSL/TLS para el **Gobie
 
 ## Estructura del Repositorio
 
+- `.github/workflows/ci.yml`: CI en GitHub Actions para pruebas del panel, sintaxis Bash/Python, renovación Linux aislada, exportación de respaldo y parser Windows PowerShell 5.1.
+- `scripts/exportar-respaldo.sh`: exporta y verifica el respaldo cifrado más reciente a un directorio de tránsito; `--dry-run` disponible.
 - `docker-compose.yml`: Definición del servicio `gamea-step-ca` con volumen persistente `step_ca_data` y healthcheck.
 - `.env.example`: Plantilla de variables de entorno (sin secretos).
 - `config/`: Plantillas de políticas PKI (`ca-policy-template.json`).

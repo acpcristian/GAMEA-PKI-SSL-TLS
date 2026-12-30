@@ -58,6 +58,21 @@ Si se necesita contraseña en lugar de clave, fijarla interactivamente con
 
 ### 2.1 En `srv-sslpanel`
 
+> El helper está en el repositorio desde el commit del 2026-12-30; si el
+> checkout de `/root/gamea-pki` todavía no lo tiene, usar la alternativa manual.
+
+Opción recomendada (valida SHA-256 antes y después de copiar; `--dry-run` permite una comprobación previa):
+
+```bash
+cd /root/gamea-pki
+sudo bash scripts/exportar-respaldo.sh --dry-run --dest-dir /home/cponce/export-respaldo --owner cponce
+sudo bash scripts/exportar-respaldo.sh --dest-dir /home/cponce/export-respaldo --owner cponce
+```
+
+Resultado esperado: `EXPORT_OK`, `backup=/home/cponce/export-respaldo/gamea-stepca-....tar.gz.gpg` y `sha256=...`.
+
+Alternativa manual equivalente:
+
 ```bash
 sudo install -d -m 700 -o cponce -g cponce /home/cponce/export-respaldo
 LATEST=$(sudo bash -c 'ls -t /var/backups/gamea-pki/gamea-stepca-*.tar.gz.gpg | head -n1')
