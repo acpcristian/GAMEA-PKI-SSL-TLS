@@ -1,5 +1,6 @@
 import importlib
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -10,6 +11,16 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 import datetime
+
+
+def _make_test_csr(cn: str) -> str:
+    key = ec.generate_private_key(ec.SECP256R1())
+    req = (
+        x509.CertificateSigningRequestBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)]))
+        .sign(key, hashes.SHA256())
+    )
+    return req.public_bytes(serialization.Encoding.PEM).decode('ascii')
 
 
 def _write_test_root_ca(path: Path) -> None:
@@ -162,6 +173,99 @@ class AdminV3Tests(unittest.TestCase):
         self_id = r_self.get_json()['request']['id']
         r_self_app = self.client.post(f'/admin/api/requests/{self_id}/approve', json={}, headers=self._headers('cponce', 'pki-admins', csrf=adm_csrf))
         self.assertEqual(r_self_app.status_code, 403)
+
+    def test_request_csr_optional_validation_and_persistence(self):
+        op_csrf = self._csrf_for('op1', 'pki-operators')
+        base_body = {
+            'fqdn': 'csr.elalto.gob.bo',
+            'server_ip': '172.16.100.61',
+            'service_type': 'nginx',
+            'validity_days': 30,
+            'owner_name': 'Op CSR',
+            'owner_unit': 'Sistemas',
+            'justification': 'Prueba CSR',
+        }
+        headers = self._headers('op1', 'pki-operators', csrf=op_csrf)
+
+        # Sin CSR sigue siendo válido y se persiste vacío.
+        r_empty = self.client.post('/admin/api/requests', json=base_body, headers=headers)
+        self.assertEqual(r_empty.status_code, 201)
+        self.assertEqual(r_empty.get_json()['request']['csr'], '')
+
+        # CSR PEM válido se guarda tal como se envió (sin espacios extremos).
+        csr = _make_test_csr('csr.elalto.gob.bo')
+        body = dict(base_body, csr='  ' + csr + '\n')
+        r_ok = self.client.post('/admin/api/requests', json=body, headers=headers)
+        self.assertEqual(r_ok.status_code, 201)
+        created = r_ok.get_json()['request']
+        self.assertEqual(created['csr'], csr.strip())
+        r_list = self.client.get('/admin/api/requests', headers=self._headers('op1', 'pki-operators'))
+        self.assertEqual(r_list.status_code, 200)
+        stored = next(item for item in r_list.get_json()['requests'] if item['id'] == created['id'])
+        self.assertEqual(stored['csr'], csr.strip())
+
+        # CSR con formato o contenido inválido se rechaza.
+        r_bad_pem = self.client.post(
+            '/admin/api/requests',
+            json=dict(base_body, csr='no-es-pem'),
+            headers=headers,
+        )
+        self.assertEqual(r_bad_pem.status_code, 400)
+        r_bad_body = self.client.post(
+            '/admin/api/requests',
+            json=dict(
+                base_body,
+                csr='-----BEGIN CERTIFICATE REQUEST-----\nAAAA\n-----END CERTIFICATE REQUEST-----',
+            ),
+            headers=headers,
+        )
+        self.assertEqual(r_bad_body.status_code, 400)
+        r_bad_type = self.client.post(
+            '/admin/api/requests',
+            json=dict(base_body, csr=123),
+            headers=headers,
+        )
+        self.assertEqual(r_bad_type.status_code, 400)
+
+    def test_legacy_requests_db_migration_adds_csr(self):
+        old_path = self.mod.app.config['REQUESTS_DB_FILE']
+        legacy = Path(self.tmpdir.name) / 'legacy-requests.db'
+        con = sqlite3.connect(legacy)
+        try:
+            con.execute('''
+                CREATE TABLE cert_requests (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    fqdn TEXT NOT NULL,
+                    sans TEXT NOT NULL DEFAULT '[]',
+                    server_ip TEXT NOT NULL,
+                    owner_name TEXT NOT NULL,
+                    owner_unit TEXT NOT NULL,
+                    service_type TEXT NOT NULL,
+                    validity_days INTEGER NOT NULL,
+                    justification TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    requested_by TEXT NOT NULL,
+                    reviewed_by TEXT,
+                    review_note TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+            ''')
+            con.commit()
+        finally:
+            con.close()
+        self.mod.app.config['REQUESTS_DB_FILE'] = str(legacy)
+        try:
+            store = self.mod.RequestStore()
+            self.assertEqual(store.list_requests(), [])
+            con = sqlite3.connect(legacy)
+            try:
+                cols = {row[1] for row in con.execute('PRAGMA table_info(cert_requests)').fetchall()}
+            finally:
+                con.close()
+            self.assertIn('csr', cols)
+        finally:
+            self.mod.app.config['REQUESTS_DB_FILE'] = old_path
 
     def test_hosts_inventory_crud(self):
         adm_csrf = self._csrf_for('cponce', 'pki-admins')

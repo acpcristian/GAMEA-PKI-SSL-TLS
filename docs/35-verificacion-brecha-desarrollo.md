@@ -62,7 +62,7 @@ Leyenda de estado:
 | 4 | Restauración/DR del panel v3 | **Parcial** | Incluido en `verificar-respaldo.sh` con SQLite; documentado en `docs/11`, `docs/12`, `docs/19`; sin simulacro de restauración del panel en host | B/C (ventana) | Probar restauración aislada de `admin-data/` y `host-config/` |
 | 5 | Panel `/admin` v3: consulta, salud, solicitudes y hosts locales | **Hecho** | Desplegado/validado 2026-12-27 (`docs/30`); `validar-app-admin.sh` `OK=30 WARN=0 FAIL=0`; verificación visual 2FA confirmada por el operador el 2026-12-28 | C | Mantener y revisar cambios con CI |
 | 6 | Emisión, renovación y revocación directa desde `/admin` | **No iniciado / bloqueado por decisión** | Requiere provisioner JWK dedicado, custodia de clave, política y prueba permitida/denegada. El panel v3 solo registra/aprueba solicitudes y genera comandos `step` | C/D | Decisión expresa del operador y diseño de custodia antes de codificar |
-| 7 | Captura de CSR en el formulario de solicitudes | **No iniciado (mejora funcional)** | El formulario captura FQDN, SANs, IP, servicio, vigencia, responsable, unidad y justificación; no captura CSR. `docs/24` §2.2 módulo 3 lo menciona como objetivo | B (sin tocar la CA) | Definir si el CSR será opcional/obligatorio, validar PEM y añadir columna/API/UI/pruebas |
+| 7 | Captura de CSR en el formulario de solicitudes | **Repo / pendiente host** | Implementado 2026-12-30 en `auth/app-admin/app.py` (columna `csr`, migración para bases existentes, validación PEM con límite 16 KiB), `templates/dashboard.html` (campo opcional y detalle) y pruebas (`test_request_csr_optional_validation_and_persistence`, `test_legacy_requests_db_migration_adds_csr`). `pytest` `25 passed, 1 skipped`. No desplegado en `srv-sslpanel`; el CSR no se firma desde el panel | B (sin tocar la CA); despliegue del panel: C con ventana | Desplegar el panel actualizado cuando se autorice ventana y verificar migración/UI |
 | 8 | Auditoría central de emisión/renovación/distribución desde clientes (prueba 16) | **Parcial** | `/data/audit.log` cubre accesos y acciones del panel; PostgreSQL conserva `x509_certs` y revocaciones. La emisión/renovación/distribución por CLI desde clientes no queda en un log central | B/C | Diseñar correlación con logs de `step-ca`/scripts o registro de auditoría de despliegue; requiere decisión operativa |
 | 9 | Cuentas nominales adicionales, MFA y prueba de baja | **Parcial / diferido por decisión** | `cponce` (`pki-admins`) con TOTP y 2FA verificado; recuperación break-glass documentada. La lista nominal fue diferida por el operador; falta prueba de baja/revocación | C (humana) | Retomar cuando el operador apruebe la lista nominal |
 | 10 | SSH, acceso temporal y hardening | **Hecho** | `PasswordAuthentication no`; cuenta `certificado` retirada; `cponce` con clave; `root` solo con clave de Coolify; `fail2ban`/`auditd` activos (`docs/29` §10) | C/D | Sin acción; no reintroducir contraseña sin decisión expresa |
@@ -160,7 +160,9 @@ Leyenda de estado:
 - `bash linux/test/test-renovar.sh`: `PASS=33 FAIL=0`.
 - `python -m pytest auth/app-admin/tests -q`: `23 passed, 1 skipped` (con
   dependencias de `requirements.txt` en un directorio temporal; el entorno
-  local no las tenía instaladas globalmente).
+  local no las tenía instaladas globalmente). **Tras implementar la captura de
+  CSR (mismo 2026-12-30):** `25 passed, 1 skipped`; `py_compile` OK y
+  `test-backup.sh` `PASS=19 FAIL=0`.
 - `python -m py_compile scripts/notificar-smtp.py auth/app-admin/app.py`: OK.
 - Parser Windows PowerShell 5.1 sobre `windows/*.ps1`: `PASS` en los tres
   scripts.
@@ -184,6 +186,9 @@ Leyenda de estado:
      nuevo archivo (debe reportar `admin-data` y `admin-requests.db íntegra`);
    - exportar el respaldo a `D:\respaldo` con `scripts/exportar-respaldo.sh` y
      comparar SHA-256; limpiar el directorio de tránsito.
-3. Si se confirma, actualizar `docs/11`/`docs/13` con la evidencia del host y
-   pasar al siguiente desarrollo de bajo riesgo (CSR del formulario o
-   auditoría central), según prioridad del operador.
+3. Si se confirma, actualizar `docs/11`/`docs/13` con la evidencia del host.
+4. **Captura de CSR:** implementada y probada en el repositorio el 2026-12-30
+   (clase B, sin tocar la CA); queda pendiente desplegar el panel actualizado
+   en ventana autorizada. El operador puede decidir si el siguiente desarrollo
+   es la auditoría central de emisión/renovación/distribución (requiere diseño
+   operativo) o el respaldo de configuración/estado del monitor (opcional).

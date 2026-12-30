@@ -1630,6 +1630,7 @@ class RequestStore:
                     service_type TEXT NOT NULL,
                     validity_days INTEGER NOT NULL,
                     justification TEXT NOT NULL,
+                    csr TEXT NOT NULL DEFAULT '',
                     status TEXT NOT NULL DEFAULT 'pending',
                     requested_by TEXT NOT NULL,
                     reviewed_by TEXT,
@@ -1638,6 +1639,11 @@ class RequestStore:
                     updated_at TEXT NOT NULL
                 )
             ''')
+            columns = {
+                row[1] for row in conn.execute('PRAGMA table_info(cert_requests)').fetchall()
+            }
+            if 'csr' not in columns:
+                conn.execute("ALTER TABLE cert_requests ADD COLUMN csr TEXT NOT NULL DEFAULT ''")
             conn.commit()
             self._initialized_path = path
         return conn
@@ -1679,9 +1685,9 @@ class RequestStore:
                     '''
                     INSERT INTO cert_requests (
                         fqdn, sans, server_ip, owner_name, owner_unit,
-                        service_type, validity_days, justification,
+                        service_type, validity_days, justification, csr,
                         status, requested_by, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
                     ''',
                     (
                         payload['fqdn'],
@@ -1692,6 +1698,7 @@ class RequestStore:
                         payload['service_type'],
                         payload['validity_days'],
                         payload['justification'],
+                        payload.get('csr', ''),
                         payload['requested_by'],
                         now,
                         now,
@@ -1900,6 +1907,23 @@ def api_requests_create():
     if not owner_name or not owner_unit or not justification:
         abort_json(400, 'bad_request', 'owner_name, owner_unit y justification son obligatorios')
 
+    raw_csr = data.get('csr')
+    if raw_csr is None:
+        csr = ''
+    elif not isinstance(raw_csr, str):
+        abort_json(400, 'bad_request', 'csr debe ser texto PEM')
+    else:
+        csr = raw_csr.strip()
+    if len(csr) > 16384:
+        abort_json(400, 'bad_request', 'csr demasiado grande (máximo 16 KiB)')
+    if csr:
+        if not csr.startswith('-----BEGIN CERTIFICATE REQUEST-----') or not csr.endswith('-----END CERTIFICATE REQUEST-----'):
+            abort_json(400, 'bad_request', 'csr debe estar en formato PEM (CERTIFICATE REQUEST)')
+        try:
+            x509.load_pem_x509_csr(csr.encode('utf-8'))
+        except Exception:
+            abort_json(400, 'bad_request', 'csr PEM inválido')
+
     created = request_store.create({
         'fqdn': fqdn,
         'sans': sans,
@@ -1909,6 +1933,7 @@ def api_requests_create():
         'service_type': service_type,
         'validity_days': validity_days,
         'justification': justification,
+        'csr': csr,
         'requested_by': g.identity['user'],
     })
     audit('REQUEST_CREATE', f"requests/{created['id']}", {'fqdn': fqdn, 'server_ip': server_ip})

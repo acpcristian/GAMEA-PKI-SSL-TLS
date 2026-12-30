@@ -370,7 +370,7 @@
   <!-- ===== SOLICITUDES ===== -->
   <section id="tab-solicitudes" class="tab">
     <div class="head">
-      <div><h1>Solicitudes de certificados</h1><p class="lead">Flujo institucional con aprobación separada del solicitante. Las solicitudes aprobadas generan el comando de emisión para <code>step</code>.</p></div>
+      <div><h1>Solicitudes de certificados</h1><p class="lead">Flujo institucional con aprobación separada del solicitante. Las solicitudes aprobadas generan el comando de emisión para <code>step</code>; el CSR PEM es opcional y solo se registra para revisión manual.</p></div>
       <button type="button" class="btn" id="btn-refresh-req">Actualizar</button>
     </div>
     <form class="filters" id="req-create-form" data-perm="requests:create">
@@ -390,6 +390,7 @@
       <label>Responsable * <input id="req-owner" type="text" placeholder="Nombre Apellido" required></label>
       <label>Unidad * <input id="req-unit" type="text" placeholder="Sistemas" required></label>
       <label>Justificación * <input id="req-just" type="text" placeholder="Habilitar HTTPS interno" required></label>
+      <label>CSR PEM (opcional) <textarea id="req-csr" rows="2" placeholder="-----BEGIN CERTIFICATE REQUEST-----"></textarea></label>
       <button type="submit" class="btn primary">Registrar solicitud</button>
     </form>
     <form class="filters" id="req-filter-form">
@@ -1067,6 +1068,17 @@
         var sans = (req.sans && req.sans.length) ? ' (+' + req.sans.join(', ') + ')' : '';
         var tdId = document.createElement('td'); tdId.textContent = '#' + req.id;
         var tdFqdn = document.createElement('td'); tdFqdn.textContent = req.fqdn + sans;
+        if (req.csr) {
+          var csrDetails = document.createElement('details');
+          var csrSummary = document.createElement('summary');
+          csrSummary.textContent = 'CSR adjunto';
+          var csrPre = document.createElement('pre');
+          csrPre.textContent = req.csr;
+          csrDetails.appendChild(csrSummary);
+          csrDetails.appendChild(csrPre);
+          tdFqdn.appendChild(document.createElement('br'));
+          tdFqdn.appendChild(csrDetails);
+        }
         var tdIp = document.createElement('td'); tdIp.textContent = req.server_ip + ' / ' + req.service_type + ' (' + req.validity_days + 'd)';
         var tdUser = document.createElement('td'); tdUser.textContent = req.requested_by + ' (' + req.owner_unit + ')';
         var tdSt = document.createElement('td');
@@ -1105,7 +1117,8 @@
       validity_days: parseInt(el('req-days').value, 10) || 30,
       owner_name: el('req-owner').value.trim(),
       owner_unit: el('req-unit').value.trim(),
-      justification: el('req-just').value.trim()
+      justification: el('req-just').value.trim(),
+      csr: el('req-csr').value.trim()
     };
     postJson(BASE + '/api/requests', 'POST', payload).then(function (r) {
       if (!r.ok) {

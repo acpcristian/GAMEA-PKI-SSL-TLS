@@ -58,6 +58,7 @@ con = sqlite3.connect(sys.argv[1])
 con.execute('''CREATE TABLE cert_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     fqdn TEXT NOT NULL,
+    csr TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'pending'
 )''')
 con.execute("INSERT INTO cert_requests (fqdn) VALUES ('srv-sslpanel.elalto.gob.bo')")

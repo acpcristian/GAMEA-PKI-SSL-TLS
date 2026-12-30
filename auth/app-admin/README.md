@@ -23,6 +23,12 @@ generan el comando `step ca certificate` para ejecución controlada.
 > emisiones se conservan en un detalle desplegable (`Ver N emisiones`). La API
 > mantiene una entrada por emisión y no se modificaron PostgreSQL, CRL ni CA.
 
+> **Actualización 2026-12-30 (repositorio; pendiente desplegar en `srv-sslpanel`):**
+> el formulario y `POST /admin/api/requests` aceptan un `csr` PEM opcional
+> (máximo 16 KiB, validado con `cryptography` y guardado en SQLite). La
+> migración añade la columna `csr` a bases existentes. El CSR solo se registra
+> para revisión manual: el panel sigue sin firmar ni emitir certificados.
+
 > Reescrita el 2026-12-15 tras la auditoría del primer borrador (clase B):
 > se eliminaron el token estático, los endpoints inexistentes en step-ca
 > (`/1.0/certificates`), el `verify=False` de respaldo y el secret de Swarm.
@@ -121,7 +127,7 @@ Un usuario autenticado sin grupo reconocido recibe `403`.
 | POST | `/admin/api/hosts` | `hosts:write` | Alta/actualización de host; exige `Origin`/`Referer` + `X-CSRF-Token` |
 | DELETE | `/admin/api/hosts/<id>` | `hosts:write` | Baja de host; exige `Origin`/`Referer` + `X-CSRF-Token` |
 | GET | `/admin/api/requests` | `requests:read` | Solicitudes (`status=pending\|approved\|rejected`) |
-| POST | `/admin/api/requests` | `requests:create` | Registrar solicitud para FQDN/SAN de `elalto.gob.bo` o `gamea.gob.bo`; exige CSRF/Origin |
+| POST | `/admin/api/requests` | `requests:create` | Registrar solicitud para FQDN/SAN de `elalto.gob.bo` o `gamea.gob.bo`, con `csr` PEM opcional (máx. 16 KiB); exige CSRF/Origin |
 | POST | `/admin/api/requests/<id>/approve` | `requests:approve` | Aprobar solicitud pendiente; bloquea autoaprobación y genera comando `step` |
 | POST | `/admin/api/requests/<id>/reject` | `requests:approve` | Rechazar solicitud pendiente con motivo obligatorio; exige CSRF/Origin |
 
@@ -267,6 +273,10 @@ cd auth/app-admin && python -m unittest discover -s tests -v
   decidir la custodia de su clave en el contenedor (decisión de clase C sobre
   la CA, no tomada). El panel solo registra/aprueba solicitudes y genera el
   comando `step` para ejecución humana.
+- **CSR sin firma:** el `csr` PEM opcional se valida y almacena para revisión
+  manual; el comando aprobado sigue generando clave y certificado con `step`, y
+  no se firma el CSR desde el panel. La captura de CSR está implementada en el
+  repositorio el 2026-12-30 y **pendiente de desplegar** en `srv-sslpanel`.
 - **Solicitudes y hosts locales**: no hay sincronización automática con Ansible
   ni con un CMDB; el inventario de hosts vive en el volumen de la app y las
   solicitudes en SQLite local. Desde el 2026-12-30 `scripts/backup.sh` incluye
